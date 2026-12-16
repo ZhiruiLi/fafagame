@@ -33,6 +33,7 @@ related:
 - `items.json` 里物品有 `id`、`name`、`icon`（短名）、`maxStack`、`behaviors`；作物在同文件的 `crops` 数组，只有 `id`、`produce`、`growthDays`。种子行为用字符串引用作物 id（如 `"crop": "taro"`）。加载时解析行为类型，但**不**检查 `produce` / `crop` / `sources` 是否指向真实物品，也**不**检查 `icon` 短名是否在视图映射表里。
 - 物品图标：配置写短名（`hoe`、`can`、`taro`），`ItemIcons.Resolve` 映射到 `IconKind`，再由 `UiIcon` 硬编码到 `res://Assets/Icons/...`（`game/View/UI/UiIcon.cs`）。正式 PNG / GLB 已在 `game/Assets/` 并走 LFS，清单见 `docs/art/asset-manifest.md`。配置本身几乎不写 `res://` 路径。
 - 无 JSON Schema、无编辑器插件、无专门的内容编辑界面。运行时只有 `game/Debug/DebugBootstrap.cs` 的 ImGui 调试面板（发物品、跳日、改数值），不能编辑并写回 `Content/`。
+- 仓库已有脱离 Godot 的静态检查入口：`npm run check`（`tools/scripts/check.mjs`）与 husky 触发的 `npm run precommit`（`tools/scripts/pre-commit.mjs`，见 `package.json`）。pre-commit 目前拦引擎二进制、过大文件、C# 格式与 `.uid` 旁路文件，**还不**校验 Content JSON 或资产引用。
 - `balance.json` 仍有一份与 `items.json` 作物表重复意味的 `taroGrowthDays`；季节、跨季 n 天、水壶容量、售货箱规则、周一三五来船等尚未进任何 Content 文件。
 
 ## 证据与参考
@@ -58,7 +59,7 @@ related:
 - **S3. 改成 Godot `Resource`（`.tres` / `.res`）+ 原生 Inspector。**  
   字段用导出属性，资产引用用 `Texture2D` / `PackedScene` 插槽，引擎自带选资源。代价：`Sim` 不能直接读 `.tres`，需要导出 JSON 给模拟，或让模拟依赖 Godot——与「`game/Sim/` 纯 C#」冲突；双格式同步易漂。除非放弃纯模拟或接受导出步骤，否则与现状架构摩擦大。
 
-推荐讨论偏向：**S1 或 S2**（保持 JSON 给 Sim），不要默认上 S3。
+已定方向：**磁盘保持 JSON 给 Sim**；S1 与 S2 都还可选，**不要**默认上 S3。校验必须能在无 Godot 进程下跑，并接到现有 npm check / pre-commit。
 
 ### 统一存放
 
@@ -123,15 +124,20 @@ related:
 
 ## 未决问题
 
-1. Schema 采用 **S1**（手写 JSON Schema + C# 双端校验）、**S2**（C# 真源生成 schema/表单），还是接受 **S3**（Godot Resource）并规划导出给 Sim？
-2. 存放采用 **L1**（`game/Content/` 按域拆分 + manifest）、**L2**（data / locale 再拆），还是 **L3**（挪到 Assets 树下）？现有四份 JSON 是否在同一轮迁完，还是先加新文件、旧文件随后再拆？
-3. 编辑器采用 **E1**、**E2**，还是 **E3**？第一版要不要「保存后热重载当前运行的游戏」？
-4. 资产引用采用 **A1**（直接 `res://`）、**A2**（id → 路径表）、**A3**（命名约定 + 例外表），还是 A3 为主、A2 补例外？
-5. 校验失败时：编辑器禁止保存、允许保存但标红、还是保存同时写 `content-validation.log`？CI / `dotnet test` 是否把「Content 引用完整」做成必过测试？
-6. 共享校验代码放在哪里：继续扩 `game/Sim`、新建 `game/ContentValidation` 类库，还是 `tests` 专用？EditorPlugin 项目如何引用它且不把编辑器 API 泄漏进 Sim？
-7. 中文显示名继续放在 `items.json` 的 `name` 与 `strings.zh.json` 两处，还是统一进 locale，物品表只留 id？
+1. Schema 形状以 **S1**（旁路 JSON Schema）还是 **S2**（C# 真源生成 schema）为主？两者都服从「磁盘仍是 JSON、校验可脱离引擎」；不选 S3。
+2. 存放采用 **L1**（`game/Content/` 按域拆分 + manifest）、**L2**（data / locale 再拆），还是 **L3**？现有四份 JSON 是否同一轮迁完，还是先加新文件、旧文件随后再拆？
+3. 人性化 UI 落在 Godot EditorPlugin（E1/E3）已定方向。第一版要不要「保存后热重载正在跑的游戏」？运行时 ImGui（E2）是否明确不做内容写回？
+4. 资产引用采用 **A1**、**A2**、**A3**，还是 A3 为主、A2 补例外？
+5. 校验失败时：编辑器是否禁止保存？CLI / hook 是否非零退出即拒绝提交？`npm run check` 与 `precommit` 是 staged 有 Content 才跑，还是每次全量跑？
+6. 共享校验代码放在哪里：扩 `game/Sim`、新建无 Godot 依赖的类库（如 `game/ContentValidation` 或 `tools` 下的 `dotnet` 工具项目），好让 `dotnet run` / `npm run check` 直接调用？
+7. 中文显示名继续 `items.json` 的 `name` 与 `strings.zh.json` 两处，还是统一进 locale？
 8. 本圈编辑器第一版覆盖哪些表：仅物品+作物，还是连对话、balance、季节日历一起？
 
-## 结论（待填写）
+## 结论（部分）
 
-人类在这里写下选了哪几条。在这栏填上之前，本文件保持 `STATUS: discussion`。
+以下已选。其余问题还没选，本文件保持 `STATUS: discussion`。
+
+- **磁盘格式是文本 JSON**（或同族纯文本数据）。人对着改的是人性化 UI；UI 读写的仍是这些 JSON，不是 Godot `.tres` 作为真源。否定 S3 作为主存放。
+- **校验逻辑必须能脱离 Godot 单独执行**：同一套规则供（1）命令行静态检查、（2）git hook（接到现有 `npm run check` / `precommit` 链路）、（3）引擎内编辑器保存前提示。不依赖启动游戏或打开编辑器才能验。
+- **引擎内编辑器**提供易用表单与资产选择，写回 JSON；运行时调试面板不承担「正式改 Content 并提交」的职责（与 E3 一致：编辑器可写，运行时侧以校验/只读为主）。
+- 具体用 S1 还是 S2、目录怎么拆、资产引用 A1/A2/A3、hook 失败是否拦提交，见未决问题 1–8。
