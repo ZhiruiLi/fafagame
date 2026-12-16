@@ -540,11 +540,8 @@ public partial class ModalLayer : Control
         foreach (var child in _shopBody.GetChildren()) child.QueueFree();
 
         _shopBody.AddChild(UiTheme.MakeLabel(p.ShopBuyHeader, 15, UiTheme.InkMuted));
-        foreach (var def in world.Catalog.Items)
-        {
-            if (!def.TryGet<BuyableBehavior>(out var price)) continue;
-            AddShopBuyRow(world, def, price.Price);
-        }
+        foreach (var offer in world.ShopListings())
+            AddShopBuyRow(world, world.Catalog.Require(offer.ItemId), offer.Price);
 
         _shopBody.AddChild(UiTheme.MakeLabel(p.ShopSellHeader, 15, UiTheme.InkMuted));
         foreach (var def in world.Catalog.Items)

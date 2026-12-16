@@ -23,11 +23,8 @@ public partial class HudView : Control
     private Label _timeLabel = null!;
     private PanelContainer _goldPill = null!;
     private Label _goldLabel = null!;
-    private Label _guideTitle = null!;
-    private Label _guideBody = null!;
 
     private PanelContainer _statusCard = null!;
-    private PanelContainer _guideCard = null!;
 
     private HBoxContainer _bottomDock = null!;
     private PanelContainer _hotbarTray = null!;
@@ -81,7 +78,7 @@ public partial class HudView : Control
         BuildFishBanner();
     }
 
-    public void Refresh(SimWorld world, string guideText, bool dimmedByOverlay, bool hideHotbar)
+    public void Refresh(SimWorld world, bool dimmedByOverlay, bool hideHotbar)
     {
         _lastWorld = world;
         EnsureHotbar(world.HotbarSlots);
@@ -110,10 +107,6 @@ public partial class HudView : Control
         _staminaNum.Text = world.Stamina.ToString();
         _staminaNum.AddThemeColorOverride("font_color", world.Stamina <= 20 ? UiTheme.Berry : UiTheme.Ink);
         _staminaMaxLabel.Text = $"/{world.StaminaMax}";
-
-        _guideTitle.Text = p.GuideHeader;
-        _guideBody.Text = guideText;
-        _guideCard.Visible = !string.IsNullOrWhiteSpace(guideText);
 
         for (var i = 0; i < _slots.Count; i++)
         {
@@ -367,34 +360,6 @@ public partial class HudView : Control
         goldRow.AddChild(_goldLabel);
         _goldPill.AddChild(goldRow);
         row1.AddChild(_goldPill);
-
-        _guideCard = new PanelContainer
-        {
-            SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
-            CustomMinimumSize = new Vector2(268, 0),
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        _guideCard.AddThemeStyleboxOverride("panel", UiTheme.Card(new Color("#F2E1BFF5"), new Color("#A17E54"), 2, 12, 8, shadow: false));
-        wrap.AddChild(_guideCard);
-
-        var guideRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        guideRow.AddThemeConstantOverride("separation", 6);
-        _guideCard.AddChild(guideRow);
-
-        var tag = new PanelContainer
-        {
-            SizeFlagsVertical = SizeFlags.ShrinkBegin,
-            MouseFilter = MouseFilterEnum.Ignore,
-        };
-        tag.AddThemeStyleboxOverride("panel", UiTheme.Pill(new Color("#9A4D32"), null, 0, 7, 2, radius: 7));
-        _guideTitle = UiTheme.MakeLabel("", 12, UiTheme.CreamText, HorizontalAlignment.Center);
-        tag.AddChild(_guideTitle);
-        guideRow.AddChild(tag);
-
-        _guideBody = UiTheme.MakeLabel("", 13, UiTheme.Ink);
-        _guideBody.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _guideBody.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        guideRow.AddChild(_guideBody);
     }
 
     private void BuildBottomDock()

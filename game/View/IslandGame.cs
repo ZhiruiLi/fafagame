@@ -33,6 +33,8 @@ public partial class IslandGame : Node3D
     private SmokeMode _smokeMode = SmokeMode.None;
     private bool _mouseActive;
     private int _frames;
+    private string? _autoDialogueId;
+    private bool _openShopAfterDialogue;
 
     public override void _Ready()
     {
@@ -108,11 +110,8 @@ public partial class IslandGame : Node3D
         _ui.Hud.SlotQuickUsed += OnHotbarQuickUse;
         _ui.Hud.HandSlotClicked += OnHandSlotClicked;
         _ui.Hud.BagRequested += () => _ui.ToggleBag(_world);
-        _ui.DialogueFinished += () =>
-        {
-            if (_world.MerchantPresent)
-                _ui.OpenShop(_world);
-        };
+        _ui.DialogueFinished += OnDialogueFinished;
+        PresentAutoDialogue();
         _ui.Modals.SelectSlotRequested += SelectSlot;
         _ui.Modals.MoveSlotRequested += OnMoveSlot;
         _ui.Modals.MoveOneRequested += OnMoveOne;
@@ -132,6 +131,8 @@ public partial class IslandGame : Node3D
     public override void _Process(double delta)
     {
         _frames++;
+        if (_smokeMode == SmokeMode.None)
+            PresentAutoDialogue();
         if (_smokeMode != SmokeMode.None) RunSmokeStep();
 
         var blocking = _ui.IsBlockingWorld;
@@ -160,7 +161,7 @@ public partial class IslandGame : Node3D
             RefreshDynamic();
             _ui.Modals.RefreshActive(_world);
         }
-        _ui.Hud.Refresh(_world, ComputeGuideText(), blocking, _ui.IsDialogueOpen);
+        _ui.Hud.Refresh(_world, blocking, _ui.IsDialogueOpen);
         _farmer.UpdateMotion(_fish != FishPhase.None, _body.Velocity.LengthSquared() > 0.2f);
         if (_merchantAnimation != null)
         {
@@ -428,7 +429,11 @@ public partial class IslandGame : Node3D
             TriggerSwing();
             var talk = _world.Talk(cell);
             if (talk.Ok && talk.Lines.Count > 0)
+            {
+                _autoDialogueId = null;
+                _openShopAfterDialogue = true;
                 _ui.StartDialogue(_world.Text.Prompts.MerchantName, talk.Lines, _world.Text.Continue);
+            }
             else if (!talk.Ok)
                 ShowFailure(talk.Reason);
             return;
@@ -752,19 +757,7 @@ public partial class IslandGame : Node3D
         if (_world.MerchantPresent)
         {
             var boatWorld = Center(SimWorld.BoatCell) + new Vector3(0.1f, 1.65f, 0);
-            if (!_world.IntroSeen)
-            {
-                _badgeBuffer.Add(new WorldBadgeSpec(
-                    "merchant",
-                    boatWorld,
-                    p.BadgeMerchantNew,
-                    UiTheme.Berry,
-                    IconKind.Alert,
-                    KeyHint: null,
-                    Pulse: true,
-                    DarkBg: false));
-            }
-            else if (Chebyshev(PlayerCell(), SimWorld.BoatCell) <= 4)
+            if (_world.OpeningSeen && Chebyshev(PlayerCell(), SimWorld.BoatCell) <= 4)
             {
                 _badgeBuffer.Add(new WorldBadgeSpec(
                     "merchant",
@@ -991,32 +984,30 @@ public partial class IslandGame : Node3D
         return "";
     }
 
-    private string ComputeGuideText()
+    private void PresentAutoDialogue()
     {
-        var p = _world.Text.Prompts;
-        if (!_world.IntroSeen && _world.MerchantPresent)
-            return p.GuideTalkMerchant;
+        if (_ui.IsDialogueOpen || _fish != FishPhase.None) return;
+        var auto = _world.TakeAutoDialogue();
+        if (auto == null) return;
+        _autoDialogueId = auto.Id;
+        _openShopAfterDialogue = false;
+        _ui.StartDialogue(_world.Text.Prompts.MerchantName, auto.Lines, _world.Text.Continue);
+    }
 
-        var anyCrop = false;
-        var anyUnwatered = false;
-        var anyMature = false;
-        for (var x = 8; x <= 11; x++)
+    private void OnDialogueFinished()
+    {
+        if (_autoDialogueId != null)
         {
-            for (var y = 8; y <= 11; y++)
-            {
-                var c = new Cell(x, y);
-                if (!_world.HasCrop(c)) continue;
-                anyCrop = true;
-                if (_world.GrowthAt(c) >= _world.TaroGrowthDays) anyMature = true;
-                else if (!_world.IsWatered(c)) anyUnwatered = true;
-            }
+            var id = _autoDialogueId;
+            _autoDialogueId = null;
+            _world.CompleteAutoDialogue(id);
+            PresentAutoDialogue();
+            return;
         }
 
-        if (anyMature) return p.GuideHarvestReady;
-        if (_world.Stamina <= 24) return p.GuideLowStamina;
-        if (anyUnwatered) return p.GuideWaterCrops;
-        if (!anyCrop && _world.Count("taro_seed") > 0) return p.GuideTillAndPlant;
-        return string.Format(p.GuideExplore, _world.NextMerchantDay);
+        if (_openShopAfterDialogue && _world.MerchantPresent)
+            _ui.OpenShop(_world);
+        _openShopAfterDialogue = false;
     }
 
     private bool TryMouseCell(out Cell cell)
@@ -1237,15 +1228,15 @@ public partial class IslandGame : Node3D
 
     private void RunSmokeStep()
     {
-        if (_smokeMode == SmokeMode.Dialogue && _frames == 3)
+        if (_smokeMode != SmokeMode.Dialogue && _autoDialogueId != null && _ui.IsDialogueOpen && _frames <= 4)
         {
-            _body.Position = Center(new Cell(12, 4));
-            SyncPoseToSim();
-            PerformOnCell(new Cell(12, 4), SimWorld.BoatCell);
+            _ui.AdvanceDialogue();
+            return;
         }
-        else if (_smokeMode == SmokeMode.Shop)
+
+        if (_smokeMode == SmokeMode.Shop)
         {
-            if (_frames == 3)
+            if (_frames == 6)
             {
                 _body.Position = Center(new Cell(12, 4));
                 SyncPoseToSim();
@@ -1254,24 +1245,14 @@ public partial class IslandGame : Node3D
                 _world.Debug.AddGold(30);
                 PerformOnCell(new Cell(12, 4), SimWorld.BoatCell);
             }
-            else if (_frames is >= 4 and <= 7)
+            else if (_frames == 7)
             {
                 _ui.AdvanceDialogue();
             }
         }
         else if (_smokeMode == SmokeMode.FarmActions)
         {
-            if (_frames == 2)
-            {
-                _body.Position = Center(new Cell(12, 4));
-                SyncPoseToSim();
-                PerformOnCell(new Cell(12, 4), SimWorld.BoatCell);
-            }
-            else if (_frames is >= 3 and <= 6)
-            {
-                _ui.AdvanceDialogue();
-            }
-            else if (_frames == 8)
+            if (_frames == 8)
             {
                 _ui.HandleEscape();
                 _body.Position = Center(new Cell(9, 7));
@@ -1292,14 +1273,14 @@ public partial class IslandGame : Node3D
                 FaceCell(new Cell(10, 8));
             }
         }
-        else if (_smokeMode == SmokeMode.Bag && _frames == 3)
+        else if (_smokeMode == SmokeMode.Bag && _frames == 6)
         {
             _world.Debug.GiveItem("fruit", 2);
             _world.Debug.GiveItem("satchel", 1);
             SelectSlot(SlotHolding("taro_seed"));
             _ui.ToggleBag(_world);
         }
-        else if (_smokeMode == SmokeMode.BagExpanded && _frames == 3)
+        else if (_smokeMode == SmokeMode.BagExpanded && _frames == 6)
         {
             _world.Debug.GiveItem("satchel", 1);
             _world.Debug.EquipPack("satchel");

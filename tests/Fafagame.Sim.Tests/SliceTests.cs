@@ -12,6 +12,9 @@ public class SliceTests
     {
         var world = SimWorld.CreateNew(ContentDir);
         world.SyncPose(new Pose(7.5f, 8.5f, 0f));
+        var opening = world.TakeAutoDialogue();
+        Assert.NotNull(opening);
+        Assert.True(world.CompleteAutoDialogue(opening!.Id));
         return world;
     }
 
@@ -79,8 +82,10 @@ public class SliceTests
         var world = NewWorld();
         world.SyncPose(new Pose(12.5f, 4.5f, 0f));
         Assert.True(world.MerchantPresent);
-        Assert.Equal(4, world.Talk(new Cell(12, 3)).Lines.Count);
-        Assert.True(world.IntroSeen);
+        Assert.True(world.OpeningSeen);
+        var talk = world.Talk(new Cell(12, 3));
+        Assert.Single(talk.Lines);
+        Assert.Equal("七天后再来。", talk.Lines[0]);
         Assert.Single(world.Talk(new Cell(12, 3)).Lines);
 
         Assert.True(world.Debug.GiveItem("taro", 1));
@@ -177,7 +182,7 @@ public class SliceTests
         Assert.NotEmpty(world.Text.Feedback.FishCaught);
         Assert.NotEmpty(world.Text.Prompts.StaminaBar);
         Assert.NotEmpty(world.Text.Prompts.TalkMerchant);
-        Assert.NotEmpty(world.Text.Prompts.GuideTalkMerchant);
+        Assert.Equal("七天后再来。", world.Text.MerchantReturn);
         Assert.Equal(8, world.NextMerchantDay);
     }
 
@@ -208,6 +213,7 @@ public class SliceTests
 
         Assert.True(world.Debug.GiveItem("fruit", 1));
         Assert.True(world.Debug.GiveItem("fish", 1));
+        Assert.True(world.Debug.GiveItem("taro", 1));
         Assert.False(world.Debug.GiveItem("satchel", 1));
         Assert.Equal(RejectReason.InventoryFull, world.LastReject);
         Assert.Equal(0, world.Count("satchel"));
@@ -226,9 +232,9 @@ public class SliceTests
         Assert.Null(world.HeldStack);
         Assert.Null(world.HeldDef);
 
-        // Quick-move seed stack from hotbar slot 4 to expanded row [6..11] and back
-        Assert.True(world.QuickMoveSlot(4).Ok);
-        Assert.Null(world.Bag.Slot(4));
+        // Quick-move seed stack from hotbar slot 2 to expanded row [6..11] and back
+        Assert.True(world.QuickMoveSlot(2).Ok);
+        Assert.Null(world.Bag.Slot(2));
         Assert.Equal("taro_seed", world.Bag.Slot(6)?.Id);
         Assert.Equal(5, world.Bag.Slot(6)?.Count);
 
@@ -246,7 +252,7 @@ public class SliceTests
         Assert.Equal(5, world.Bag.Slot(6)?.Count);
         Assert.Null(world.Bag.Slot(7));
         Assert.True(world.QuickMoveSlot(6).Ok);
-        Assert.Equal(5, world.Bag.Slot(3)?.Count);
+        Assert.Equal(5, world.Bag.Slot(2)?.Count);
 
         Assert.True(world.UnequipPack().Ok);
         Assert.Equal(6, world.Bag.Capacity);
@@ -255,7 +261,7 @@ public class SliceTests
 
         // Re-equip and save roundtrip keeps expanded capacity and pack slot
         Assert.True(world.Debug.EquipPack("satchel"));
-        Assert.True(world.QuickMoveSlot(3).Ok);
+        Assert.True(world.QuickMoveSlot(2).Ok);
         var packSave = Path.Combine(Path.GetTempPath(), "fafagame-pack-" + Guid.NewGuid().ToString("N") + ".json");
         Assert.True(world.Save(packSave).Ok);
         var loadedPack = SimWorld.TryLoad(packSave, ContentDir, out var packFailed);
