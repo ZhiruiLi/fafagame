@@ -279,12 +279,12 @@ public partial class IslandGame : Node3D
                 _ui.ToggleBag(_world);
                 return;
             }
-            if (key.Keycode is Key.E or Key.Space or Key.Enter && _ui.IsDialogueOpen)
+            if (key.Keycode is Key.Space or Key.Enter && _ui.IsDialogueOpen)
             {
                 _ui.AdvanceDialogue();
                 return;
             }
-            if (key.Keycode == Key.E && !_ui.IsBlockingWorld)
+            if (key.Keycode == Key.Space && !_ui.IsBlockingWorld)
             {
                 Use(fromKeyboard: true);
                 return;
@@ -1008,7 +1008,7 @@ public partial class IslandGame : Node3D
                     p.Sleep,
                     UiTheme.Terracotta,
                     IconKind.Tent,
-                    KeyHint: p.KeyUse,
+                    KeyHint: null,
                     Pulse: false,
                     DarkBg: true));
             }
@@ -1020,7 +1020,7 @@ public partial class IslandGame : Node3D
                     p.LeaveTent,
                     UiTheme.Terracotta,
                     IconKind.Tent,
-                    KeyHint: p.KeyUse,
+                    KeyHint: null,
                     Pulse: false,
                     DarkBg: true));
             }
@@ -1085,7 +1085,7 @@ public partial class IslandGame : Node3D
                 p.EnterTent,
                 UiTheme.Terracotta,
                 IconKind.Tent,
-                KeyHint: p.KeyUse,
+                KeyHint: null,
                 Pulse: false,
                 DarkBg: true));
             _ui.Indicators.SyncBadges(_camera, _badgeBuffer, false);
@@ -1135,7 +1135,7 @@ public partial class IslandGame : Node3D
                 desc,
                 actionable ? UiTheme.Terracotta : UiTheme.WoodBorder,
                 icon,
-                KeyHint: actionable ? p.KeyUse : null,
+                KeyHint: null,
                 Pulse: false,
                 DarkBg: true));
         }
