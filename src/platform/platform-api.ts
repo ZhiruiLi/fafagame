@@ -45,6 +45,7 @@ export interface PlatformApi {
   loadTexture(url: string, srgb?: boolean): Promise<Texture>;
   loadGlb(url: string): Promise<GLTF>;
   subscribeInput(callbacks: InputCallbacks): () => void;
+  subscribePageHide(listener: () => void): () => void;
   requestFrame(callback: (timeMs: number) => void): number;
   cancelFrame(handle: number): void;
   nowMs(): number;
