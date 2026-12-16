@@ -13,6 +13,7 @@ android/
 # --- .NET / C# ---
 bin/
 obj/
+*.csproj.old
 .vs/
 *.user
 *.suo

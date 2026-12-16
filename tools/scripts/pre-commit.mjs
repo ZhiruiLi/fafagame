@@ -3,10 +3,12 @@
 //  1. Refuse to commit engine binaries / generated files that must stay ignored.
 //  2. Refuse suspiciously large staged files (likely an accidental binary dump).
 //  3. If .NET is available and C# files are staged, verify formatting.
+//  4. Require Godot .uid sidecars for project scripts and shaders to be staged.
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { GAME_DIR, REPO_ROOT } from "./lib/godot-paths.mjs";
+import { findScriptUidProblems } from "./lib/script-uids.mjs";
 
 const MAX_BYTES = 10 * 1024 * 1024;
 const diff = spawnSync("git", ["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z"], { cwd: REPO_ROOT, encoding: "utf8" });
@@ -33,6 +35,15 @@ if (oversized.length) {
   console.error(`pre-commit: staged files larger than ${MAX_BYTES / 1048576} MB:`);
   oversized.forEach((f) => console.error(`  ${f} (${(statSync(join(REPO_ROOT, f)).size / 1048576).toFixed(1)} MB)`));
   console.error("If this is intentional game asset data, commit it manually after review or use Git LFS.");
+  process.exit(1);
+}
+
+const uidProblems = findScriptUidProblems(REPO_ROOT);
+if (uidProblems.length) {
+  console.error("pre-commit: Godot .uid files are missing from this commit.");
+  console.error("Godot 4.4 writes these next to .cs, .gd, and .gdshader files. Commit them;");
+  console.error("files under obj/, bin/, and .godot/ stay ignored.");
+  uidProblems.forEach((problem) => console.error(`  ${problem}`));
   process.exit(1);
 }
 

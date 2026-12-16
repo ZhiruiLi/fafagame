@@ -66,11 +66,12 @@ dotnet test tests/Fafagame.Sim.Tests
 
 用 [husky](https://typicode.github.io/husky/) 管理：`npm install` 后 `prepare` 脚本会自动启用 `.husky/` 下的 hook，无需手动配置。
 
-当前 `pre-commit` 做三件事（逻辑在 `tools/scripts/pre-commit.mjs`）：
+当前 `pre-commit` 做四件事（逻辑在 `tools/scripts/pre-commit.mjs`）：
 
 1. 拦截 `tools/godot/`、`node_modules/`、`.godot/`、`bin/obj` 等本应被 ignore 的文件被误提交；
 2. 拦截超过 10 MB 的暂存文件（防二进制误入库，大资源请走 Git LFS 或单独评审）；
-3. 暂存了 `.cs` 且本机有 dotnet 时，跑 `dotnet format --verify-no-changes`。
+3. 暂存了 `.cs` 且本机有 dotnet 时，跑 `dotnet format --verify-no-changes`；
+4. 检查 `game/` 里每个 `.cs`、`.gd`、`.gdshader` 旁边的 `.uid` 已生成且已暂存。漏交、只改了工作区、或删了脚本却留着 `.uid`，提交都会失败。`obj/`、`bin/`、`.godot/` 里的 `.uid` 不在此列。
 
 临时跳过一次 hook：`git commit --no-verify`（请勿用它提交引擎二进制）。
 

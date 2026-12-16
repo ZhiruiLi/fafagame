@@ -19,7 +19,7 @@
 
 ## 不要提交
 
-`tools/godot/` 里的引擎、`node_modules/`、`.godot/`、`bin/`、`obj/`。本机用 `npm run setup` 下载引擎。
+`tools/godot/` 里的引擎、`node_modules/`、`.godot/`、`bin/`、`obj/`、`*.csproj.old`。本机用 `npm run setup` 下载引擎。`game/` 里 `.cs`、`.gd`、`.gdshader` 旁边的 `.uid` 要提交；`obj/` 和 `.godot/` 里生成的不要。
 
 ## 验证
 
