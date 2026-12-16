@@ -1,4 +1,0 @@
-{
-  "version": "4.4.1-stable",
-  "notes": "Godot Engine (.NET / mono build) pinned version. sdkVersion is derived by stripping the -stable suffix and must match Godot.NET.Sdk in game/Fafagame.csproj. To upgrade: bump this file + the Sdk version in game/Fafagame.csproj, then run `npm run setup:force`."
-}

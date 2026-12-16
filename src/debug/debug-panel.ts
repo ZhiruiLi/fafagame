@@ -1,0 +1,387 @@
+import { formatText, RodGiftState, type SimWorld } from "../sim/index.js";
+
+const ROD_STATES: readonly { readonly value: RodGiftState; readonly label: string }[] = [
+  { value: RodGiftState.Inactive, label: "未到期" },
+  { value: RodGiftState.Ready, label: "可播放" },
+  { value: RodGiftState.WaitMerchant, label: "等待商人" },
+  { value: RodGiftState.WaitSlot, label: "等待空格" },
+  { value: RodGiftState.Delivered, label: "已送达" },
+];
+
+export class DebugPanel {
+  private readonly getWorld: () => SimWorld | null;
+  private readonly root: HTMLDivElement;
+  private open = false;
+  private timerHandle = 0;
+
+  private readonly statusLine: HTMLDivElement;
+  private readonly reasonLine: HTMLDivElement;
+  private readonly itemButtonsHost: HTMLDivElement;
+  private readonly satchelButtonsHost: HTMLDivElement;
+  private readonly guideMetaLine: HTMLDivElement;
+  private readonly openingCheckbox: HTMLInputElement;
+  private readonly tillCheckbox: HTMLInputElement;
+  private readonly plantCheckbox: HTMLInputElement;
+  private readonly waterCheckbox: HTMLInputElement;
+  private readonly questCheckbox: HTMLInputElement;
+  private readonly rodSelect: HTMLSelectElement;
+  private readonly restCheckbox: HTMLInputElement;
+  private readonly faintCheckbox: HTMLInputElement;
+  private readonly stayCheckbox: HTMLInputElement;
+  private readonly indoorsCheckbox: HTMLInputElement;
+
+  private builtItemsFor: SimWorld | null = null;
+
+  constructor(container: HTMLElement, getWorld: () => SimWorld | null) {
+    this.getWorld = getWorld;
+
+    this.root = document.createElement("div");
+    this.root.dataset["debugPanel"] = "true";
+    Object.assign(this.root.style, {
+      position: "fixed",
+      top: "14px",
+      left: "14px",
+      width: "340px",
+      maxHeight: "calc(100vh - 28px)",
+      overflowY: "auto",
+      padding: "12px 14px",
+      borderRadius: "10px",
+      background: "rgba(25, 22, 20, 0.92)",
+      border: "1px solid #6F5A4B",
+      color: "#F6EFE3",
+      fontFamily: "system-ui, -apple-system, 'Microsoft YaHei', sans-serif",
+      fontSize: "13px",
+      lineHeight: "1.45",
+      zIndex: "2000",
+      display: "none",
+      boxShadow: "0 10px 28px rgba(0, 0, 0, 0.45)",
+    });
+
+    const header = document.createElement("div");
+    Object.assign(header.style, {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      fontWeight: "700",
+      fontSize: "14px",
+      marginBottom: "8px",
+      paddingBottom: "6px",
+      borderBottom: "1px solid rgba(255,255,255,0.14)",
+    });
+    const title = document.createElement("span");
+    title.textContent = "调试 (F1)";
+    const closeBtn = this.makeButton("×", () => {
+      this.setOpen(false);
+    });
+    header.append(title, closeBtn);
+    this.root.appendChild(header);
+
+    this.statusLine = document.createElement("div");
+    this.reasonLine = document.createElement("div");
+    this.reasonLine.style.color = "#F3A088";
+    this.root.append(this.statusLine, this.reasonLine);
+
+    const row1 = this.makeRow();
+    row1.append(
+      this.makeButton("+1 小时", () => {
+        this.getWorld()?.debug.addHours(1);
+      }),
+      this.makeButton("睡觉", () => {
+        this.getWorld()?.debug.sleepNow();
+      }),
+      this.makeButton("下个商人日", () => {
+        this.getWorld()?.debug.jumpToNextMerchantDay();
+      }),
+    );
+
+    const row2 = this.makeRow();
+    row2.append(
+      this.makeButton("补满体力", () => {
+        this.getWorld()?.debug.fillStamina();
+      }),
+      this.makeButton("+10 金", () => {
+        this.getWorld()?.debug.addGold(10);
+      }),
+      this.makeButton("-10 金", () => {
+        this.getWorld()?.debug.addGold(-10);
+      }),
+    );
+
+    this.itemButtonsHost = this.makeRow();
+    this.satchelButtonsHost = this.makeRow();
+
+    const row3 = this.makeRow();
+    row3.append(
+      this.makeButton("浇完耕地", () => {
+        this.getWorld()?.debug.waterAll();
+      }),
+      this.makeButton("作物长一步", () => {
+        this.getWorld()?.debug.growAllCrops();
+      }),
+    );
+
+    const divider = document.createElement("hr");
+    Object.assign(divider.style, {
+      border: "none",
+      borderTop: "1px solid rgba(255,255,255,0.14)",
+      margin: "10px 0",
+    });
+
+    const guideTitle = document.createElement("div");
+    guideTitle.textContent = "引导（玩家看不到）";
+    guideTitle.style.color = "#CBBBA7";
+    guideTitle.style.fontWeight = "600";
+    guideTitle.style.marginBottom = "6px";
+
+    const guideRowA = this.makeRow();
+    this.openingCheckbox = this.makeCheckbox(guideRowA, "开场已看完", (checked) => {
+      this.getWorld()?.debug.setOpeningSeen(checked);
+    });
+    this.tillCheckbox = this.makeCheckbox(guideRowA, "松土过", (checked) => {
+      this.getWorld()?.debug.setQuestTill(checked);
+    });
+    this.plantCheckbox = this.makeCheckbox(guideRowA, "播种过", (checked) => {
+      this.getWorld()?.debug.setQuestPlant(checked);
+    });
+
+    const guideRowB = this.makeRow();
+    this.waterCheckbox = this.makeCheckbox(guideRowB, "浇水过", (checked) => {
+      this.getWorld()?.debug.setQuestWater(checked);
+    });
+    this.questCheckbox = this.makeCheckbox(guideRowB, "引导已结束", (checked) => {
+      this.getWorld()?.debug.setQuestDone(checked);
+    });
+
+    const rodRow = this.makeRow();
+    const rodLabel = document.createElement("span");
+    rodLabel.textContent = "钓竿赠礼：";
+    this.rodSelect = document.createElement("select");
+    Object.assign(this.rodSelect.style, {
+      background: "#2F2823",
+      color: "#F6EFE3",
+      border: "1px solid #6F5A4B",
+      borderRadius: "4px",
+      padding: "2px 6px",
+    });
+    ROD_STATES.forEach((entry) => {
+      const opt = document.createElement("option");
+      opt.value = entry.value;
+      opt.textContent = entry.label;
+      this.rodSelect.appendChild(opt);
+    });
+    this.rodSelect.addEventListener("change", () => {
+      const match = ROD_STATES[this.rodSelect.selectedIndex];
+      if (match !== undefined) {
+        this.getWorld()?.debug.setRodGift(match.value);
+      }
+      this.rodSelect.blur();
+    });
+    rodRow.append(rodLabel, this.rodSelect);
+
+    this.guideMetaLine = document.createElement("div");
+    this.guideMetaLine.style.color = "#CBBBA7";
+    this.guideMetaLine.style.margin = "4px 0";
+
+    const guideRowC = this.makeRow();
+    this.restCheckbox = this.makeCheckbox(guideRowC, "休息说明已听", (checked) => {
+      this.getWorld()?.debug.setRestTold(checked);
+    });
+    this.faintCheckbox = this.makeCheckbox(guideRowC, "晕倒提示已看", (checked) => {
+      this.getWorld()?.debug.setFaintHintSeen(checked);
+    });
+
+    const guideRowD = this.makeRow();
+    this.stayCheckbox = this.makeCheckbox(guideRowD, "开局留船", (checked) => {
+      this.getWorld()?.debug.setOpeningStay(checked);
+    });
+    this.indoorsCheckbox = this.makeCheckbox(guideRowD, "在室内", (checked) => {
+      this.getWorld()?.debug.setIndoors(checked);
+    });
+
+    const guideBtns = this.makeRow();
+    guideBtns.append(
+      this.makeButton("重播开场", () => {
+        this.getWorld()?.debug.replayOpening();
+      }),
+      this.makeButton("引导完成", () => {
+        this.getWorld()?.debug.completeQuest();
+      }),
+      this.makeButton("引导重置", () => {
+        this.getWorld()?.debug.resetQuest();
+      }),
+      this.makeButton("第8天且100金", () => {
+        this.getWorld()?.debug.presetAxeShop();
+      }),
+    );
+
+    this.root.append(
+      row1,
+      row2,
+      this.itemButtonsHost,
+      this.satchelButtonsHost,
+      row3,
+      divider,
+      guideTitle,
+      guideRowA,
+      guideRowB,
+      rodRow,
+      this.guideMetaLine,
+      guideRowC,
+      guideRowD,
+      guideBtns,
+    );
+    container.appendChild(this.root);
+
+    window.addEventListener("keydown", this.onGlobalKeyDown);
+  }
+
+  public dispose(): void {
+    window.removeEventListener("keydown", this.onGlobalKeyDown);
+    if (this.timerHandle !== 0) {
+      window.clearInterval(this.timerHandle);
+      this.timerHandle = 0;
+    }
+    this.root.remove();
+  }
+
+  private readonly onGlobalKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === "F1" && !event.repeat) {
+      event.preventDefault();
+      this.setOpen(!this.open);
+    }
+  };
+
+  private setOpen(next: boolean): void {
+    this.open = next;
+    this.root.style.display = next ? "block" : "none";
+    if (next) {
+      this.refresh();
+      if (this.timerHandle === 0) {
+        this.timerHandle = window.setInterval(() => {
+          this.refresh();
+        }, 120);
+      }
+    } else if (this.timerHandle !== 0) {
+      window.clearInterval(this.timerHandle);
+      this.timerHandle = 0;
+    }
+  }
+
+  private refresh(): void {
+    const world = this.getWorld();
+    if (!this.open || world === null) {
+      return;
+    }
+
+    if (this.builtItemsFor !== world) {
+      this.builtItemsFor = world;
+      this.itemButtonsHost.replaceChildren();
+      for (const def of world.catalog.items) {
+        this.itemButtonsHost.appendChild(
+          this.makeButton(def.name, () => {
+            this.getWorld()?.debug.giveItem(def.id, 1);
+          }),
+        );
+      }
+    }
+
+    const date = world.dateVisible ? `${world.weekdayLabel} 第 ${world.day} 天` : "日期隐藏";
+    const time = formatText("{0:00}:{1:00}", world.hour, world.minute);
+    this.statusLine.textContent = `${date}  ${time} | 体力 ${world.stamina}/${world.staminaMax} | 金币 ${world.gold}`;
+
+    const reason = world.describe(world.lastReject);
+    this.reasonLine.textContent = reason;
+    this.reasonLine.style.display = reason.length > 0 ? "block" : "none";
+
+    this.satchelButtonsHost.replaceChildren();
+    if (world.bag.equippedPack === null && world.count("satchel") === 0) {
+      this.satchelButtonsHost.appendChild(
+        this.makeButton("发一个行囊", () => {
+          this.getWorld()?.debug.giveItem("satchel", 1);
+        }),
+      );
+    }
+    if (world.count("satchel") > 0) {
+      this.satchelButtonsHost.appendChild(
+        this.makeButton("装备行囊", () => {
+          this.getWorld()?.debug.equipPack("satchel");
+        }),
+      );
+    }
+
+    this.openingCheckbox.checked = world.openingSeen;
+    this.tillCheckbox.checked = world.questTill;
+    this.plantCheckbox.checked = world.questPlant;
+    this.waterCheckbox.checked = world.questWater;
+    this.questCheckbox.checked = world.questDone;
+    this.rodSelect.value = world.rodGift;
+    this.restCheckbox.checked = world.restTold;
+    this.faintCheckbox.checked = world.faintHintSeen;
+    this.stayCheckbox.checked = world.openingStay;
+    this.indoorsCheckbox.checked = world.indoors;
+
+    const axeText = world.axeOffered ? "斧头：上架" : "斧头：未上架";
+    const dateText = world.dateVisible ? "日期：显示" : "日期：隐藏";
+    this.guideMetaLine.textContent = `${axeText} | ${dateText} | 星期：${world.weekdayLabel}`;
+  }
+
+  private makeRow(): HTMLDivElement {
+    const row = document.createElement("div");
+    Object.assign(row.style, {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: "6px",
+      marginTop: "6px",
+      alignItems: "center",
+    });
+    return row;
+  }
+
+  private makeButton(label: string, onClick: () => void): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    Object.assign(btn.style, {
+      background: "#3C312B",
+      color: "#F6EFE3",
+      border: "1px solid #6F5A4B",
+      borderRadius: "5px",
+      padding: "4px 8px",
+      cursor: "pointer",
+      fontSize: "12px",
+    });
+    btn.addEventListener("click", () => {
+      onClick();
+      this.refresh();
+      btn.blur();
+    });
+    return btn;
+  }
+
+  private makeCheckbox(
+    host: HTMLElement,
+    labelText: string,
+    onChange: (checked: boolean) => void,
+  ): HTMLInputElement {
+    const label = document.createElement("label");
+    Object.assign(label.style, {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "4px",
+      cursor: "pointer",
+      marginRight: "6px",
+    });
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.addEventListener("change", () => {
+      onChange(input.checked);
+      this.refresh();
+      input.blur();
+    });
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    label.append(input, span);
+    host.appendChild(label);
+    return input;
+  }
+}

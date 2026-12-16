@@ -1,20 +1,17 @@
 # Default text behavior
 * text=auto eol=lf
 
-# Source code & Godot text resources
-*.cs text diff=csharp
-*.gd text
-*.gdshader text
-*.glsl text
-*.tscn text
-*.tres text
-*.godot text
-*.import text
-*.cfg text
+# Web source code & configs
+*.ts text
+*.mts text
+*.tsx text
+*.mjs text
+*.js text
 *.json text
+*.html text
+*.css text
 *.svg text
 *.md text
-*.uid text
 
 # 3D models & scenes (Git LFS)
 *.glb filter=lfs diff=lfs merge=lfs -text
@@ -48,15 +45,13 @@
 *.webm filter=lfs diff=lfs merge=lfs -text
 *.ogv filter=lfs diff=lfs merge=lfs -text
 
-# Fonts & Godot binary resources (Git LFS)
+# Fonts (Git LFS)
 *.ttf filter=lfs diff=lfs merge=lfs -text
 *.otf filter=lfs diff=lfs merge=lfs -text
 *.woff filter=lfs diff=lfs merge=lfs -text
 *.woff2 filter=lfs diff=lfs merge=lfs -text
-*.scn filter=lfs diff=lfs merge=lfs -text
-*.res filter=lfs diff=lfs merge=lfs -text
 
-# Archives & native binaries (never commit engine/build output; see .gitignore)
+# Archives & native binaries
 *.zip filter=lfs diff=lfs merge=lfs -text
 *.exe binary
 *.dll binary
