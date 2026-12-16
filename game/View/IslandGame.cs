@@ -9,15 +9,16 @@ public partial class IslandGame : Node3D
     public SimWorld World => _world;
     private SimWorld _world = null!;
     private CharacterBody3D _body = null!;
-    private Node3D _farmer = null!;
-    private Node3D _bob = null!;
+    private readonly Props _props = new();
+    private FarmerView _farmer = null!;
+    private AnimationPlayer? _merchantAnimation;
     private Camera3D _camera = null!;
     private UiRoot _ui = null!;
     private Node3D _dynamic = null!;
     private Node3D _fxRoot = null!;
     private Node3D _selectionFrame = null!;
     private ShaderMaterial _selectionMat = null!;
-    private MeshInstance3D _bobber = null!;
+    private Node3D _bobber = null!;
     private Node3D _biteAlert = null!;
     private readonly List<ClayParticle> _particles = new();
     private readonly List<WorldBadgeSpec> _badgeBuffer = new(4);
@@ -27,8 +28,6 @@ public partial class IslandGame : Node3D
     private double _fishTime;
     private double _fishWait;
     private double _splashCooldown;
-    private float _swingLeft;
-    private const float SwingDuration = 0.24f;
     private readonly RandomNumberGenerator _rng = new();
     private string? _shotPath;
     private SmokeMode _smokeMode = SmokeMode.None;
@@ -70,7 +69,8 @@ public partial class IslandGame : Node3D
         _selectionFrame.Visible = false;
         AddChild(_selectionFrame);
 
-        _bobber = Clay.Ball(this, 0.07f, Palette.Berry, Vector3.Zero);
+        _bobber = _props.Model("Props/fx_bobber");
+        AddChild(_bobber);
         _bobber.Visible = false;
         _biteAlert = new Node3D { Visible = false };
         Clay.Capsule(_biteAlert, 0.04f, 0.18f, Palette.Berry, new Vector3(0, 0.42f, 0));
@@ -84,9 +84,8 @@ public partial class IslandGame : Node3D
             Position = new Vector3(0, 0.5f, 0),
         };
         _body.AddChild(shape);
-        _farmer = Props.Farmer();
-        _bob = _farmer.GetNode<Node3D>("Bob");
-        _body.AddChild(_farmer);
+        _farmer = new FarmerView(_props, _world.Catalog);
+        _body.AddChild(_farmer.Root);
         _body.Position = SimToWorld(_world.Pose.X, _world.Pose.Z);
         _body.Rotation = new Vector3(0, _world.Pose.Yaw, 0);
         AddChild(_body);
@@ -153,7 +152,7 @@ public partial class IslandGame : Node3D
         }
 
         TickFish(delta);
-        TickSwingAndParticles((float)delta);
+        TickParticles((float)delta);
         FollowCamera();
         UpdateWorldIndicators();
         if (_world.Revision != _seenRevision || _merchantShown != _world.MerchantPresent)
@@ -162,7 +161,12 @@ public partial class IslandGame : Node3D
             _ui.Modals.RefreshActive(_world);
         }
         _ui.Hud.Refresh(_world, ComputeGuideText(), blocking, _ui.IsDialogueOpen);
-        Bob((float)delta);
+        _farmer.UpdateMotion(_fish != FishPhase.None, _body.Velocity.LengthSquared() > 0.2f);
+        if (_merchantAnimation != null)
+        {
+            var clip = _ui.IsDialogueOpen ? "talk" : "idle";
+            if (_merchantAnimation.CurrentAnimation != clip) _merchantAnimation.Play(clip, 0.1);
+        }
         ShowHeldTool();
 
         if (_shotPath != null && _frames == 24)
@@ -328,7 +332,7 @@ public partial class IslandGame : Node3D
 
     private void ShowHeldTool()
     {
-        Props.ShowHeld(_farmer, _world.HeldDef?.Icon, !string.IsNullOrEmpty(_world.EquippedPackId));
+        _farmer.ShowHeld(_world.HeldDef?.Id, !string.IsNullOrEmpty(_world.EquippedPackId));
     }
 
     private string HeldAction()
@@ -484,10 +488,10 @@ public partial class IslandGame : Node3D
                         return;
                 }
                 FaceCell(fishTarget);
-                TriggerSwing();
                 var cast = _world.BeginFishing(fishTarget);
                 if (cast.Ok && _world.IsFishing)
                 {
+                    _farmer.PlayAction("fish_cast");
                     StartFish();
                     SpawnBurst(FishBobberHome(), Palette.Sea, 6);
                 }
@@ -732,7 +736,7 @@ public partial class IslandGame : Node3D
         _ui.Hud.SetFishBanner(null, false, "");
         _bobber.Visible = false;
         _biteAlert.Visible = false;
-        TriggerSwing();
+        _farmer.PlayAction("fish_pull");
         if (result.Ok && hooked)
             SpawnBurst(spot + new Vector3(0, 0.15f, 0), Palette.Sea, 9);
         else if (!result.Ok)
@@ -747,7 +751,7 @@ public partial class IslandGame : Node3D
 
         if (_world.MerchantPresent)
         {
-            var boatWorld = Center(SimWorld.BoatCell) + new Vector3(0.1f, 1.15f, 0);
+            var boatWorld = Center(SimWorld.BoatCell) + new Vector3(0.1f, 1.65f, 0);
             if (!_world.IntroSeen)
             {
                 _badgeBuffer.Add(new WorldBadgeSpec(
@@ -830,7 +834,7 @@ public partial class IslandGame : Node3D
         _selectionFrame.Visible = true;
         var pulse = 1f + Mathf.Sin(Time.GetTicksMsec() / 160f) * 0.03f;
         _selectionFrame.Scale = new Vector3(pulse, 1f, pulse);
-        _selectionFrame.Position = Center(cell) + new Vector3(0, 0.055f, 0);
+        _selectionFrame.Position = Center(cell) + Vector3.Up * (_world.IsTilled(cell) ? 0.136f : 0.075f);
 
         if (!inReach)
         {
@@ -859,7 +863,7 @@ public partial class IslandGame : Node3D
             if (cell == SimWorld.TentCell) _badgeBuffer.RemoveAll(b => b.Id == "tent");
             _badgeBuffer.Add(new WorldBadgeSpec(
                 "target",
-                Center(cell) + new Vector3(0, cell == SimWorld.BoatCell ? 1.15f : 0.48f, 0),
+                Center(cell) + Vector3.Up * (cell == SimWorld.BoatCell ? 1.65f : _world.HasCrop(cell) ? 0.7f : 0.48f),
                 desc,
                 actionable ? UiTheme.Terracotta : UiTheme.WoodBorder,
                 icon,
@@ -1039,29 +1043,10 @@ public partial class IslandGame : Node3D
         _camera.GlobalPosition = focus + _camera.GlobalTransform.Basis.Z * 18f;
     }
 
-    private void Bob(float delta)
+    private void TriggerSwing() => _farmer.PlayAction("swing");
+
+    private void TickParticles(float delta)
     {
-        var moving = _body.Velocity.LengthSquared() > 0.2f;
-        var walkY = moving ? Mathf.Abs(Mathf.Sin(Time.GetTicksMsec() / 115f)) * 0.055f : 0f;
-        var swingHop = _swingLeft > 0f ? Mathf.Sin((_swingLeft / SwingDuration) * Mathf.Pi) * 0.06f : 0f;
-        _bob.Position = new Vector3(0, walkY + swingHop, 0);
-        _ = delta;
-    }
-
-    private void TriggerSwing() => _swingLeft = SwingDuration;
-
-    private void TickSwingAndParticles(float delta)
-    {
-        if (_swingLeft > 0f)
-        {
-            _swingLeft = Mathf.Max(0f, _swingLeft - delta);
-            Props.AnimateSwing(_farmer, 1f - _swingLeft / SwingDuration);
-        }
-        else
-        {
-            Props.AnimateSwing(_farmer, 0f);
-        }
-
         for (var i = _particles.Count - 1; i >= 0; i--)
         {
             var p = _particles[i];
@@ -1130,29 +1115,30 @@ public partial class IslandGame : Node3D
             for (var y = 8; y <= 11; y++)
             {
                 var cell = new Cell(x, y);
-                var plot = Props.Plot(_world.IsTilled(cell), _world.IsWatered(cell));
-                plot.Position = Center(cell);
+                var plot = _props.Plot(_world.IsTilled(cell), _world.IsWatered(cell));
+                plot.Position = Center(cell) + Vector3.Up * 0.032f;
                 _dynamic.AddChild(plot);
                 if (_world.HasCrop(cell))
                 {
-                    var crop = Props.Crop(_world.GrowthAt(cell));
-                    crop.Position = Center(cell);
+                    var crop = _props.Crop(_world.GrowthAt(cell));
+                    crop.Position = Center(cell) + Vector3.Up * 0.108f;
                     _dynamic.AddChild(crop);
                 }
             }
         foreach (var bush in SimWorld.Bushes)
         {
-            var node = Props.Bush(_world.FruitReady(bush));
-            node.Position = Center(bush);
+            var node = _props.Bush(_world.FruitReady(bush));
+            node.Position = Center(bush) + Vector3.Up * 0.028f;
             _dynamic.AddChild(node);
         }
-        var tent = Props.Tent();
-        tent.Position = Center(SimWorld.TentCell);
+        var tent = _props.Model("Props/prop_tent");
+        tent.Position = Center(SimWorld.TentCell) + Vector3.Up * 0.028f;
         _dynamic.AddChild(tent);
+        _merchantAnimation = null;
         if (_world.MerchantPresent)
         {
-            var boat = Props.Boat();
-            boat.Position = Center(SimWorld.BoatCell) + new Vector3(0, 0.02f, 0);
+            var boat = _props.Boat(out _merchantAnimation);
+            boat.Position = Center(SimWorld.BoatCell) + new Vector3(0, 0.02f, 0.43f);
             _dynamic.AddChild(boat);
             var block = new StaticBody3D { Position = Center(SimWorld.BoatCell) + new Vector3(0, 0.6f, 0) };
             block.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = new Vector3(0.92f, 1.2f, 0.92f) } });
@@ -1167,12 +1153,15 @@ public partial class IslandGame : Node3D
             BackgroundMode = Godot.Environment.BGMode.Color,
             BackgroundColor = new Color("#B7D4E4"),
             AmbientLightSource = Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color("#FFE7CC"),
-            AmbientLightEnergy = 0.66f,
+            AmbientLightColor = new Color("#E2EBFF"),
+            AmbientLightEnergy = 0.45f,
             TonemapMode = Godot.Environment.ToneMapper.Filmic,
-            FogEnabled = true,
-            FogLightColor = new Color("#D5E6EF"),
-            FogDensity = 0.006f,
+            TonemapExposure = 0.68f,
+            TonemapWhite = 1.65f,
+            SsaoEnabled = true,
+            SsaoRadius = 0.32f,
+            SsaoIntensity = 2.3f,
+            SsaoLightAffect = 0.42f,
         };
         AddChild(new WorldEnvironment { Environment = env });
         var sun = new DirectionalLight3D
@@ -1187,34 +1176,44 @@ public partial class IslandGame : Node3D
 
     private void BuildGround()
     {
-        AddMesh(new PlaneMesh { Size = new Vector2(44, 22) }, Clay.WaterMat(), new Vector3(10f, 0.0f, 24f));
-        AddMesh(new PlaneMesh { Size = new Vector2(40, 22) }, Clay.Mat(new Color("#98B475"), 0.7f), new Vector3(10f, 0.01f, 2f));
-        AddMesh(new PlaneMesh { Size = new Vector2(19.2f, 2.5f) }, Clay.Mat(Palette.Sand, 0.7f), new Vector3(10f, 0.02f, 11.95f));
-        AddMesh(new PlaneMesh { Size = new Vector2(11.4f, 8.3f) }, Clay.Mat(Palette.Grass, 0.7f), new Vector3(9.5f, 0.028f, 6.95f));
-        AddMesh(new PlaneMesh { Size = new Vector2(4.25f, 4.25f) }, Clay.Mat(new Color("#C3A478"), 0.7f), new Vector3(10f, 0.032f, 6.0f));
+        AddMesh(new PlaneMesh { Size = new Vector2(44, 22) }, Clay.WaterMat(), new Vector3(10f, 0.025f, 23.5f));
+        AddMesh(new PlaneMesh { Size = new Vector2(40, 22) }, Clay.Mat(new Color("#416A52")), new Vector3(10f, 0.01f, 2f));
+        // 96 texels per metre. The centre of the 4x4 bed is (10, 6) on this plane.
+        var island = new StandardMaterial3D
+        {
+            AlbedoTexture = GD.Load<Texture2D>("res://Assets/Textures/Environment/tex_island_ground.png"),
+            Roughness = 1f,
+            MetallicSpecular = 0.12f,
+        };
+        AddMesh(new PlaneMesh { Size = new Vector2(2048f / 96f, 16f) }, island, new Vector3(10, 0.02f, 5.25f));
 
-        var pier = Props.FishingSpot();
+        var pier = _props.Model("Props/prop_fishing_pier");
         pier.Position = Center(SimWorld.FishingCell);
         AddChild(pier);
 
         for (var i = 0; i < 7; i++)
         {
-            var shell = Clay.Ball(this, 0.05f + (i % 3) * 0.015f, i % 2 == 0 ? Palette.Sail : Palette.Clay,
-                new Vector3(3.2f + i * 1.8f, 0.055f, 11.6f + (i % 2) * 0.55f));
-            shell.Scale = new Vector3(1.3f, 0.45f, 1f);
+            var shell = _props.Model("Environment/env_beach_deco");
+            shell.Position = new Vector3(3.2f + i * 1.8f, 0.02f, 11.6f + (i % 2) * 0.55f);
+            shell.Rotation = Vector3.Up * (i * 2.4f);
+            shell.Scale = Vector3.One * (0.7f + (i % 3) * 0.15f);
+            AddChild(shell);
         }
     }
 
     private void BuildTrees()
     {
+        // Jitter the silhouettes without changing the grid or the fishing RNG.
+        var grove = new RandomNumberGenerator { Seed = 4061 };
         for (var x = 0; x < SimWorld.Width; x++)
             for (var y = 0; y < SimWorld.Height; y++)
             {
                 var cell = new Cell(x, y);
                 if (_world.TerrainAt(cell) != Terrain.Tree) continue;
-                var tree = Props.Tree((x * 0.37f + y * 0.17f) % 1f);
-                tree.Position = Center(cell);
-                tree.Rotation = new Vector3(0, (x * 13 + y * 7) % 6, 0);
+                var tree = _props.Tree(grove.Randf());
+                tree.Position = Center(cell) + new Vector3(grove.RandfRange(-0.08f, 0.08f), 0, grove.RandfRange(-0.08f, 0.08f));
+                tree.Rotation = Vector3.Up * grove.RandfRange(0f, Mathf.Tau);
+                tree.Scale = Vector3.One * grove.RandfRange(0.94f, 1.04f);
                 AddChild(tree);
             }
     }
@@ -1322,7 +1321,7 @@ public partial class IslandGame : Node3D
     private static Vector3 Center(Cell cell) => new(cell.X + 0.5f, 0f, SimWorld.Height - cell.Y - 0.5f);
     private static Cell WorldToCell(float wx, float wz) =>
         new(Mathf.FloorToInt(wx), Mathf.FloorToInt(SimWorld.Height - wz));
-    private static Vector3 FishBobberHome() => Center(SimWorld.FishingCell) + new Vector3(0, 0.14f, 0.28f);
+    private static Vector3 FishBobberHome() => Center(SimWorld.FishingCell) + new Vector3(0, 0.035f, 0.86f);
     private static int Chebyshev(Cell a, Cell b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
     private int SlotHolding(string id)
     {

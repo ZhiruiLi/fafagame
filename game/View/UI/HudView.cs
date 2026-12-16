@@ -45,7 +45,8 @@ public partial class HudView : Control
     private ColorRect _staminaFill = null!;
     private Label _staminaNum = null!;
     private Label _staminaMaxLabel = null!;
-    private const float StaminaBarHeight = 56f;
+    private const float StaminaBarHeight = 50f;
+    private const float StaminaBarWidth = 14f;
 
     private PanelContainer _fishBanner = null!;
     private Label _fishLabel = null!;
@@ -100,7 +101,7 @@ public partial class HudView : Control
         _displayStaminaRatio = Mathf.Lerp(_displayStaminaRatio, targetRatio, 0.28f);
         var fillH = StaminaBarHeight * _displayStaminaRatio;
         _staminaFill.Position = new Vector2(0f, StaminaBarHeight - fillH);
-        _staminaFill.Size = new Vector2(18f, fillH);
+        _staminaFill.Size = new Vector2(StaminaBarWidth, fillH);
         _staminaFill.Color = world.Stamina <= 20
             ? UiTheme.Berry
             : world.Stamina <= 45
@@ -337,49 +338,35 @@ public partial class HudView : Control
             CustomMinimumSize = new Vector2(268, 0),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _statusCard.AddThemeStyleboxOverride("panel", UiTheme.Card(new Color(1f, 0.98f, 0.92f, 0.95f), UiTheme.WoodBorder, 2, 14, 10));
+        _statusCard.AddThemeStyleboxOverride("panel", UiTheme.Card(new Color("#254E55F7"), new Color("#BCA576"), 2, 14, 9));
         wrap.AddChild(_statusCard);
-
-        var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        col.AddThemeConstantOverride("separation", 6);
-        _statusCard.AddChild(col);
 
         var row1 = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         row1.AddThemeConstantOverride("separation", 6);
-        col.AddChild(row1);
+        _statusCard.AddChild(row1);
 
-        _skyIcon = new UiIcon(IconKind.Sun, 20);
+        _skyIcon = new UiIcon(IconKind.Sun, 26);
         row1.AddChild(_skyIcon);
-        _dayLabel = UiTheme.MakeLabel("", 17, UiTheme.Ink);
+        _dayLabel = UiTheme.MakeLabel("", 16, UiTheme.CreamText);
         row1.AddChild(_dayLabel);
 
         row1.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
 
         var clockPill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        clockPill.AddThemeStyleboxOverride("panel", UiTheme.Pill(UiTheme.PaperRecessed, null, 0, 8, 2));
-        _timeLabel = UiTheme.MakeLabel("", 14, UiTheme.InkMuted, HorizontalAlignment.Center);
+        clockPill.AddThemeStyleboxOverride("panel", UiTheme.Pill(new Color("#14383F"), null, 0, 8, 2));
+        _timeLabel = UiTheme.MakeLabel("", 15, UiTheme.CreamText, HorizontalAlignment.Center);
         clockPill.AddChild(_timeLabel);
         row1.AddChild(clockPill);
 
-        col.AddChild(new ColorRect
-        {
-            Color = new Color("#E4D2B4"),
-            CustomMinimumSize = new Vector2(0, 1),
-            MouseFilter = MouseFilterEnum.Ignore,
-        });
-
-        var row2 = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.End };
-        col.AddChild(row2);
-
         _goldPill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        _goldPill.AddThemeStyleboxOverride("panel", UiTheme.Pill(new Color("#FFF1CF"), new Color("#E0B861"), 1, 10, 3));
+        _goldPill.AddThemeStyleboxOverride("panel", UiTheme.Pill(new Color("#EFCD8C"), new Color("#B67B39"), 1, 8, 3));
         var goldRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         goldRow.AddThemeConstantOverride("separation", 5);
-        goldRow.AddChild(new UiIcon(IconKind.Coin, 18));
+        goldRow.AddChild(new UiIcon(IconKind.Coin, 23));
         _goldLabel = UiTheme.MakeLabel("", 16, UiTheme.Ink);
         goldRow.AddChild(_goldLabel);
         _goldPill.AddChild(goldRow);
-        row2.AddChild(_goldPill);
+        row1.AddChild(_goldPill);
 
         _guideCard = new PanelContainer
         {
@@ -387,7 +374,7 @@ public partial class HudView : Control
             CustomMinimumSize = new Vector2(268, 0),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        _guideCard.AddThemeStyleboxOverride("panel", UiTheme.Card(new Color(1f, 0.97f, 0.91f, 0.88f), UiTheme.WoodBorder, 2, 12, 8, shadow: false));
+        _guideCard.AddThemeStyleboxOverride("panel", UiTheme.Card(new Color("#F2E1BFF5"), new Color("#A17E54"), 2, 12, 8, shadow: false));
         wrap.AddChild(_guideCard);
 
         var guideRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
@@ -399,7 +386,7 @@ public partial class HudView : Control
             SizeFlagsVertical = SizeFlags.ShrinkBegin,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        tag.AddThemeStyleboxOverride("panel", UiTheme.Pill(UiTheme.Terracotta, null, 0, 7, 2, radius: 7));
+        tag.AddThemeStyleboxOverride("panel", UiTheme.Pill(new Color("#9A4D32"), null, 0, 7, 2, radius: 7));
         _guideTitle = UiTheme.MakeLabel("", 12, UiTheme.CreamText, HorizontalAlignment.Center);
         tag.AddChild(_guideTitle);
         guideRow.AddChild(tag);
@@ -466,28 +453,37 @@ public partial class HudView : Control
         staminaRow.AddThemeConstantOverride("separation", 8);
         _staminaCard.AddChild(staminaRow);
 
-        var barFrame = new PanelContainer
+        var barFrame = new Control
         {
-            CustomMinimumSize = new Vector2(22f, StaminaBarHeight + 4f),
+            CustomMinimumSize = new Vector2(22f, 66f),
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        barFrame.AddThemeStyleboxOverride("panel", UiTheme.Pill(UiTheme.WoodDark, new Color("#6E5244"), 1, 2, 2, radius: 7));
         staminaRow.AddChild(barFrame);
 
-        var fillWell = new Control
+        var fillWell = new ColorRect
         {
-            CustomMinimumSize = new Vector2(18f, StaminaBarHeight),
+            Position = new Vector2(4f, 8f),
+            Size = new Vector2(StaminaBarWidth, StaminaBarHeight),
+            Color = UiTheme.WoodDark,
             MouseFilter = MouseFilterEnum.Ignore,
         };
         _staminaFill = new ColorRect
         {
             Color = UiTheme.Leaf,
-            Size = new Vector2(18f, StaminaBarHeight),
+            Size = new Vector2(StaminaBarWidth, StaminaBarHeight),
             MouseFilter = MouseFilterEnum.Ignore,
         };
         fillWell.AddChild(_staminaFill);
         barFrame.AddChild(fillWell);
+        barFrame.AddChild(new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://Assets/UI/Panels/ui_stamina_frame.png"),
+            TextureFilter = TextureFilterEnum.LinearWithMipmaps,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            Size = barFrame.CustomMinimumSize,
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
 
         var statCol = new VBoxContainer
         {

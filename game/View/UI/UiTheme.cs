@@ -24,6 +24,37 @@ public static class UiTheme
 
     private static Font? _font;
 
+    public static StyleBoxTexture Skin(string name, int border, int? verticalBorder = null, Color? tint = null)
+    {
+        var box = new StyleBoxTexture
+        {
+            Texture = GD.Load<Texture2D>($"res://Assets/UI/Panels/ui_{name}.png"),
+            TextureMarginLeft = border,
+            TextureMarginRight = border,
+            TextureMarginTop = verticalBorder ?? border,
+            TextureMarginBottom = verticalBorder ?? border,
+            ModulateColor = tint ?? Colors.White,
+        };
+        box.SetContentMarginAll(0);
+        return box;
+    }
+
+    public static StyleBoxTexture Window()
+    {
+        var panel = Skin("panel_wood_paper", 32);
+        panel.SetContentMarginAll(22);
+        return panel;
+    }
+
+    private static StyleBoxTexture PrimaryButton(string suffix)
+    {
+        var button = Skin($"btn_primary{suffix}", 24, 15);
+        button.ContentMarginLeft = button.ContentMarginRight = 15;
+        button.ContentMarginTop = 6;
+        button.ContentMarginBottom = 8;
+        return button;
+    }
+
     public static Font Font => _font ??= new SystemFont
     {
         FontNames = new[] { "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC" },
@@ -137,16 +168,19 @@ public static class UiTheme
         btn.AddThemeColorOverride("font_color", fg);
         btn.AddThemeColorOverride("font_hover_color", fg);
         btn.AddThemeColorOverride("font_pressed_color", fg);
-        btn.AddThemeColorOverride("font_disabled_color", new Color("#A69686"));
+        btn.AddThemeColorOverride("font_disabled_color", primary ? WoodDark : InkMuted);
+        if (primary)
+        {
+            btn.AddThemeStyleboxOverride("normal", PrimaryButton(""));
+            btn.AddThemeStyleboxOverride("hover", PrimaryButton("_hover"));
+            btn.AddThemeStyleboxOverride("pressed", PrimaryButton("_pressed"));
+            btn.AddThemeStyleboxOverride("disabled", PrimaryButton("_disabled"));
+            return;
+        }
 
-        var normalBg = primary ? Terracotta : Paper;
-        var hoverBg = primary ? new Color("#DF9268") : PaperWarm;
-        var pressBg = primary ? TerracottaDeep : new Color("#E5D3B5");
-        var borderCol = primary ? TerracottaDeep : WoodBorder;
-
-        btn.AddThemeStyleboxOverride("normal", ButtonBox(normalBg, borderCol, bottomLip: 3));
-        btn.AddThemeStyleboxOverride("hover", ButtonBox(hoverBg, primary ? Ink : Terracotta, bottomLip: 3));
-        btn.AddThemeStyleboxOverride("pressed", ButtonBox(pressBg, borderCol, bottomLip: 1));
+        btn.AddThemeStyleboxOverride("normal", ButtonBox(Paper, WoodBorder, bottomLip: 3));
+        btn.AddThemeStyleboxOverride("hover", ButtonBox(PaperWarm, Terracotta, bottomLip: 3));
+        btn.AddThemeStyleboxOverride("pressed", ButtonBox(new Color("#E5D3B5"), WoodBorder, bottomLip: 1));
         btn.AddThemeStyleboxOverride("disabled", ButtonBox(new Color("#EDE5D8"), new Color("#D8CCB9"), bottomLip: 1));
     }
 
