@@ -10,7 +10,8 @@ public partial class WelcomeScreen : CanvasLayer
     private bool _confirming;
     private Action? _onContinue;
     private Action? _onNewGame;
-    private VBoxContainer _actions = null!;
+    private VBoxContainer _choices = null!;
+    private VBoxContainer _confirm = null!;
 
     public override void _Ready()
     {
@@ -70,9 +71,13 @@ public partial class WelcomeScreen : CanvasLayer
         };
         column.AddChild(rule);
 
-        _actions = new VBoxContainer();
-        _actions.AddThemeConstantOverride("separation", 10);
-        column.AddChild(_actions);
+        _choices = new VBoxContainer { Name = "Choices" };
+        _choices.AddThemeConstantOverride("separation", 10);
+        column.AddChild(_choices);
+
+        _confirm = new VBoxContainer { Name = "Confirm", Visible = false };
+        _confirm.AddThemeConstantOverride("separation", 10);
+        column.AddChild(_confirm);
     }
 
     public void Present(WelcomeText text, bool hasSave, Action onContinue, Action onNewGame)
@@ -85,6 +90,8 @@ public partial class WelcomeScreen : CanvasLayer
             title.Text = text.Title;
         if (FindChild("Subtitle", true, false) is Label subtitle)
             subtitle.Text = text.Subtitle;
+        BuildChoices();
+        BuildConfirm();
         ShowChoices();
     }
 
@@ -96,39 +103,41 @@ public partial class WelcomeScreen : CanvasLayer
         GetViewport().SetInputAsHandled();
     }
 
-    private void ShowChoices()
+    private void BuildChoices()
     {
-        _confirming = false;
-        ClearActions();
-
         var continueButton = MakeChoice(_text.Continue, primary: _hasSave);
         continueButton.Disabled = !_hasSave;
-        continueButton.Pressed += () => _onContinue?.Invoke();
-        _actions.AddChild(continueButton);
+        continueButton.Pressed += () => Callable.From(() => _onContinue?.Invoke()).CallDeferred();
+        _choices.AddChild(continueButton);
 
         if (!_hasSave)
-            _actions.AddChild(UiTheme.MakeLabel(_text.NoSave, 14, UiTheme.InkMuted, HorizontalAlignment.Center));
+            _choices.AddChild(UiTheme.MakeLabel(_text.NoSave, 14, UiTheme.InkMuted, HorizontalAlignment.Center));
 
         var newGame = MakeChoice(_text.NewGame, primary: !_hasSave);
         newGame.Pressed += OnNewGamePressed;
-        _actions.AddChild(newGame);
+        _choices.AddChild(newGame);
     }
 
-    private void ShowConfirm()
+    private void BuildConfirm()
     {
-        _confirming = true;
-        ClearActions();
         var warning = UiTheme.MakeLabel(_text.ConfirmNew, 16, UiTheme.Ink, HorizontalAlignment.Center);
         warning.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _actions.AddChild(warning);
+        _confirm.AddChild(warning);
 
         var confirm = MakeChoice(_text.Confirm, primary: true);
-        confirm.Pressed += () => _onNewGame?.Invoke();
-        _actions.AddChild(confirm);
+        confirm.Pressed += () => Callable.From(() => _onNewGame?.Invoke()).CallDeferred();
+        _confirm.AddChild(confirm);
 
         var back = MakeChoice(_text.Back, primary: false);
         back.Pressed += ShowChoices;
-        _actions.AddChild(back);
+        _confirm.AddChild(back);
+    }
+
+    private void ShowChoices()
+    {
+        _confirming = false;
+        _choices.Visible = true;
+        _confirm.Visible = false;
     }
 
     private void OnNewGamePressed()
@@ -136,7 +145,14 @@ public partial class WelcomeScreen : CanvasLayer
         if (_hasSave)
             ShowConfirm();
         else
-            _onNewGame?.Invoke();
+            Callable.From(() => _onNewGame?.Invoke()).CallDeferred();
+    }
+
+    private void ShowConfirm()
+    {
+        _confirming = true;
+        _choices.Visible = false;
+        _confirm.Visible = true;
     }
 
     private static Button MakeChoice(string text, bool primary)
@@ -145,14 +161,5 @@ public partial class WelcomeScreen : CanvasLayer
         button.CustomMinimumSize = new Vector2(0, 48);
         button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         return button;
-    }
-
-    private void ClearActions()
-    {
-        foreach (var child in _actions.GetChildren())
-        {
-            _actions.RemoveChild(child);
-            child.Free();
-        }
     }
 }
