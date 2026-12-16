@@ -128,7 +128,7 @@ related:
 2. 存放采用 **L1**（`game/Content/` 按域拆分 + manifest）、**L2**（data / locale 再拆），还是 **L3**？现有四份 JSON 是否同一轮迁完，还是先加新文件、旧文件随后再拆？
 3. 人性化 UI 落在 Godot EditorPlugin（E1/E3）已定方向。第一版要不要「保存后热重载正在跑的游戏」？运行时 ImGui（E2）是否明确不做内容写回？
 4. 资产引用采用 **A1**、**A2**、**A3**，还是 A3 为主、A2 补例外？
-5. 校验失败时：编辑器是否禁止保存？CLI / hook 是否非零退出即拒绝提交？`npm run check` 与 `precommit` 是 staged 有 Content 才跑，还是每次全量跑？
+5. `npm run check` 与 `precommit` 是暂存区里有 Content 才跑，还是每次提交都全量跑？校验失败已经定为：编辑器禁止保存，手改文件由 hook 拒绝提交。
 6. 共享校验代码放在哪里：扩 `game/Sim`、新建无 Godot 依赖的类库（如 `game/ContentValidation` 或 `tools` 下的 `dotnet` 工具项目），好让 `dotnet run` / `npm run check` 直接调用？
 7. 中文显示名继续 `items.json` 的 `name` 与 `strings.zh.json` 两处，还是统一进 locale？
 8. 本圈编辑器第一版覆盖哪些表：仅物品+作物，还是连对话、balance、季节日历一起？
@@ -138,6 +138,7 @@ related:
 以下已选。其余问题还没选，本文件保持 `STATUS: discussion`。
 
 - **磁盘格式是文本 JSON**（或同族纯文本数据）。人对着改的是人性化 UI；UI 读写的仍是这些 JSON，不是 Godot `.tres` 作为真源。否定 S3 作为主存放。
-- **校验逻辑必须能脱离 Godot 单独执行**：同一套规则供（1）命令行静态检查、（2）git hook（接到现有 `npm run check` / `precommit` 链路）、（3）引擎内编辑器保存前提示。不依赖启动游戏或打开编辑器才能验。
+- **校验逻辑必须能脱离 Godot 单独执行**：同一套规则供（1）命令行静态检查、（2）git hook（接到现有 `npm run check` / `precommit` 链路）、（3）引擎内编辑器保存前拦截。不依赖启动游戏或打开编辑器才能验。
 - **引擎内编辑器**提供易用表单与资产选择，写回 JSON；运行时调试面板不承担「正式改 Content 并提交」的职责（与 E3 一致：编辑器可写，运行时侧以校验/只读为主）。
-- 具体用 S1 还是 S2、目录怎么拆、资产引用 A1/A2/A3、hook 失败是否拦提交，见未决问题 1–8。
+- **两道门**：编辑器里校验失败（含写不出去的不合法形状）就**阻止保存**，磁盘上的 JSON 保持上一次合法内容。绕过 UI、直接改文件导致 JSON 格式不合法或校验失败的，由 git hook 拒绝这次提交。命令行静态检查用同一套规则。
+- 具体用 S1 还是 S2、目录怎么拆、资产引用 A1/A2/A3、hook 是仅在暂存了 Content 时跑还是每次全量跑，见未决问题。
