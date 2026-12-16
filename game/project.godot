@@ -34,6 +34,10 @@ DebugBootstrap="*res://Debug/DebugBootstrap.cs"
 
 project/assembly_name="Fafagame"
 
+[addons]
+
+imgui/config="res://Debug/imgui_config.tres"
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/imgui-godot/plugin.cfg")
