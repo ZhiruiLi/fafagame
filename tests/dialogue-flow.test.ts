@@ -143,7 +143,7 @@ describe("DialogueFlow & Opening Pacing", () => {
     const rest = talkAtBoat(world);
     expect(rest.talkId).toBe(SimWorld.restDialogueId);
     expect(rest.openShop).toBe(false);
-    expect(rest.lines[1]).toBe("我每个星期日来。");
+    expect(rest.lines[1]).toBe("我星期一、星期三、星期五来。");
     expect(rest.talkId !== null && world.completeMerchantTalk(rest.talkId)).toBe(true);
 
     const shop = talkAtBoat(world);
@@ -189,8 +189,8 @@ describe("DialogueFlow & Opening Pacing", () => {
     expect(world.merchantPresent).toBe(false);
 
     world.debug.jumpToNextMerchantDay();
-    expect(world.day).toBe(8);
-    expect(world.weekdayLabel).toBe("星期日");
+    expect(world.day).toBe(4);
+    expect(world.weekdayLabel).toBe("星期三");
     expect(world.merchantPresent).toBe(true);
   });
 
@@ -258,7 +258,7 @@ describe("DialogueFlow & Opening Pacing", () => {
     expect(world.dateVisible).toBe(true);
   });
 
-  it("axe is sold from day eight when gold is at least 100", () => {
+  it("axe is sold from the first merchant day after day seven when gold is at least 100", () => {
     const world = createFreshWorld();
     finishOpening(world);
     world.debug.addGold(100);
@@ -266,8 +266,11 @@ describe("DialogueFlow & Opening Pacing", () => {
     expect(world.shopListings().some((offer) => offer.itemId === "axe")).toBe(false);
     expect(world.buy("axe", 1).ok).toBe(false);
 
-    world.debug.jumpToNextMerchantDay();
-    expect(world.day).toBe(8);
+    while (world.day < 8) {
+      world.debug.jumpToNextMerchantDay();
+    }
+    expect(world.day).toBe(9);
+    expect(world.weekdayLabel).toBe("星期一");
     expect(world.merchantPresent).toBe(true);
     const listed = world.shopListings().filter((offer) => offer.itemId === "axe");
     expect(listed).toHaveLength(1);
@@ -287,7 +290,7 @@ describe("DialogueFlow & Opening Pacing", () => {
 
     world.debug.addGold(80);
     world.debug.jumpToNextMerchantDay();
-    expect(world.day).toBe(15);
+    expect(world.day).toBe(11);
     expect(world.shopListings().some((offer) => offer.itemId === "axe" && offer.price === 80)).toBe(
       true,
     );

@@ -107,6 +107,30 @@ export function dayOfSeason(day: number): number {
   return ((safe - 1) % SEASON_LENGTH) + 1;
 }
 
+export function weekdayIndex(day: number): number {
+  const safe = Math.max(1, Math.trunc(day));
+  return (safe - 1) % 7;
+}
+
+export function isMerchantDay(day: number): boolean {
+  const weekday = weekdayIndex(day);
+  return weekday === 1 || weekday === 3 || weekday === 5;
+}
+
+export function daysUntilNextMerchant(day: number): number {
+  const weekday = weekdayIndex(day);
+  if (weekday < 1) {
+    return 1;
+  }
+  if (weekday < 3) {
+    return 3 - weekday;
+  }
+  if (weekday < 5) {
+    return 5 - weekday;
+  }
+  return 8 - weekday;
+}
+
 export function parseSeason(value: string): SeasonId | null {
   for (const season of SEASONS) {
     if (season === value) {

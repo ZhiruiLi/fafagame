@@ -27,7 +27,9 @@ import {
   canPlantCrop,
   cropSurvives,
   dayOfSeason,
+  daysUntilNextMerchant,
   findAnimalKind,
+  isMerchantDay,
   parseQuality,
   parseSprinklerTier,
   qualityPrice,
@@ -326,7 +328,7 @@ export class SimWorld {
   }
 
   public get merchantPresent(): boolean {
-    return this.openingStayValue || (this.dayValue - 1) % 7 === 0;
+    return this.openingStayValue || isMerchantDay(this.dayValue);
   }
 
   public get catalog(): ItemCatalog {
@@ -454,9 +456,7 @@ export class SimWorld {
   }
 
   public get nextMerchantDay(): number {
-    return this.merchantPresent
-      ? this.dayValue + 7
-      : this.dayValue + (7 - ((this.dayValue - 1) % 7));
+    return this.dayValue + daysUntilNextMerchant(this.dayValue);
   }
 
   public get text(): GameText {
@@ -1294,9 +1294,7 @@ export class SimWorld {
   }
 
   public debugJump(): void {
-    this.dayValue = this.merchantPresent
-      ? this.dayValue + 7
-      : this.dayValue + (7 - ((this.dayValue - 1) % 7));
+    this.dayValue += daysUntilNextMerchant(this.dayValue);
     this.timeMinutesValue = 0;
     this.minuteFraction = 0;
     this.touch();
@@ -1493,7 +1491,7 @@ export class SimWorld {
     const grown = captured.cells.map((tile) => this.growOvernight(tile, nextDay, seasonChanged));
     const nextCells = this.sprinkle(grown);
     const animalStep = advanceAnimals(this.animals, this.hay, this.random01);
-    const merchantMorning = (nextDay - 1) % 7 === 0;
+    const merchantMorning = isMerchantDay(nextDay);
     let shippedGold = 0;
     if (merchantMorning) {
       for (const stack of this.shipping) {
@@ -1506,7 +1504,7 @@ export class SimWorld {
       indoors: true,
       day: nextDay,
       rodGift:
-        captured.rodGift === "ready" && (nextDay - 1) % 7 !== 0 ? "waitMerchant" : captured.rodGift,
+        captured.rodGift === "ready" && !isMerchantDay(nextDay) ? "waitMerchant" : captured.rodGift,
       timeMinutes: 0,
       stamina: this.balance.staminaMax,
       gold: captured.gold + shippedGold,

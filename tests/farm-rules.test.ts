@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   advanceAnimals,
   dayOfSeason,
+  daysUntilNextMerchant,
+  isMerchantDay,
   qualityPrice,
   seasonOf,
   sprinklerOffsets,
@@ -26,6 +28,19 @@ function chicken(overrides: Partial<BarnAnimal> = {}): BarnAnimal {
 }
 
 describe("stardew farm rules", () => {
+  it("visits on Monday, Wednesday, and Friday", () => {
+    expect(isMerchantDay(1)).toBe(false);
+    expect(isMerchantDay(2)).toBe(true);
+    expect(isMerchantDay(4)).toBe(true);
+    expect(isMerchantDay(6)).toBe(true);
+    expect(isMerchantDay(8)).toBe(false);
+    expect(isMerchantDay(9)).toBe(true);
+    expect(daysUntilNextMerchant(1)).toBe(1);
+    expect(daysUntilNextMerchant(2)).toBe(2);
+    expect(daysUntilNextMerchant(6)).toBe(3);
+    expect(daysUntilNextMerchant(7)).toBe(2);
+  });
+
   it("splits the year into four 28-day seasons", () => {
     expect(seasonOf(1)).toBe("spring");
     expect(dayOfSeason(28)).toBe(28);
