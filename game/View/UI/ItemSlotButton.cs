@@ -15,12 +15,12 @@ public partial class ItemSlotButton : Button
     private readonly Label _keyLabel;
     private readonly Label _countLabel;
 
-    private readonly StyleBoxFlat _emptyIdle;
-    private readonly StyleBoxFlat _emptyHover;
-    private readonly StyleBoxFlat _filledIdle;
-    private readonly StyleBoxFlat _filledHover;
-    private readonly StyleBoxFlat _selectedBox;
-    private readonly StyleBoxFlat _lockedBox;
+    private static readonly StyleBoxTexture EmptyIdle = UiTheme.Skin("slot_empty", 20);
+    private static readonly StyleBoxTexture EmptyHover = UiTheme.Skin("slot_empty", 20, tint: new Color("#FFEACA"));
+    private static readonly StyleBoxTexture FilledIdle = UiTheme.Skin("slot_filled", 20);
+    private static readonly StyleBoxTexture FilledHover = UiTheme.Skin("slot_filled", 20, tint: new Color("#FFE0AB"));
+    private static readonly StyleBoxTexture SelectedBox = UiTheme.Skin("slot_selected", 24);
+    private static readonly StyleBoxTexture LockedBox = UiTheme.Skin("slot_empty", 20, tint: new Color("#C2B49BCC"));
 
     private IconKind? _emptySilhouette;
     private SlotMode _lastMode = (SlotMode)(-1);
@@ -36,17 +36,10 @@ public partial class ItemSlotButton : Button
         FocusMode = FocusModeEnum.None;
         MouseDefaultCursorShape = CursorShape.PointingHand;
 
-        _emptyIdle = SlotBox(new Color("#DAC5A4"), new Color("#9E805E"), 2, 10, topRim: 3);
-        _emptyHover = SlotBox(new Color("#E6D4B6"), new Color("#C0885B"), 2, 10, topRim: 3);
-        _filledIdle = SlotBox(new Color("#F9EEDB"), new Color("#B39069"), 2, 10, topRim: 2);
-        _filledHover = SlotBox(new Color("#FFF8EB"), UiTheme.Terracotta, 2, 10, topRim: 2);
-        _selectedBox = SlotBox(new Color("#FFFDF6"), new Color("#D44F33"), 3, 10, topRim: 3);
-        _lockedBox = SlotBox(new Color(0.76f, 0.68f, 0.56f, 0.58f), new Color(0.55f, 0.45f, 0.36f, 0.55f), 2, 10, topRim: 2);
-
         var inner = new Control { AnchorRight = 1, AnchorBottom = 1, MouseFilter = MouseFilterEnum.Ignore };
         AddChild(inner);
 
-        var iconSize = size * 0.58f;
+        var iconSize = size * 0.61f;
         _silhouette = new UiIcon(emptySilhouette ?? IconKind.Lock, iconSize)
         {
             AnchorLeft = 0.5f,
@@ -62,16 +55,18 @@ public partial class ItemSlotButton : Button
         };
         inner.AddChild(_silhouette);
 
-        _icon = new UiIcon(IconKind.Hand, iconSize)
+        // The PNG already has a 22+ px safe border. Use the full slot behind the labels.
+        var itemSize = size * 0.96f;
+        _icon = new UiIcon(IconKind.Hand, itemSize)
         {
             AnchorLeft = 0.5f,
             AnchorRight = 0.5f,
             AnchorTop = 0.5f,
             AnchorBottom = 0.5f,
-            OffsetLeft = -iconSize * 0.5f,
-            OffsetRight = iconSize * 0.5f,
-            OffsetTop = -iconSize * 0.5f - 1f,
-            OffsetBottom = iconSize * 0.5f - 1f,
+            OffsetLeft = -itemSize * 0.5f,
+            OffsetRight = itemSize * 0.5f,
+            OffsetTop = -itemSize * 0.5f,
+            OffsetBottom = itemSize * 0.5f,
             Visible = false,
         };
         inner.AddChild(_icon);
@@ -79,11 +74,13 @@ public partial class ItemSlotButton : Button
         _keyLabel = new Label
         {
             Text = keyHint,
-            Position = new Vector2(6f, 4f),
+            Position = new Vector2(9f, 6f),
             MouseFilter = MouseFilterEnum.Ignore,
             Visible = !string.IsNullOrEmpty(keyHint),
         };
-        UiTheme.StyleLabel(_keyLabel, 11, UiTheme.InkMuted);
+        UiTheme.StyleLabel(_keyLabel, 12, UiTheme.Ink);
+        _keyLabel.AddThemeColorOverride("font_outline_color", UiTheme.CreamText);
+        _keyLabel.AddThemeConstantOverride("outline_size", 4);
         inner.AddChild(_keyLabel);
 
         _countLabel = new Label
@@ -122,8 +119,14 @@ public partial class ItemSlotButton : Button
 
     public void SetKeyHint(string keyHint)
     {
+        if (_keyLabel.Text == keyHint) return;
         _keyLabel.Text = keyHint;
         _keyLabel.Visible = !string.IsNullOrEmpty(keyHint);
+        if (keyHint.Length > 1)
+        {
+            _keyLabel.Position = new Vector2((CustomMinimumSize.X - _keyLabel.GetMinimumSize().X) / 2, -10);
+            _keyLabel.AddThemeColorOverride("font_outline_color", UiTheme.WoodDark);
+        }
     }
 
     public void ShowItem(ItemDef? def, int count, bool selected = false, bool locked = false, bool ghosted = false)
@@ -174,7 +177,8 @@ public partial class ItemSlotButton : Button
             }
         }
 
-        _keyLabel.AddThemeColorOverride("font_color", selected ? new Color("#D44F33") : UiTheme.InkMuted);
+        var keyColor = _keyLabel.Text.Length > 1 ? UiTheme.CreamText : selected ? new Color("#A3341D") : UiTheme.Ink;
+        _keyLabel.AddThemeColorOverride("font_color", keyColor);
         Scale = selected ? new Vector2(1.06f, 1.06f) : Vector2.One;
         Modulate = ghosted ? new Color(1f, 1f, 1f, 0.42f) : Colors.White;
     }
@@ -203,44 +207,26 @@ public partial class ItemSlotButton : Button
         switch (mode)
         {
             case SlotMode.Empty:
-                AddThemeStyleboxOverride("normal", _emptyIdle);
-                AddThemeStyleboxOverride("hover", _emptyHover);
-                AddThemeStyleboxOverride("pressed", _emptyHover);
+                AddThemeStyleboxOverride("normal", EmptyIdle);
+                AddThemeStyleboxOverride("hover", EmptyHover);
+                AddThemeStyleboxOverride("pressed", EmptyHover);
                 break;
             case SlotMode.Filled:
-                AddThemeStyleboxOverride("normal", _filledIdle);
-                AddThemeStyleboxOverride("hover", _filledHover);
-                AddThemeStyleboxOverride("pressed", _selectedBox);
+                AddThemeStyleboxOverride("normal", FilledIdle);
+                AddThemeStyleboxOverride("hover", FilledHover);
+                AddThemeStyleboxOverride("pressed", SelectedBox);
                 break;
             case SlotMode.Selected:
-                AddThemeStyleboxOverride("normal", _selectedBox);
-                AddThemeStyleboxOverride("hover", _selectedBox);
-                AddThemeStyleboxOverride("pressed", _selectedBox);
+                AddThemeStyleboxOverride("normal", SelectedBox);
+                AddThemeStyleboxOverride("hover", SelectedBox);
+                AddThemeStyleboxOverride("pressed", SelectedBox);
                 break;
             case SlotMode.Locked:
-                AddThemeStyleboxOverride("normal", _lockedBox);
-                AddThemeStyleboxOverride("hover", _lockedBox);
-                AddThemeStyleboxOverride("pressed", _lockedBox);
+                AddThemeStyleboxOverride("normal", LockedBox);
+                AddThemeStyleboxOverride("hover", LockedBox);
+                AddThemeStyleboxOverride("pressed", LockedBox);
                 break;
         }
-    }
-
-    private static StyleBoxFlat SlotBox(Color bg, Color border, int borderW, int radius, int topRim)
-    {
-        var box = new StyleBoxFlat
-        {
-            BgColor = bg,
-            BorderColor = border,
-            BorderWidthTop = topRim,
-            BorderWidthBottom = borderW,
-            BorderWidthLeft = borderW,
-            BorderWidthRight = borderW,
-            CornerRadiusTopLeft = radius,
-            CornerRadiusTopRight = radius,
-            CornerRadiusBottomLeft = radius,
-            CornerRadiusBottomRight = radius,
-        };
-        return box;
     }
 
     private enum SlotMode

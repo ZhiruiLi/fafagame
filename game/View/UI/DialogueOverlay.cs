@@ -39,18 +39,31 @@ public partial class DialogueOverlay : Control
             AnchorRight = 0.5f,
             AnchorTop = 1,
             AnchorBottom = 1,
-            OffsetLeft = -330,
-            OffsetRight = 330,
-            OffsetTop = -176,
+            OffsetLeft = -401,
+            OffsetRight = 401,
+            OffsetTop = -226,
             OffsetBottom = -28,
             MouseFilter = MouseFilterEnum.Stop,
         };
-        card.AddThemeStyleboxOverride("panel", UiTheme.Card(UiTheme.Paper, UiTheme.Terracotta, 3, 20, 18, shadow: true));
+        card.AddThemeStyleboxOverride("panel", UiTheme.Window());
         AddChild(card);
 
-        var col = new VBoxContainer();
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 16);
+        card.AddChild(row);
+        row.AddChild(new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://Assets/UI/Portraits/portrait_merchant_default.png"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            CustomMinimumSize = new Vector2(154, 154),
+            TextureFilter = TextureFilterEnum.LinearWithMipmaps,
+            MouseFilter = MouseFilterEnum.Ignore,
+        });
+
+        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         col.AddThemeConstantOverride("separation", 10);
-        card.AddChild(col);
+        row.AddChild(col);
 
         var topRow = new HBoxContainer();
         topRow.AddThemeConstantOverride("separation", 8);
@@ -73,7 +86,8 @@ public partial class DialogueOverlay : Control
 
         _bodyLabel = UiTheme.MakeLabel("", 20, UiTheme.Ink);
         _bodyLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        _bodyLabel.CustomMinimumSize = new Vector2(610, 50);
+        _bodyLabel.CustomMinimumSize = new Vector2(0, 56);
+        _bodyLabel.SizeFlagsVertical = SizeFlags.ExpandFill;
         col.AddChild(_bodyLabel);
 
         var bottomRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };

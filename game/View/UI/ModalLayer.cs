@@ -574,7 +574,7 @@ public partial class ModalLayer : Control
         row.AddChild(info);
 
         var canAfford = world.Gold >= price;
-        var buyBtn = UiTheme.MakeButton($"{world.Text.BuySeed} · {string.Format(world.Text.Gold, price)}", primary: canAfford, fontSize: 15);
+        var buyBtn = UiTheme.MakeButton($"{world.Text.BuySeed} · {string.Format(world.Text.Gold, price)}", primary: true, fontSize: 15);
         buyBtn.Disabled = !canAfford;
         buyBtn.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         var itemId = def.Id;
@@ -608,7 +608,7 @@ public partial class ModalLayer : Control
         row.AddChild(info);
 
         var sellOne = UiTheme.MakeButton(world.Text.SellOne, primary: false, fontSize: 14);
-        var sellAll = UiTheme.MakeButton($"{world.Text.SellAll} (+{Math.Max(1, count) * price})", primary: count > 0, fontSize: 14);
+        var sellAll = UiTheme.MakeButton($"{world.Text.SellAll} (+{Math.Max(1, count) * price})", primary: true, fontSize: 14);
         sellOne.Disabled = count < 1;
         sellAll.Disabled = count < 1;
         sellOne.SizeFlagsVertical = SizeFlags.ShrinkCenter;
@@ -637,7 +637,7 @@ public partial class ModalLayer : Control
             OffsetBottom = height * 0.5f,
             MouseFilter = MouseFilterEnum.Stop,
         };
-        win.AddThemeStyleboxOverride("panel", UiTheme.Card(UiTheme.Paper, UiTheme.WoodBorder, 3, 20, 18, shadow: true));
+        win.AddThemeStyleboxOverride("panel", UiTheme.Window());
         return win;
     }
 
@@ -649,8 +649,8 @@ public partial class ModalLayer : Control
             SizeFlagsVertical = SizeFlags.ShrinkCenter,
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        wrap.AddThemeStyleboxOverride("panel", UiTheme.Pill(UiTheme.Paper, UiTheme.WoodBorder, 1, 6, 6, radius: 11));
-        wrap.AddChild(new UiIcon(kind, boxSize - 12f));
+        wrap.AddThemeStyleboxOverride("panel", UiTheme.Pill(UiTheme.Paper, UiTheme.WoodBorder, 1, 1, 1, radius: 10));
+        wrap.AddChild(new UiIcon(kind, boxSize - 2f));
         return wrap;
     }
 
