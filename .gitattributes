@@ -14,6 +14,7 @@
 *.json text
 *.svg text
 *.md text
+*.uid text
 
 # 3D models & scenes (Git LFS)
 *.glb filter=lfs diff=lfs merge=lfs -text

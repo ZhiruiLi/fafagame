@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { GAME_DIR, REPO_ROOT, findGodotBinary, readPin } from "./lib/godot-paths.mjs";
+import { findScriptUidProblems } from "./lib/script-uids.mjs";
 
 let failures = 0;
 const ok = (msg) => console.log(`  OK    ${msg}`);
@@ -44,6 +45,11 @@ if (git.status === 0) {
 } else {
   warn("git not available, skipped tracked-files check");
 }
+
+const uidProblems = findScriptUidProblems(REPO_ROOT);
+uidProblems.length === 0
+  ? ok("Godot .uid sidecars for scripts and shaders are committed")
+  : uidProblems.forEach((problem) => fail(problem));
 
 const binary = findGodotBinary(pin.version);
 if (!binary) warn(`Godot not downloaded yet - run \`npm run setup\``);
