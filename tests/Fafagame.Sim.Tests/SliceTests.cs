@@ -84,8 +84,8 @@ public class SliceTests
         Assert.True(world.MerchantPresent);
         Assert.True(world.OpeningSeen);
         var talk = world.Talk(new Cell(12, 3));
-        Assert.Single(talk.Lines);
-        Assert.Equal("七天后再来。", talk.Lines[0]);
+        Assert.Equal("先把地锄开，再种下种子，然后浇上水。", Assert.Single(talk.Lines));
+        Assert.False(talk.OpenShop);
         Assert.Single(world.Talk(new Cell(12, 3)).Lines);
 
         Assert.True(world.Debug.GiveItem("taro", 1));
@@ -97,6 +97,7 @@ public class SliceTests
         world.Debug.JumpToNextMerchantDay();
         Assert.Equal(8, world.Day);
         Assert.True(world.MerchantPresent);
+        world.Debug.SetRestTold(true);
         world.Debug.SleepNow();
         Assert.Equal(9, world.Day);
         Assert.False(world.MerchantPresent);
@@ -104,6 +105,10 @@ public class SliceTests
         var second = NewWorld();
         second.Debug.SleepNow();
         Assert.Equal(2, second.Day);
+        Assert.True(second.MerchantPresent);
+        second.Debug.SetRestTold(true);
+        second.Debug.SleepNow();
+        Assert.Equal(3, second.Day);
         Assert.False(second.MerchantPresent);
     }
 
@@ -182,7 +187,9 @@ public class SliceTests
         Assert.NotEmpty(world.Text.Feedback.FishCaught);
         Assert.NotEmpty(world.Text.Prompts.StaminaBar);
         Assert.NotEmpty(world.Text.Prompts.TalkMerchant);
-        Assert.Equal("七天后再来。", world.Text.MerchantReturn);
+        Assert.Equal("要买卖什么，直接说。", world.Text.MerchantReturn);
+        Assert.Equal(7, world.Text.Weekdays.Count);
+        Assert.Equal("星期日", world.Text.Weekdays[0]);
         Assert.Equal("继续游戏", world.Text.Welcome.Continue);
         Assert.Equal("新游戏", world.Text.Welcome.NewGame);
         Assert.Equal(8, world.NextMerchantDay);
@@ -213,6 +220,7 @@ public class SliceTests
         Assert.Equal(3, weapon.Damage);
         Assert.True(skewer.TryGet<FoodBehavior>(out _));
 
+        world.Debug.SetRodGift(RodGiftState.Delivered);
         Assert.True(world.Debug.GiveItem("fruit", 1));
         Assert.True(world.Debug.GiveItem("fish", 1));
         Assert.True(world.Debug.GiveItem("taro", 1));

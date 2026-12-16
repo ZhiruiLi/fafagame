@@ -16,6 +16,15 @@ public partial class IslandGame : Node3D
     private Camera3D _camera = null!;
     private UiRoot _ui = null!;
     private Node3D _dynamic = null!;
+    private Node3D _outdoors = null!;
+    private TentInterior _interior = null!;
+    private CanvasLayer _shadeLayer = null!;
+    private ColorRect _shade = null!;
+    private Label _shadeLabel = null!;
+    private ShadePhase _shadePhase;
+    private float _shadeTime;
+    private Action? _shadeAction;
+    private string? _shadeHold;
     private Node3D _fxRoot = null!;
     private Node3D _selectionFrame = null!;
     private ShaderMaterial _selectionMat = null!;
@@ -35,6 +44,7 @@ public partial class IslandGame : Node3D
     private bool _mouseActive;
     private int _frames;
     private string? _autoDialogueId;
+    private string? _merchantTalkId;
     private bool _openShopAfterDialogue;
     private bool _welcomeMode;
     private string _contentDir = "";
@@ -110,6 +120,8 @@ public partial class IslandGame : Node3D
         _playing = true;
 
         BuildAtmosphere();
+        _outdoors = new Node3D { Name = "Outdoors" };
+        AddChild(_outdoors);
         BuildGround();
         BuildBlockers();
         BuildTrees();
@@ -143,12 +155,21 @@ public partial class IslandGame : Node3D
         _body.Rotation = new Vector3(0, _world.Pose.Yaw, 0);
         AddChild(_body);
 
+        _interior = new TentInterior { Visible = false };
+        AddChild(_interior);
+        BuildShade();
+        if (_world.Indoors)
+        {
+            _body.Position = _interior.BedStand;
+            ApplyIndoorVisibility();
+        }
+
         _camera = new Camera3D
         {
             Projection = Camera3D.ProjectionType.Orthogonal,
             Size = 9.0f,
             Near = 0.5f,
-            Far = 80f,
+            Far = 160f,
             Current = true,
         };
         _camera.RotationDegrees = new Vector3(-40, 0, 0);
@@ -207,8 +228,10 @@ public partial class IslandGame : Node3D
             if (!tick.Ok)
                 ShowFailure(tick.Reason);
             else if (_world.Day > dayBefore)
-                OnDayAdvanced(forcedByNight: true);
+                BeginWake(false);
         }
+
+        TickShade((float)delta);
 
         TickFish(delta);
         TickParticles((float)delta);
@@ -419,6 +442,12 @@ public partial class IslandGame : Node3D
         if (Input.IsPhysicalKeyPressed(Key.S) || Input.IsPhysicalKeyPressed(Key.Down)) input.Z += 1f;
         if (Input.IsPhysicalKeyPressed(Key.D) || Input.IsPhysicalKeyPressed(Key.Right)) input.X += 1f;
         if (Input.IsPhysicalKeyPressed(Key.A) || Input.IsPhysicalKeyPressed(Key.Left)) input.X -= 1f;
+        if (_shadePhase != ShadePhase.Idle)
+        {
+            _body.Velocity = Vector3.Zero;
+            _body.MoveAndSlide();
+            return;
+        }
         if (input.LengthSquared() > 0.01f)
         {
             input = input.Normalized();
@@ -446,10 +475,17 @@ public partial class IslandGame : Node3D
         if (_fish != FishPhase.None)
             return;
 
+        if (_shadePhase != ShadePhase.Idle) return;
+        if (_world.Indoors)
+        {
+            UseInside();
+            return;
+        }
+
         var playerCell = PlayerCell();
         if (fromKeyboard && playerCell == SimWorld.TentCell)
         {
-            TrySleepAtTent();
+            TryEnterTent();
             return;
         }
 
@@ -482,7 +518,7 @@ public partial class IslandGame : Node3D
         if (cell == SimWorld.TentCell)
         {
             if (playerCell == SimWorld.TentCell)
-                TrySleepAtTent();
+                TryEnterTent();
             return;
         }
 
@@ -493,7 +529,8 @@ public partial class IslandGame : Node3D
             if (talk.Ok && talk.Lines.Count > 0)
             {
                 _autoDialogueId = null;
-                _openShopAfterDialogue = true;
+                _merchantTalkId = talk.TalkId;
+                _openShopAfterDialogue = talk.OpenShop;
                 _ui.StartDialogue(_world.Text.Prompts.MerchantName, talk.Lines, _world.Text.Continue);
             }
             else if (!talk.Ok)
@@ -511,7 +548,7 @@ public partial class IslandGame : Node3D
             if (forage.Ok)
             {
                 SpawnBurst(Center(cell) + new Vector3(0, 0.35f, 0), Palette.Berry, 6);
-                CheckRollover(prevDay);
+                CheckRollover(prevDay, forage);
             }
             else
             {
@@ -527,7 +564,7 @@ public partial class IslandGame : Node3D
             if (harvest.Ok)
             {
                 SpawnBurst(Center(cell) + new Vector3(0, 0.25f, 0), Palette.Clay, 8);
-                CheckRollover(prevDay);
+                CheckRollover(prevDay, harvest);
             }
             else
             {
@@ -562,9 +599,9 @@ public partial class IslandGame : Node3D
                     StartFish();
                     SpawnBurst(FishBobberHome(), Palette.Sea, 6);
                 }
-                else if (_world.Day > prevDay)
+                else if (cast.Fainted || _world.Day > prevDay)
                 {
-                    OnDayAdvanced(forcedByNight: true);
+                    BeginWake(cast.FirstFaint);
                 }
                 else if (!cast.Ok)
                 {
@@ -612,7 +649,7 @@ public partial class IslandGame : Node3D
             if (till.Ok)
             {
                 SpawnBurst(Center(cell) + new Vector3(0, 0.12f, 0), Palette.Dirt, 7);
-                CheckRollover(prevDay);
+                CheckRollover(prevDay, till);
             }
             else
             {
@@ -636,7 +673,7 @@ public partial class IslandGame : Node3D
             if (water.Ok)
             {
                 SpawnBurst(Center(cell) + new Vector3(0, 0.16f, 0), Palette.Sea, 8);
-                CheckRollover(prevDay);
+                CheckRollover(prevDay, water);
             }
             else
             {
@@ -655,7 +692,7 @@ public partial class IslandGame : Node3D
         if (plant.Ok)
         {
             SpawnBurst(Center(cell) + new Vector3(0, 0.16f, 0), Palette.LeafLight, 6);
-            CheckRollover(prevDay);
+            CheckRollover(prevDay, plant);
         }
         else
         {
@@ -663,29 +700,173 @@ public partial class IslandGame : Node3D
         }
     }
 
-    private void TrySleepAtTent()
+    private void TryEnterTent()
+    {
+        SyncPoseToSim();
+        var enter = _world.EnterTent();
+        if (!enter.Ok)
+        {
+            ShowFailure(enter.Reason);
+            return;
+        }
+
+        ShadeThen(PlaceJustInside);
+    }
+
+    private void TryLeaveTent()
+    {
+        ShadeThen(() =>
+        {
+            var left = _world.ExitTent();
+            if (!left.Ok)
+            {
+                ShowFailure(left.Reason);
+                return;
+            }
+
+            _body.Position = Center(new Cell(5, 6));
+            _body.Velocity = Vector3.Zero;
+            _body.Rotation = Vector3.Zero;
+            SyncPoseToSim();
+            ApplyIndoorVisibility();
+        });
+    }
+
+    private void TrySleepInBed()
     {
         SyncPoseToSim();
         var sleep = _world.Sleep();
         if (sleep.Ok)
-            OnDayAdvanced(forcedByNight: false);
+            BeginWake(false);
         else
             ShowFailure(sleep.Reason);
     }
 
-    private void CheckRollover(int prevDay)
+    private void UseInside()
     {
-        if (_world.Day > prevDay)
-            OnDayAdvanced(forcedByNight: true);
+        var pos = _body.Position;
+        if (TentInterior.Near(pos, _interior.BedStand))
+            TrySleepInBed();
+        else if (TentInterior.Near(pos, _interior.ExitPoint))
+            TryLeaveTent();
     }
 
-    private void OnDayAdvanced(bool forcedByNight)
+    private void CheckRollover(int prevDay, CommandResult result)
     {
-        _body.Position = Center(SimWorld.TentCell);
-        _body.Rotation = Vector3.Zero;
+        if (result.Fainted || _world.Day > prevDay)
+            BeginWake(result.FirstFaint);
+    }
+
+    private void BeginWake(bool firstFaint)
+    {
+        if (_shadePhase != ShadePhase.Idle) return;
+        ShadeThen(() =>
+        {
+            _body.Position = _interior.BedStand;
+            _body.Velocity = Vector3.Zero;
+            _body.Rotation = Vector3.Zero;
+            SyncPoseToSim();
+            ApplyIndoorVisibility();
+            SpawnBurst(_body.Position + new Vector3(0, 0.7f, 0), new Color("#FFF1C9"), 8);
+        }, firstFaint ? _world.Text.FaintHint : null);
+    }
+
+    private void PlaceJustInside()
+    {
+        _body.Position = _interior.Spawn;
+        _body.Velocity = Vector3.Zero;
+        _body.Rotation = new Vector3(0, Mathf.Pi, 0);
         SyncPoseToSim();
-        SpawnBurst(_body.Position + new Vector3(0, 0.7f, 0), new Color("#FFF1C9"), 8);
-        _ = forcedByNight;
+        ApplyIndoorVisibility();
+    }
+
+    private void ApplyIndoorVisibility()
+    {
+        var inside = _world.Indoors;
+        _outdoors.Visible = !inside;
+        _dynamic.Visible = !inside;
+        _interior.Visible = inside;
+        if (inside) _selectionFrame.Visible = false;
+    }
+
+    private void ShadeThen(Action atBlack, string? hold = null)
+    {
+        _shadeAction = atBlack;
+        _shadeHold = hold;
+        _shadeLabel.Text = hold ?? "";
+        _shadeLabel.Visible = false;
+        _shade.Visible = true;
+        _shade.MouseFilter = Control.MouseFilterEnum.Stop;
+        _shadePhase = ShadePhase.Out;
+        _shadeTime = 0f;
+    }
+
+    private void TickShade(float delta)
+    {
+        if (_shadePhase == ShadePhase.Idle) return;
+        _shadeTime += delta;
+        const float fade = 0.28f;
+        if (_shadePhase == ShadePhase.Out)
+        {
+            var alpha = Mathf.Clamp(_shadeTime / fade, 0f, 1f);
+            _shade.Color = new Color(0, 0, 0, alpha);
+            if (alpha < 1f) return;
+            _shadeAction?.Invoke();
+            _shadeAction = null;
+            _shadeTime = 0f;
+            if (!string.IsNullOrEmpty(_shadeHold))
+            {
+                _shadeLabel.Visible = true;
+                _shadePhase = ShadePhase.Hold;
+            }
+            else
+            {
+                _shadePhase = ShadePhase.In;
+            }
+            return;
+        }
+
+        if (_shadePhase == ShadePhase.Hold)
+        {
+            if (_shadeTime < 1.15f) return;
+            _shadeLabel.Visible = false;
+            _shadePhase = ShadePhase.In;
+            _shadeTime = 0f;
+            return;
+        }
+
+        var fadeIn = 1f - Mathf.Clamp(_shadeTime / fade, 0f, 1f);
+        _shade.Color = new Color(0, 0, 0, fadeIn);
+        if (fadeIn > 0f) return;
+        _shade.Visible = false;
+        _shade.MouseFilter = Control.MouseFilterEnum.Ignore;
+        _shadePhase = ShadePhase.Idle;
+    }
+
+    private void BuildShade()
+    {
+        _shadeLayer = new CanvasLayer { Layer = 40 };
+        _shade = new ColorRect
+        {
+            Color = new Color(0, 0, 0, 0),
+            AnchorRight = 1,
+            AnchorBottom = 1,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _shadeLabel = new Label
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            AnchorRight = 1,
+            AnchorBottom = 1,
+            Visible = false,
+        };
+        _shadeLabel.AddThemeFontSizeOverride("font_size", 22);
+        _shadeLabel.AddThemeColorOverride("font_color", Colors.White);
+        _shadeLayer.AddChild(_shade);
+        _shadeLayer.AddChild(_shadeLabel);
+        AddChild(_shadeLayer);
     }
 
     private void OnBuyItem(string itemId)
@@ -816,6 +997,38 @@ public partial class IslandGame : Node3D
         var p = _world.Text.Prompts;
         var blocking = _ui.IsBlockingWorld;
 
+        if (_world.Indoors)
+        {
+            _selectionFrame.Visible = false;
+            if (TentInterior.Near(_body.Position, _interior.BedStand))
+            {
+                _badgeBuffer.Add(new WorldBadgeSpec(
+                    "bed",
+                    _interior.BedStand + new Vector3(0, 0.7f, 0),
+                    p.Sleep,
+                    UiTheme.Terracotta,
+                    IconKind.Tent,
+                    KeyHint: p.KeyUse,
+                    Pulse: false,
+                    DarkBg: true));
+            }
+            else if (TentInterior.Near(_body.Position, _interior.ExitPoint))
+            {
+                _badgeBuffer.Add(new WorldBadgeSpec(
+                    "exit",
+                    _interior.ExitPoint + new Vector3(0, 0.7f, 0),
+                    p.LeaveTent,
+                    UiTheme.Terracotta,
+                    IconKind.Tent,
+                    KeyHint: p.KeyUse,
+                    Pulse: false,
+                    DarkBg: true));
+            }
+
+            _ui.Indicators.SyncBadges(_camera, _badgeBuffer, blocking);
+            return;
+        }
+
         if (_world.MerchantPresent)
         {
             var boatWorld = Center(SimWorld.BoatCell) + new Vector3(0.1f, 1.65f, 0);
@@ -869,7 +1082,7 @@ public partial class IslandGame : Node3D
             _badgeBuffer.Add(new WorldBadgeSpec(
                 "target",
                 Center(SimWorld.TentCell) + new Vector3(0, 0.95f, 0),
-                p.Sleep,
+                p.EnterTent,
                 UiTheme.Terracotta,
                 IconKind.Tent,
                 KeyHint: p.KeyUse,
@@ -947,7 +1160,7 @@ public partial class IslandGame : Node3D
         if (cell == SimWorld.TentCell)
         {
             icon = IconKind.Tent;
-            if (player == SimWorld.TentCell) return p.Sleep;
+            if (player == SimWorld.TentCell) return p.EnterTent;
             actionable = false;
             return _world.Text.Feedback.EnterTentToSleep;
         }
@@ -1065,6 +1278,13 @@ public partial class IslandGame : Node3D
             _world.CompleteAutoDialogue(id);
             PresentAutoDialogue();
             return;
+        }
+
+        if (_merchantTalkId != null)
+        {
+            var id = _merchantTalkId;
+            _merchantTalkId = null;
+            _world.CompleteMerchantTalk(id);
         }
 
         if (_openShopAfterDialogue && _world.MerchantPresent)
@@ -1242,7 +1462,7 @@ public partial class IslandGame : Node3D
 
         var pier = _props.Model("Props/prop_fishing_pier");
         pier.Position = Center(SimWorld.FishingCell);
-        AddChild(pier);
+        _outdoors.AddChild(pier);
 
         for (var i = 0; i < 7; i++)
         {
@@ -1250,7 +1470,7 @@ public partial class IslandGame : Node3D
             shell.Position = new Vector3(3.2f + i * 1.8f, 0.02f, 11.6f + (i % 2) * 0.55f);
             shell.Rotation = Vector3.Up * (i * 2.4f);
             shell.Scale = Vector3.One * (0.7f + (i % 3) * 0.15f);
-            AddChild(shell);
+            _outdoors.AddChild(shell);
         }
     }
 
@@ -1267,7 +1487,7 @@ public partial class IslandGame : Node3D
                 tree.Position = Center(cell) + new Vector3(grove.RandfRange(-0.08f, 0.08f), 0, grove.RandfRange(-0.08f, 0.08f));
                 tree.Rotation = Vector3.Up * grove.RandfRange(0f, Mathf.Tau);
                 tree.Scale = Vector3.One * grove.RandfRange(0.94f, 1.04f);
-                AddChild(tree);
+                _outdoors.AddChild(tree);
             }
     }
 
@@ -1284,7 +1504,7 @@ public partial class IslandGame : Node3D
                 {
                     Shape = new BoxShape3D { Size = new Vector3(0.92f, 1.2f, 0.92f) },
                 });
-                AddChild(body);
+                _outdoors.AddChild(body);
             }
     }
 
@@ -1357,7 +1577,7 @@ public partial class IslandGame : Node3D
 
     private void AddMesh(Mesh mesh, Material material, Vector3 at)
     {
-        AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = material, Position = at });
+        _outdoors.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = material, Position = at });
     }
 
     private static Vector3 SimToWorld(float sx, float sz) => new(sx, 0f, SimWorld.Height - sz);
@@ -1378,6 +1598,7 @@ public partial class IslandGame : Node3D
     private static bool InMap(Cell c) => c.X is >= 0 and < SimWorld.Width && c.Y is >= 0 and < SimWorld.Height;
 
     private enum FishPhase { None, Wait, Bite }
+    private enum ShadePhase { Idle, Out, Hold, In }
     private enum SmokeMode { None, Dialogue, Shop, FarmActions, Bag, BagExpanded }
 
     private sealed class ClayParticle

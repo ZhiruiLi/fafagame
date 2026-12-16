@@ -29,7 +29,7 @@ public class DialogueTests
                 "你刚到这座岛上，身上什么都没有。",
                 "这把锄头、这只水壶，还有这些沙芋种子，拿去用。",
                 "地锄开，种子埋下，再浇上水，沙芋才会长。",
-                "收成可以卖给我。我每七天来一次。",
+                "收成可以卖给我。",
             },
             opening.Lines);
         Assert.Equal(0, world.Count("hoe"));
@@ -97,17 +97,37 @@ public class DialogueTests
     }
 
     [Fact]
-    public void Rod_dialogue_plays_immediately_when_the_merchant_is_here()
+    public void Merchant_talk_follows_the_missing_step_and_then_the_rod()
     {
         var world = Fresh();
         FinishOpening(world);
-        DoFarm(world);
-        Assert.Equal(RodGiftState.Ready, world.RodGift);
-        Assert.Equal(0, world.Count("fishing_rod"));
+        Assert.Equal(0, world.Weekday);
+        Assert.Equal("星期日", world.WeekdayLabel);
+        Assert.False(world.DateVisible);
+        Assert.Null(world.TakeAutoDialogue());
 
-        var rod = world.TakeAutoDialogue();
-        Assert.NotNull(rod);
-        Assert.Equal(SimWorld.RodDialogueId, rod!.Id);
+        var till = TalkAtBoat(world);
+        Assert.Equal(SimWorld.HintTillDialogueId, till.TalkId);
+        Assert.False(till.OpenShop);
+        Assert.Equal("先把地锄开，再种下种子，然后浇上水。", Assert.Single(till.Lines));
+        Assert.True(world.CompleteMerchantTalk(till.TalkId!));
+
+        world.SyncPose(new Pose(8.5f, 8.5f, 0f));
+        Assert.True(world.SelectSlot(SlotOf(world, "hoe")).Ok);
+        Assert.True(world.Till(new Cell(8, 8)).Ok);
+        Assert.True(world.SelectSlot(SlotOf(world, "watering_can")).Ok);
+        Assert.True(world.Water(new Cell(8, 8)).Ok);
+        var planted = TalkAtBoat(world);
+        Assert.Equal(SimWorld.HintPlantDialogueId, planted.TalkId);
+        Assert.False(planted.OpenShop);
+        Assert.Equal("地锄开了。把种子埋进去，再浇上水。", Assert.Single(planted.Lines));
+
+        world.SyncPose(new Pose(8.5f, 8.5f, 0f));
+        Assert.True(world.SelectSlot(SlotOf(world, "taro_seed")).Ok);
+        Assert.True(world.Plant(new Cell(8, 8)).Ok);
+        var rod = TalkAtBoat(world);
+        Assert.Equal(SimWorld.RodDialogueId, rod.TalkId);
+        Assert.False(rod.OpenShop);
         Assert.Equal(
             new[]
             {
@@ -116,54 +136,124 @@ public class DialogueTests
             },
             rod.Lines);
         Assert.Equal(0, world.Count("fishing_rod"));
-        Assert.True(world.CompleteAutoDialogue(rod.Id));
+        Assert.False(world.DateVisible);
+        Assert.True(world.CompleteMerchantTalk(rod.TalkId!));
         Assert.Equal(1, world.Count("fishing_rod"));
-        Assert.Equal(RodGiftState.Delivered, world.RodGift);
+        Assert.True(world.DateVisible);
+        Assert.Equal("星期日", world.WeekdayLabel);
         Assert.Null(world.TakeAutoDialogue());
+
+        var rest = TalkAtBoat(world);
+        Assert.Equal(SimWorld.RestDialogueId, rest.TalkId);
+        Assert.False(rest.OpenShop);
+        Assert.Equal("我每个星期日来。", rest.Lines[1]);
+        Assert.True(world.CompleteMerchantTalk(rest.TalkId!));
+
+        var shop = TalkAtBoat(world);
+        Assert.Equal(SimWorld.ShopDialogueId, shop.TalkId);
+        Assert.True(shop.OpenShop);
+        Assert.Equal("要买卖什么，直接说。", Assert.Single(shop.Lines));
     }
 
     [Fact]
-    public void Rod_dialogue_waits_for_the_next_merchant_morning()
+    public void Planted_crop_without_water_asks_for_water()
+    {
+        var world = Fresh();
+        FinishOpening(world);
+        world.SyncPose(new Pose(8.5f, 8.5f, 0f));
+        Assert.True(world.SelectSlot(SlotOf(world, "hoe")).Ok);
+        Assert.True(world.Till(new Cell(8, 8)).Ok);
+        Assert.True(world.SelectSlot(SlotOf(world, "taro_seed")).Ok);
+        Assert.True(world.Plant(new Cell(8, 8)).Ok);
+        var talk = TalkAtBoat(world);
+        Assert.Equal(SimWorld.HintWaterDialogueId, talk.TalkId);
+        Assert.Equal("种子埋下了。浇上水，它才会长。", Assert.Single(talk.Lines));
+        Assert.False(talk.OpenShop);
+    }
+
+    [Fact]
+    public void Opening_stay_keeps_the_boat_until_the_morning_after_the_rest_talk()
     {
         var world = Fresh();
         FinishOpening(world);
         Assert.True(world.Debug.SleepNow().Ok);
         Assert.Equal(2, world.Day);
-        Assert.False(world.MerchantPresent);
-        DoFarm(world);
-        Assert.Equal(RodGiftState.WaitMerchant, world.RodGift);
-        Assert.Null(world.TakeAutoDialogue());
-
-        for (var i = 0; i < 6; i++)
-            Assert.True(world.Debug.SleepNow().Ok);
-        Assert.Equal(8, world.Day);
+        Assert.Equal("星期一", world.WeekdayLabel);
+        Assert.False(world.DateVisible);
         Assert.True(world.MerchantPresent);
-        var rod = world.TakeAutoDialogue();
-        Assert.Equal(SimWorld.RodDialogueId, rod?.Id);
+        Assert.True(world.Indoors);
+
+        DoFarm(world);
+        var rod = TalkAtBoat(world);
+        Assert.True(world.CompleteMerchantTalk(rod.TalkId!));
+        Assert.True(world.DateVisible);
+        Assert.True(world.MerchantPresent);
+        var rest = TalkAtBoat(world);
+        Assert.True(world.CompleteMerchantTalk(rest.TalkId!));
+        Assert.True(world.Debug.SleepNow().Ok);
+        Assert.Equal(3, world.Day);
+        Assert.Equal("星期二", world.WeekdayLabel);
+        Assert.False(world.MerchantPresent);
+
+        world.Debug.JumpToNextMerchantDay();
+        Assert.Equal(8, world.Day);
+        Assert.Equal("星期日", world.WeekdayLabel);
+        Assert.True(world.MerchantPresent);
     }
 
     [Fact]
-    public void Full_bag_holds_the_rod_until_a_slot_opens()
+    public void Fainting_wakes_in_bed_and_the_hint_shows_once()
+    {
+        var world = Fresh();
+        FinishOpening(world);
+        var gold = world.Gold;
+        world.SyncPose(new Pose(8.5f, 8.5f, 0f));
+        world.Debug.SetStamina(8);
+        Assert.True(world.SelectSlot(SlotOf(world, "hoe")).Ok);
+        var faint = world.Till(new Cell(8, 8));
+        Assert.True(faint.Ok);
+        Assert.True(faint.Fainted);
+        Assert.True(faint.FirstFaint);
+        Assert.True(world.IsTilled(new Cell(8, 8)));
+        Assert.Equal(2, world.Day);
+        Assert.Equal(100, world.Stamina);
+        Assert.Equal(gold, world.Gold);
+        Assert.True(world.Indoors);
+        Assert.True(world.FaintHintSeen);
+        Assert.False(world.DateVisible);
+
+        world.Debug.SetStamina(7);
+        var blocked = world.Till(new Cell(9, 8));
+        Assert.False(blocked.Ok);
+        Assert.False(blocked.Fainted);
+        Assert.Equal(2, world.Day);
+        Assert.False(world.IsTilled(new Cell(9, 8)));
+
+        world.Debug.SetStamina(8);
+        var again = world.Till(new Cell(9, 8));
+        Assert.True(again.Ok);
+        Assert.True(again.Fainted);
+        Assert.False(again.FirstFaint);
+    }
+
+    [Fact]
+    public void Reserved_slot_keeps_room_for_the_rod()
     {
         var world = Fresh();
         FinishOpening(world);
         DoFarm(world);
         Assert.True(world.Debug.GiveItem("fruit", 1));
         Assert.True(world.Debug.GiveItem("fish", 1));
-        Assert.True(world.Debug.GiveItem("taro", 1));
-        Assert.False(world.Bag.HasEmptyInRange(0, world.Bag.Capacity));
+        Assert.False(world.Debug.GiveItem("taro", 1));
+        Assert.Equal(0, world.Count("taro"));
 
-        var rod = world.TakeAutoDialogue();
-        Assert.Equal(SimWorld.RodDialogueId, rod?.Id);
-        Assert.True(world.CompleteAutoDialogue(SimWorld.RodDialogueId));
-        Assert.Equal(0, world.Count("fishing_rod"));
-        Assert.Equal(RodGiftState.WaitSlot, world.RodGift);
-        Assert.Null(world.TakeAutoDialogue());
-
-        Assert.True(world.EatSlot(SlotOf(world, "fruit")).Ok);
+        var rod = TalkAtBoat(world);
+        Assert.True(world.CompleteMerchantTalk(rod.TalkId!));
         Assert.Equal(1, world.Count("fishing_rod"));
-        Assert.Equal(RodGiftState.Delivered, world.RodGift);
-        Assert.Null(world.TakeAutoDialogue());
+        Assert.False(world.Debug.GiveItem("taro", 1));
+        Assert.True(world.EatSlot(SlotOf(world, "fruit")).Ok);
+        Assert.True(world.Debug.GiveItem("taro", 1));
+        Assert.Equal(1, world.Count("taro"));
     }
 
     [Fact]
@@ -173,9 +263,12 @@ public class DialogueTests
         FinishOpening(world);
         Assert.True(world.Debug.GiveItem("fishing_rod", 1));
         DoFarm(world);
-        Assert.True(world.CompleteAutoDialogue(SimWorld.RodDialogueId));
+        var rod = TalkAtBoat(world);
+        Assert.Equal(SimWorld.RodDialogueId, rod.TalkId);
+        Assert.True(world.CompleteMerchantTalk(rod.TalkId!));
         Assert.Equal(1, world.Count("fishing_rod"));
         Assert.Equal(RodGiftState.Delivered, world.RodGift);
+        Assert.True(world.DateVisible);
     }
 
     [Fact]
@@ -254,22 +347,23 @@ public class DialogueTests
         Assert.False(loaded.CompleteAutoDialogue(opening.Id));
 
         DoFarm(loaded);
-        Assert.True(loaded.Debug.GiveItem("fruit", 1));
-        Assert.True(loaded.Debug.GiveItem("fish", 1));
-        Assert.True(loaded.Debug.GiveItem("taro", 1));
-        Assert.True(loaded.CompleteAutoDialogue(SimWorld.RodDialogueId));
-        Assert.Equal(RodGiftState.WaitSlot, loaded.RodGift);
+        loaded.Debug.SetIndoors(true);
+        var rod = TalkAtBoat(loaded);
+        Assert.True(loaded.CompleteMerchantTalk(rod.TalkId!));
+        Assert.True(loaded.DateVisible);
+        Assert.False(loaded.RestTold);
         var pendingPath = TempSave();
         Assert.True(loaded.Save(pendingPath).Ok);
         var pending = SimWorld.TryLoad(pendingPath, ContentDir, out var pendingFailed);
         File.Delete(pendingPath);
         Assert.False(pendingFailed);
-        Assert.Equal(0, pending.Count("fishing_rod"));
-        Assert.Equal(RodGiftState.WaitSlot, pending.RodGift);
-        Assert.Null(pending.TakeAutoDialogue());
-        Assert.True(pending.EatSlot(SlotOf(pending, "fruit")).Ok);
         Assert.Equal(1, pending.Count("fishing_rod"));
         Assert.Equal(RodGiftState.Delivered, pending.RodGift);
+        Assert.True(pending.DateVisible);
+        Assert.False(pending.RestTold);
+        Assert.True(pending.OpeningStay);
+        Assert.True(pending.Indoors);
+        Assert.Equal(SimWorld.RestDialogueId, TalkAtBoat(pending).TalkId);
 
         var legacyPath = TempSave();
         File.WriteAllText(legacyPath, """
@@ -304,6 +398,11 @@ public class DialogueTests
         Assert.Equal(1, legacy.Count("hoe"));
         Assert.Equal(0, legacy.Count("taro_seed"));
         Assert.Equal(0, legacy.Count("fishing_rod"));
+        Assert.True(legacy.DateVisible);
+        Assert.True(legacy.RestTold);
+        Assert.False(legacy.OpeningStay);
+        Assert.False(legacy.FaintHintSeen);
+        Assert.False(legacy.Indoors);
     }
 
     [Fact]
@@ -324,8 +423,9 @@ public class DialogueTests
         world.Debug.CompleteQuest();
         Assert.True(world.QuestDone);
         Assert.True(world.QuestTill && world.QuestPlant && world.QuestWater);
-        Assert.Equal(SimWorld.RodDialogueId, world.TakeAutoDialogue()?.Id);
-        Assert.True(world.CompleteAutoDialogue(SimWorld.RodDialogueId));
+        Assert.Null(world.TakeAutoDialogue());
+        Assert.Equal(SimWorld.RodDialogueId, TalkAtBoat(world).TalkId);
+        Assert.True(world.CompleteMerchantTalk(SimWorld.RodDialogueId));
         Assert.Equal(1, world.Count("fishing_rod"));
         world.Debug.CompleteQuest();
         Assert.Equal(1, world.Count("fishing_rod"));
@@ -336,6 +436,14 @@ public class DialogueTests
         Assert.Equal(RodGiftState.Delivered, world.RodGift);
         Assert.Equal(1, world.Count("fishing_rod"));
         Assert.Null(world.TakeAutoDialogue());
+    }
+
+    private static CommandResult TalkAtBoat(SimWorld world)
+    {
+        world.SyncPose(new Pose(12.5f, 4.5f, 0f));
+        var talk = world.Talk(SimWorld.BoatCell);
+        Assert.True(talk.Ok);
+        return talk;
     }
 
     private static void FinishOpening(SimWorld world)

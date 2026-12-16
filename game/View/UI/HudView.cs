@@ -89,7 +89,12 @@ public partial class HudView : Control
         var t = world.Text;
         var p = t.Prompts;
         _skyIcon.Kind = world.Hour >= 18 ? IconKind.Moon : IconKind.Sun;
-        _dayLabel.Text = string.Format(t.Day, world.Day);
+        _dayLabel.Visible = world.DateVisible;
+        if (world.DateVisible)
+        {
+            var format = string.IsNullOrEmpty(t.Date) ? t.Day : t.Date;
+            _dayLabel.Text = string.Format(format, world.Day, world.WeekdayLabel);
+        }
         _timeLabel.Text = string.Format(t.Time, world.Hour, world.Minute);
         _goldLabel.Text = string.Format(t.Gold, world.Gold);
         NoticeStats(world);
