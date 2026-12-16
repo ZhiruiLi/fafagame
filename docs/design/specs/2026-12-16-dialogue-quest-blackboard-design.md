@@ -1,6 +1,6 @@
 # 对话、隐藏引导与黑板解锁设计
 
-日期：2026-12-16。状态：待批准。尚未取代第一圈规格。
+日期：2026-12-16。状态：已批准，当前实现。第一圈规格里没被本文件改写的条目仍然有效。
 
 讨论稿：`docs/design/discussions/2026-12-16-dialogue-quest-blackboard-discussion.md`。结论 1–10 是本规格的来源。第一圈的地图、体力、生长、商人日程和买卖价格仍以 `docs/design/specs/2026-12-16-island-farm-slice-design.md` 为准；两边冲突时，以本规格写出的条目为准。
 

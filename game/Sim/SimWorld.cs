@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Fafagame.Sim;
 
-public sealed class SimWorld
+public sealed partial class SimWorld
 {
     public const int Width = 20;
     public const int Height = 16;
@@ -24,7 +24,8 @@ public sealed class SimWorld
     public int Stamina { get; private set; }
     public int Gold { get; private set; }
     public int SelectedSlot { get; private set; }
-    public bool IntroSeen { get; private set; }
+    public bool OpeningSeen { get; private set; }
+    public bool IntroSeen => OpeningSeen;
     public bool IsFishing { get; private set; }
     public Pose Pose { get; private set; }
     public int Revision { get; private set; }
@@ -54,6 +55,7 @@ public sealed class SimWorld
     public static SimWorld CreateNew(string contentDir)
     {
         var world = new SimWorld(Balance.Load(contentDir), GameText.Load(contentDir), ItemCatalog.Load(contentDir));
+        world.BindDialogues(DialogueBook.Load(contentDir));
         world.BuildMap();
         world.Pose = new Pose(10.5f, 5.5f, 0f);
         world._inventory.LoadStarting(world._catalog.Starting);
@@ -66,16 +68,17 @@ public sealed class SimWorld
         {
             var dto = JsonSerializer.Deserialize<SaveDto>(File.ReadAllText(savePath), JsonOptions.File)
                 ?? throw new InvalidDataException("empty save");
-            if (dto.Version is not (1 or 2)) throw new InvalidDataException("version");
+            if (dto.Version is not (1 or 2 or 3)) throw new InvalidDataException("version");
             var world = CreateNew(contentDir);
             world.Day = dto.Day;
             world.TimeMinutes = dto.TimeMinutes;
             world.Stamina = dto.Stamina;
             world.Gold = dto.Gold;
-            world.IntroSeen = dto.IntroSeen;
+            world.ReadQuest(dto);
             world.SelectedSlot = Math.Clamp(dto.SelectedSlot, 0, Math.Max(0, world.HotbarSlots - 1));
             world.Pose = new Pose(dto.PoseX, dto.PoseZ, dto.PoseYaw);
             world.RestoreInventory(dto);
+            world.TryDeliverPendingRod();
             foreach (var tile in dto.Cells)
             {
                 var cell = world._tiles[tile.X, tile.Y];
@@ -188,6 +191,7 @@ public sealed class SimWorld
         {
             if (tile.Tilled) return false;
             tile.Tilled = true;
+            NoteFarm(FarmStep.Till);
             return true;
         });
     }
@@ -206,6 +210,7 @@ public sealed class SimWorld
             tile.HasCrop = true;
             tile.CropId = seed.Crop;
             tile.Growth = 0;
+            NoteFarm(FarmStep.Plant);
             return true;
         });
     }
@@ -217,6 +222,7 @@ public sealed class SimWorld
         {
             if (!tile.Tilled || tile.Watered) return false;
             tile.Watered = true;
+            NoteFarm(FarmStep.Water);
             return true;
         });
     }
@@ -321,6 +327,7 @@ public sealed class SimWorld
         if (!MerchantPresent || !InReach(BoatCell)) return Reject(MerchantPresent ? RejectReason.BadCell : RejectReason.MerchantAbsent);
         var def = _catalog.Find(itemId);
         if (def == null || !def.TryGet<BuyableBehavior>(out var price) || count < 1) return Reject(RejectReason.BadCell);
+        if (itemId == "axe" && !AxeOffered) return Reject(RejectReason.BadCell);
         var cost = price.Price * count;
         if (Gold < cost) return Reject(RejectReason.NotEnoughGold);
         if (!CanGive(itemId, count)) return Reject(RejectReason.InventoryFull);
@@ -396,19 +403,9 @@ public sealed class SimWorld
         if (IsFishing) return Reject(RejectReason.AlreadyFishing);
         if (cell != BoatCell || !InReach(cell)) return Reject(RejectReason.BadCell);
         if (!MerchantPresent) return Reject(RejectReason.MerchantAbsent);
-        IReadOnlyList<string> lines;
-        if (!IntroSeen)
-        {
-            IntroSeen = true;
-            lines = _text.Intro;
-        }
-        else
-        {
-            lines = new[] { _text.MerchantReturn };
-        }
         Touch();
         LastReject = RejectReason.None;
-        return CommandResult.Success(lines);
+        return CommandResult.Success(new[] { _text.MerchantReturn });
     }
 
     public CommandResult AdvanceClock(double realSeconds)
@@ -497,6 +494,7 @@ public sealed class SimWorld
     {
         var next = Capture();
         next.Day += 1;
+        NormalizeMorningRod(next);
         next.TimeMinutes = 0;
         next.Stamina = _balance.StaminaMax;
         foreach (var tile in next.Cells)
@@ -523,12 +521,11 @@ public sealed class SimWorld
     {
         var dto = new SaveDto
         {
-            Version = 2,
+            Version = 3,
             Day = Day,
             TimeMinutes = TimeMinutes,
             Stamina = Stamina,
             Gold = Gold,
-            IntroSeen = IntroSeen,
             SelectedSlot = SelectedSlot,
             EquippedPack = _inventory.EquippedPack,
             PoseX = Pose.X,
@@ -536,6 +533,7 @@ public sealed class SimWorld
             PoseYaw = Pose.Yaw,
             Slots = _inventory.Capture(),
         };
+        WriteQuest(dto);
         for (var x = 0; x < Width; x++)
             for (var y = 0; y < Height; y++)
             {
@@ -563,7 +561,7 @@ public sealed class SimWorld
         TimeMinutes = dto.TimeMinutes;
         Stamina = dto.Stamina;
         Gold = dto.Gold;
-        IntroSeen = dto.IntroSeen;
+        ApplyQuest(dto);
         IsFishing = false;
         foreach (var tile in dto.Cells)
         {
@@ -708,7 +706,11 @@ public sealed class SimWorld
     private static bool InMap(Cell cell) => cell.X is >= 0 and < Width && cell.Y is >= 0 and < Height;
     private Tile TileAt(Cell cell) => InMap(cell) ? _tiles[cell.X, cell.Y] : new Tile { Terrain = Terrain.Tree };
 
-    private void Touch() => Revision++;
+    private void Touch()
+    {
+        Revision++;
+        TryDeliverPendingRod();
+    }
 
     private static string ReasonKey(RejectReason reason) => reason switch
     {
@@ -808,6 +810,16 @@ public sealed class SimDebug
     public CommandResult SleepNow() => _world.DebugSleep();
     public void WaterAll() => _world.DebugWaterAll();
     public void GrowAllCrops() => _world.DebugGrow();
+    public void SetOpeningSeen(bool value) => _world.DebugSetOpeningSeen(value);
+    public void SetQuestTill(bool value) => _world.DebugSetQuestTill(value);
+    public void SetQuestPlant(bool value) => _world.DebugSetQuestPlant(value);
+    public void SetQuestWater(bool value) => _world.DebugSetQuestWater(value);
+    public void SetQuestDone(bool value) => _world.DebugSetQuestDone(value);
+    public void SetRodGift(RodGiftState state) => _world.DebugSetRodGift(state);
+    public void ReplayOpening() => _world.DebugReplayOpening();
+    public void CompleteQuest() => _world.DebugCompleteQuest();
+    public void ResetQuest() => _world.DebugResetQuest();
+    public void PresetAxeShop() => _world.DebugPresetAxeShop();
 }
 
 public sealed class SaveDto
@@ -818,6 +830,12 @@ public sealed class SaveDto
     public int Stamina { get; set; }
     public int Gold { get; set; }
     public bool IntroSeen { get; set; }
+    public bool OpeningSeen { get; set; }
+    public bool QuestTill { get; set; }
+    public bool QuestPlant { get; set; }
+    public bool QuestWater { get; set; }
+    public bool QuestDone { get; set; }
+    public string RodGift { get; set; } = "";
     public int SelectedSlot { get; set; }
     public string? EquippedPack { get; set; }
     public float PoseX { get; set; }

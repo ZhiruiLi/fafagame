@@ -4,14 +4,7 @@
   "crops": [
     { "id": "taro", "produce": "taro", "growthDays": 4 }
   ],
-  "starting": [
-    { "id": "hoe", "count": 1 },
-    { "id": "watering_can", "count": 1 },
-    { "id": "fishing_rod", "count": 1 },
-    null,
-    { "id": "taro_seed", "count": 5 },
-    null
-  ],
+  "starting": [],
   "items": [
     {
       "id": "hoe",
@@ -77,6 +70,13 @@
       "icon": "bag",
       "maxStack": 1,
       "behaviors": [ { "type": "backpack", "slots": 12 } ]
+    },
+    {
+      "id": "axe",
+      "name": "斧头",
+      "icon": "axe",
+      "maxStack": 1,
+      "behaviors": [ { "type": "buyable", "price": 80 } ]
     }
   ]
 }

@@ -57,6 +57,32 @@ public partial class DebugBootstrap : Node
         if (ImGui.Button("浇完耕地")) world.Debug.WaterAll();
         ImGui.SameLine();
         if (ImGui.Button("作物长一步")) world.Debug.GrowAllCrops();
+
+        ImGui.Separator();
+        ImGui.Text("引导（玩家看不到）");
+        var opening = world.OpeningSeen;
+        if (ImGui.Checkbox("开场已看完", ref opening)) world.Debug.SetOpeningSeen(opening);
+        var till = world.QuestTill;
+        if (ImGui.Checkbox("松土过", ref till)) world.Debug.SetQuestTill(till);
+        ImGui.SameLine();
+        var plant = world.QuestPlant;
+        if (ImGui.Checkbox("播种过", ref plant)) world.Debug.SetQuestPlant(plant);
+        ImGui.SameLine();
+        var water = world.QuestWater;
+        if (ImGui.Checkbox("浇水过", ref water)) world.Debug.SetQuestWater(water);
+        var quest = world.QuestDone;
+        if (ImGui.Checkbox("引导已结束", ref quest)) world.Debug.SetQuestDone(quest);
+        var rodLabels = new[] { "未到期", "可播放", "等待商人", "等待空格", "已送达" };
+        var rod = (int)world.RodGift;
+        if (ImGui.Combo("钓竿赠礼", ref rod, rodLabels, rodLabels.Length))
+            world.Debug.SetRodGift((RodGiftState)rod);
+        ImGui.Text(world.AxeOffered ? "斧头：上架" : "斧头：未上架");
+        if (ImGui.Button("重播开场")) world.Debug.ReplayOpening();
+        ImGui.SameLine();
+        if (ImGui.Button("引导完成")) world.Debug.CompleteQuest();
+        ImGui.SameLine();
+        if (ImGui.Button("引导重置")) world.Debug.ResetQuest();
+        if (ImGui.Button("第8天且100金")) world.Debug.PresetAxeShop();
         ImGui.End();
         _ = delta;
     }
