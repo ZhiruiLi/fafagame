@@ -1,6 +1,6 @@
 # 开局对话节奏、日期与帐篷室内设计
 
-日期：2026-12-16。状态：待批准。批准前不要改玩法。
+日期：2026-12-16。状态：已批准，当前实现。
 
 讨论稿：`docs/design/discussions/2026-12-16-opening-pacing-and-tent-discussion.md`。结论 1–11 是本规格的来源。没被本规格改写的部分，仍以 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 和 `docs/design/specs/2026-12-16-island-farm-slice-design.md` 为准。
 

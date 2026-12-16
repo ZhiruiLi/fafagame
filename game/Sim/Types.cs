@@ -26,6 +26,10 @@ public sealed class CommandResult
     public bool Ok { get; }
     public RejectReason Reason { get; }
     public IReadOnlyList<string> Lines { get; }
+    public bool OpenShop { get; private set; }
+    public string? TalkId { get; private set; }
+    public bool Fainted { get; private set; }
+    public bool FirstFaint { get; private set; }
 
     private CommandResult(bool ok, RejectReason reason, IReadOnlyList<string> lines)
     {
@@ -39,4 +43,18 @@ public sealed class CommandResult
 
     public static CommandResult Fail(RejectReason reason) =>
         new(false, reason, Array.Empty<string>());
+
+    public CommandResult WithTalk(string id, bool openShop)
+    {
+        TalkId = id;
+        OpenShop = openShop;
+        return this;
+    }
+
+    public CommandResult WithFaint(bool first)
+    {
+        Fainted = true;
+        FirstFaint = first;
+        return this;
+    }
 }

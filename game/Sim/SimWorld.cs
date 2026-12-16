@@ -33,7 +33,7 @@ public sealed partial class SimWorld
     public string? SavePath { get; set; }
     public int Hour => 6 + TimeMinutes / 60;
     public int Minute => TimeMinutes % 60;
-    public bool MerchantPresent => (Day - 1) % 7 == 0;
+    public bool MerchantPresent => _openingStay || (Day - 1) % 7 == 0;
     public ItemCatalog Catalog => _catalog;
     public Inventory Bag => _inventory;
     public int HotbarSlots => _inventory.HotbarSlots;
@@ -68,7 +68,7 @@ public sealed partial class SimWorld
         {
             var dto = JsonSerializer.Deserialize<SaveDto>(File.ReadAllText(savePath), JsonOptions.File)
                 ?? throw new InvalidDataException("empty save");
-            if (dto.Version is not (1 or 2 or 3)) throw new InvalidDataException("version");
+            if (dto.Version is not (1 or 2 or 3 or 4)) throw new InvalidDataException("version");
             var world = CreateNew(contentDir);
             world.Day = dto.Day;
             world.TimeMinutes = dto.TimeMinutes;
@@ -281,6 +281,11 @@ public sealed partial class SimWorld
             return Reject(LastReject);
         IsFishing = true;
         Touch();
+        if (Stamina == 0)
+        {
+            IsFishing = false;
+            return FinishFaint();
+        }
         if (TimeMinutes >= _balance.DayMinutes)
         {
             IsFishing = false;
@@ -317,8 +322,26 @@ public sealed partial class SimWorld
     public CommandResult Sleep()
     {
         if (IsFishing) return Reject(RejectReason.AlreadyFishing);
-        if (PlayerCell != TentCell) return Reject(RejectReason.BadCell);
+        if (!_indoors) return Reject(RejectReason.BadCell);
         return CommitMorning() ? Done(RejectReason.None, true) : Reject(RejectReason.SaveFailed);
+    }
+
+    public CommandResult EnterTent()
+    {
+        if (IsFishing) return Reject(RejectReason.AlreadyFishing);
+        if (_indoors || PlayerCell != TentCell) return Reject(RejectReason.BadCell);
+        _indoors = true;
+        Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult ExitTent()
+    {
+        if (IsFishing) return Reject(RejectReason.AlreadyFishing);
+        if (!_indoors) return Reject(RejectReason.BadCell);
+        _indoors = false;
+        Touch();
+        return Done(RejectReason.None, true);
     }
 
     public CommandResult Buy(string itemId, int count)
@@ -403,9 +426,10 @@ public sealed partial class SimWorld
         if (IsFishing) return Reject(RejectReason.AlreadyFishing);
         if (cell != BoatCell || !InReach(cell)) return Reject(RejectReason.BadCell);
         if (!MerchantPresent) return Reject(RejectReason.MerchantAbsent);
+        var talk = SelectMerchantTalk();
         Touch();
         LastReject = RejectReason.None;
-        return CommandResult.Success(new[] { _text.MerchantReturn });
+        return CommandResult.Success(talk.Lines).WithTalk(talk.Id, talk.Id == ShopDialogueId);
     }
 
     public CommandResult AdvanceClock(double realSeconds)
@@ -451,6 +475,8 @@ public sealed partial class SimWorld
         Stamina -= stamina;
         TimeMinutes += minutes;
         Touch();
+        if (Stamina == 0)
+            return FinishFaint();
         if (TimeMinutes >= _balance.DayMinutes)
             return CommitMorning() ? Done(RejectReason.DayEnded, true) : Reject(RejectReason.SaveFailed);
         return Done(RejectReason.None, true);
@@ -493,6 +519,8 @@ public sealed partial class SimWorld
     private bool CommitMorning()
     {
         var next = Capture();
+        if (_restTold) next.OpeningStay = false;
+        next.Indoors = true;
         next.Day += 1;
         NormalizeMorningRod(next);
         next.TimeMinutes = 0;
@@ -521,7 +549,7 @@ public sealed partial class SimWorld
     {
         var dto = new SaveDto
         {
-            Version = 3,
+            Version = 4,
             Day = Day,
             TimeMinutes = TimeMinutes,
             Stamina = Stamina,
@@ -659,12 +687,35 @@ public sealed partial class SimWorld
     private bool CanGive(string itemId, int count)
     {
         var def = _catalog.Find(itemId);
-        return def != null && _inventory.CanAdd(itemId, count, def.MaxStack);
+        if (def == null || !_inventory.CanAdd(itemId, count, def.MaxStack)) return false;
+        return !WouldUseReservedRodSlot(itemId, count, def.MaxStack);
+    }
+
+    private bool WouldUseReservedRodSlot(string itemId, int count, int maxStack)
+    {
+        if (_rod == RodGiftState.Delivered || itemId == "fishing_rod") return false;
+        var room = 0;
+        for (var i = 0; i < _inventory.Capacity; i++)
+        {
+            var slot = _inventory.Slot(i);
+            if (slot != null && slot.Id == itemId)
+                room += Math.Max(0, maxStack - slot.Count);
+        }
+
+        var remaining = count - room;
+        if (remaining <= 0) return false;
+        var slotsNeeded = (remaining + maxStack - 1) / maxStack;
+        var empty = 0;
+        for (var i = 0; i < _inventory.Capacity; i++)
+            if (_inventory.Slot(i) == null)
+                empty++;
+        return empty - slotsNeeded < 1;
     }
 
     private bool Give(string itemId, int count)
     {
         var def = _catalog.Require(itemId);
+        if (!CanGive(itemId, count)) return false;
         return _inventory.TryAdd(itemId, count, def.MaxStack);
     }
 
@@ -820,6 +871,10 @@ public sealed class SimDebug
     public void CompleteQuest() => _world.DebugCompleteQuest();
     public void ResetQuest() => _world.DebugResetQuest();
     public void PresetAxeShop() => _world.DebugPresetAxeShop();
+    public void SetRestTold(bool value) => _world.DebugSetRestTold(value);
+    public void SetFaintHintSeen(bool value) => _world.DebugSetFaintHintSeen(value);
+    public void SetOpeningStay(bool value) => _world.DebugSetOpeningStay(value);
+    public void SetIndoors(bool value) => _world.DebugSetIndoors(value);
 }
 
 public sealed class SaveDto
@@ -836,6 +891,10 @@ public sealed class SaveDto
     public bool QuestWater { get; set; }
     public bool QuestDone { get; set; }
     public string RodGift { get; set; } = "";
+    public bool RestTold { get; set; }
+    public bool OpeningStay { get; set; }
+    public bool FaintHintSeen { get; set; }
+    public bool Indoors { get; set; }
     public int SelectedSlot { get; set; }
     public string? EquippedPack { get; set; }
     public float PoseX { get; set; }

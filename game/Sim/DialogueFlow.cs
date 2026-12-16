@@ -19,6 +19,11 @@ public sealed partial class SimWorld
 {
     public const string OpeningDialogueId = "opening";
     public const string RodDialogueId = "rod";
+    public const string HintTillDialogueId = "hint_till";
+    public const string HintPlantDialogueId = "hint_plant";
+    public const string HintWaterDialogueId = "hint_water";
+    public const string RestDialogueId = "rest";
+    public const string ShopDialogueId = "shop";
 
     private DialogueBook _dialogues = DialogueBook.Empty;
     private bool _replayOpening;
@@ -28,12 +33,24 @@ public sealed partial class SimWorld
     private bool _questDone;
     private RodGiftState _rod = RodGiftState.Inactive;
     private bool _deliveringRod;
+    private bool _restTold;
+    private bool _openingStay = true;
+    private bool _faintHintSeen;
+    private bool _indoors;
 
     public bool QuestTill => _questTill;
     public bool QuestPlant => _questPlant;
     public bool QuestWater => _questWater;
     public bool QuestDone => _questDone;
     public RodGiftState RodGift => _rod;
+    public bool RestTold => _restTold;
+    public bool OpeningStay => _openingStay;
+    public bool FaintHintSeen => _faintHintSeen;
+    public bool Indoors => _indoors;
+    public bool DateVisible => _rod == RodGiftState.Delivered;
+    public int Weekday => (Day - 1) % 7;
+    public string WeekdayLabel =>
+        _text.Weekdays.Count == 7 ? _text.Weekdays[Weekday] : "";
     public bool AxeOffered => MerchantPresent && Day >= 8 && Gold >= 100;
 
     internal void BindDialogues(DialogueBook book) => _dialogues = book;
@@ -42,8 +59,6 @@ public sealed partial class SimWorld
     {
         if (_replayOpening || !OpeningSeen)
             return Script(OpeningDialogueId);
-        if (_rod == RodGiftState.Ready || (_rod == RodGiftState.WaitMerchant && MerchantPresent))
-            return Script(RodDialogueId);
         return null;
     }
 
@@ -71,19 +86,31 @@ public sealed partial class SimWorld
             return true;
         }
 
+        return false;
+    }
+
+    public bool CompleteMerchantTalk(string id)
+    {
+        var pending = SelectMerchantTalk();
+        if (pending.Id != id) return false;
         if (id == RodDialogueId)
         {
-            if (Count("fishing_rod") > 0)
-                _rod = RodGiftState.Delivered;
-            else if (Give("fishing_rod", 1))
-                _rod = RodGiftState.Delivered;
-            else
-                _rod = RodGiftState.WaitSlot;
+            if (Count("fishing_rod") == 0 && !Give("fishing_rod", 1))
+                return false;
+            _rod = RodGiftState.Delivered;
             Touch();
             return true;
         }
 
-        return false;
+        if (id == RestDialogueId)
+        {
+            _restTold = true;
+            Touch();
+            return true;
+        }
+
+        Touch();
+        return true;
     }
 
     public IReadOnlyList<ShopOffer> ShopListings()
@@ -106,11 +133,25 @@ public sealed partial class SimWorld
             OpeningSeen = true;
             _questTill = _questPlant = _questWater = _questDone = true;
             _rod = RodGiftState.Delivered;
+            _restTold = true;
+            _openingStay = false;
+            _faintHintSeen = false;
+            _indoors = false;
             _replayOpening = false;
             return;
         }
 
         CopyQuest(dto);
+        if (dto.Version < 4)
+        {
+            if (_rod != RodGiftState.Delivered)
+                _rod = RodGiftState.Inactive;
+            _restTold = _rod == RodGiftState.Delivered;
+            _openingStay = !_restTold;
+            _faintHintSeen = false;
+            _indoors = false;
+        }
+
         SettleRodAfterDayChange();
     }
 
@@ -123,6 +164,10 @@ public sealed partial class SimWorld
         dto.QuestWater = _questWater;
         dto.QuestDone = _questDone;
         dto.RodGift = WriteRod(_rod);
+        dto.RestTold = _restTold;
+        dto.OpeningStay = _openingStay;
+        dto.FaintHintSeen = _faintHintSeen;
+        dto.Indoors = _indoors;
     }
 
     internal void ApplyQuest(SaveDto dto)
@@ -151,10 +196,7 @@ public sealed partial class SimWorld
     internal void DebugSetQuestDone(bool value)
     {
         if (value)
-        {
             _questTill = _questPlant = _questWater = _questDone = true;
-            ArmRodGift();
-        }
         else
         {
             _questTill = _questPlant = _questWater = _questDone = false;
@@ -216,16 +258,7 @@ public sealed partial class SimWorld
         }
 
         if (_questTill && _questPlant && _questWater)
-        {
             _questDone = true;
-            ArmRodGift();
-        }
-    }
-
-    private void ArmRodGift()
-    {
-        if (_rod is RodGiftState.Delivered or RodGiftState.WaitSlot) return;
-        _rod = MerchantPresent ? RodGiftState.Ready : RodGiftState.WaitMerchant;
     }
 
     private void SetFarmFlag(ref bool flag, bool value)
@@ -233,10 +266,7 @@ public sealed partial class SimWorld
         flag = value;
         var done = _questTill && _questPlant && _questWater;
         if (done && !_questDone)
-        {
             _questDone = true;
-            ArmRodGift();
-        }
         else if (!done && _questDone)
         {
             _questDone = false;
@@ -272,7 +302,62 @@ public sealed partial class SimWorld
         _questWater = dto.QuestWater;
         _questDone = dto.QuestDone;
         _rod = ParseRod(dto.RodGift);
+        _restTold = dto.RestTold;
+        _openingStay = dto.OpeningStay;
+        _faintHintSeen = dto.FaintHintSeen;
+        _indoors = dto.Indoors;
         _replayOpening = false;
+    }
+
+    private AutoDialogue SelectMerchantTalk()
+    {
+        if (_rod != RodGiftState.Delivered)
+        {
+            if (!_questTill) return Script(HintTillDialogueId);
+            if (!_questPlant) return Script(HintPlantDialogueId);
+            if (!_questWater) return Script(HintWaterDialogueId);
+            return Script(RodDialogueId);
+        }
+
+        if (!_restTold) return Script(RestDialogueId);
+        return Script(ShopDialogueId);
+    }
+
+    internal CommandResult FinishFaint()
+    {
+        var first = !_faintHintSeen;
+        _faintHintSeen = true;
+        if (!CommitMorning())
+        {
+            if (first) _faintHintSeen = false;
+            return Reject(RejectReason.SaveFailed);
+        }
+
+        return CommandResult.Success().WithFaint(first);
+    }
+
+    internal void DebugSetRestTold(bool value)
+    {
+        _restTold = value;
+        Touch();
+    }
+
+    internal void DebugSetFaintHintSeen(bool value)
+    {
+        _faintHintSeen = value;
+        Touch();
+    }
+
+    internal void DebugSetOpeningStay(bool value)
+    {
+        _openingStay = value;
+        Touch();
+    }
+
+    internal void DebugSetIndoors(bool value)
+    {
+        _indoors = value;
+        Touch();
     }
 
     private static RodGiftState ParseRod(string? value) => value switch
@@ -321,8 +406,19 @@ internal sealed class DialogueBook
         var map = new Dictionary<string, DialogueScript>(StringComparer.Ordinal);
         foreach (var entry in file.Dialogues)
             map[entry.Id] = new DialogueScript(entry.Id, entry.Lines, entry.OnComplete);
-        if (!map.ContainsKey(SimWorld.OpeningDialogueId) || !map.ContainsKey(SimWorld.RodDialogueId))
-            throw new InvalidDataException("dialogues");
+        foreach (var id in new[]
+        {
+            SimWorld.OpeningDialogueId,
+            SimWorld.HintTillDialogueId,
+            SimWorld.HintPlantDialogueId,
+            SimWorld.HintWaterDialogueId,
+            SimWorld.RodDialogueId,
+            SimWorld.RestDialogueId,
+            SimWorld.ShopDialogueId,
+        })
+        {
+            if (!map.ContainsKey(id)) throw new InvalidDataException("dialogues");
+        }
         return new DialogueBook(map);
     }
 }

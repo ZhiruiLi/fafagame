@@ -1,6 +1,6 @@
 # fafagame 协作规则
 
-当前实现 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md`。没被它改写的部分仍以 `docs/design/specs/2026-12-16-island-farm-slice-design.md` 为准。不要加砍树、灌溉、畜类、地洞、好感或剧情分支。
+当前实现 `docs/design/specs/2026-12-16-opening-pacing-and-tent-design.md`。没被它改写的部分仍以 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 和 `docs/design/specs/2026-12-16-island-farm-slice-design.md` 为准。不要加砍树、灌溉、畜类、地洞、好感或剧情分支。
 
 ## 目录
 

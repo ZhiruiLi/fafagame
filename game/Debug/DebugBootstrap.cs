@@ -30,7 +30,8 @@ public partial class DebugBootstrap : Node
         var world = game.World;
         if (world == null) return;
         ImGui.Begin("调试 (F1)");
-        ImGui.Text($"第 {world.Day} 天  {world.Hour:00}:{world.Minute:00}");
+        var date = world.DateVisible ? $"{world.WeekdayLabel} 第 {world.Day} 天" : "日期隐藏";
+        ImGui.Text($"{date}  {world.Hour:00}:{world.Minute:00}");
         ImGui.Text($"体力 {world.Stamina}/{world.StaminaMax}   金币 {world.Gold}");
         var reason = world.Describe(world.LastReject);
         if (reason.Length > 0) ImGui.Text(reason);
@@ -78,6 +79,16 @@ public partial class DebugBootstrap : Node
         if (ImGui.Combo("钓竿赠礼", ref rod, rodLabels, rodLabels.Length))
             world.Debug.SetRodGift((RodGiftState)rod);
         ImGui.Text(world.AxeOffered ? "斧头：上架" : "斧头：未上架");
+        ImGui.Text(world.DateVisible ? "日期：显示" : "日期：隐藏");
+        ImGui.Text($"星期：{world.WeekdayLabel}");
+        var rest = world.RestTold;
+        if (ImGui.Checkbox("休息说明已听", ref rest)) world.Debug.SetRestTold(rest);
+        var faint = world.FaintHintSeen;
+        if (ImGui.Checkbox("晕倒提示已看", ref faint)) world.Debug.SetFaintHintSeen(faint);
+        var stay = world.OpeningStay;
+        if (ImGui.Checkbox("开局留船", ref stay)) world.Debug.SetOpeningStay(stay);
+        var indoors = world.Indoors;
+        if (ImGui.Checkbox("在室内", ref indoors)) world.Debug.SetIndoors(indoors);
         if (ImGui.Button("重播开场")) world.Debug.ReplayOpening();
         ImGui.SameLine();
         if (ImGui.Button("引导完成")) world.Debug.CompleteQuest();

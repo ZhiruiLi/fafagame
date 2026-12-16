@@ -117,6 +117,8 @@ public sealed class PromptText
     public string KeyUse { get; set; } = "";
     public string KeyClose { get; set; } = "";
     public string Sleep { get; set; } = "";
+    public string EnterTent { get; set; } = "";
+    public string LeaveTent { get; set; } = "";
     public string TalkMerchant { get; set; } = "";
     public string Forage { get; set; } = "";
     public string BushRegrow { get; set; } = "";
@@ -146,6 +148,9 @@ public sealed class GameText
 {
     public List<string> Intro { get; set; } = new();
     public string MerchantReturn { get; set; } = "";
+    public string FaintHint { get; set; } = "";
+    public string Date { get; set; } = "";
+    public List<string> Weekdays { get; set; } = new();
     public string Day { get; set; } = "";
     public string Time { get; set; } = "";
     public string Stamina { get; set; } = "";
