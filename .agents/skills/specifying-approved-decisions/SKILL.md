@@ -6,7 +6,7 @@ compatibility: Codex and Cursor both load this file from .agents/skills. Do not 
 
 # Specifying approved decisions
 
-Codex and Cursor both read this skill from `.agents/skills/specifying-approved-decisions/`. There is no second copy. Do not look for a Superpowers plugin.
+Codex and Cursor both read this skill from `.agents/skills/specifying-approved-decisions/`. There is no second copy. Do not depend on a plugin that is not committed in this repository.
 
 ## Overview
 

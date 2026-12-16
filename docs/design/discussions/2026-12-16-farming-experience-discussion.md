@@ -13,7 +13,7 @@ plan: null
 
 > STATUS: discussion — do not implement. 下面的问题都还没选定。本文件不授权修改 `game/Sim/`、`game/View/` 或 `game/Content/`。
 
-上位规格：`docs/superpowers/specs/2026-12-16-island-farm-slice-design.md`（第一圈已经按它实现，本讨论不改写它）。
+上位规格：`docs/design/specs/2026-12-16-island-farm-slice-design.md`（第一圈已经按它实现，本讨论不改写它）。
 
 ## 要讨论的问题
 

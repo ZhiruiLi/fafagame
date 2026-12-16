@@ -13,7 +13,7 @@ plan: null
 
 > STATUS: discussion — do not implement. 下面的问题都还没选定。在人类选定并完成规格、计划与 `AGENTS.md` 指向更新之前，禁止修改 `game/Sim/`、`game/View/` 或 `game/Content/`。
 
-上位规格：`docs/superpowers/specs/2026-12-16-island-farm-slice-design.md`（当前生效的第一圈规格，本讨论稿不直接改写它）。
+上位规格：`docs/design/specs/2026-12-16-island-farm-slice-design.md`（当前生效的第一圈规格，本讨论稿不直接改写它）。
 
 ## 要讨论的问题
 

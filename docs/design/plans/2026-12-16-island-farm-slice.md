@@ -1,6 +1,6 @@
 # 荒岛种田第一圈 Implementation Plan
 
-> 本计划已经按规格落地。后续计划遵守根目录 `AGENTS.md`，并使用仓库里的 `.agents/skills/`。不要要求协作者安装 Superpowers，也不要引用 `superpowers:` 插件技能。
+> 本计划已经按规格落地。后续计划遵守根目录 `AGENTS.md`，并使用仓库里的 `.agents/skills/`。
 
 **Goal:** 做出能在临海空地上摘果、钓鱼、种沙芋，并把货卖给第 1 天就出现的商人的第一圈，而且占位模型要能看出是粘土风的人、树、船和作物。
 
@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- 玩法数值以 `docs/superpowers/specs/2026-12-16-island-farm-slice-design.md` 为准。
+- 玩法数值以 `docs/design/specs/2026-12-16-island-farm-slice-design.md` 为准。
 - `game/Sim/` 不引用 Godot。玩家可见中文只放 `game/Content/`。
 - 调试面板只放 `game/Debug/`。`game/View/` 不引用 ImGui。
 - 占位资产仍用法线纯色，但轮廓必须能认出：带脸和帽子的圆团农夫、圆冠树、浆果丛、分阶段的沙芋、帐篷、带帆的船。

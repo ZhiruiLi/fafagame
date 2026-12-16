@@ -1,6 +1,6 @@
 # fafagame 协作规则
 
-当前只实现 `docs/superpowers/specs/2026-12-16-island-farm-slice-design.md`。没有新规格时，不要加砍树、灌溉、畜类、地洞、好感或剧情分支。
+当前只实现 `docs/design/specs/2026-12-16-island-farm-slice-design.md`。没有新规格时，不要加砍树、灌溉、畜类、地洞、好感或剧情分支。
 
 ## 目录
 
@@ -29,16 +29,16 @@
 
 流程技能只放在 `.agents/skills/`，同一份内容给 Codex 和 Cursor 用。Cursor 也会扫描 `.cursor/skills/`，这里故意不放第二份，避免同名技能出现两次。改技能时只改 `.agents/skills/` 里的那一份。
 
-两边都会在会话开始时看到技能的 `name` 和 `description`，选中后再读完整的 `SKILL.md`。不要求协作者安装 Superpowers，或其他只存在于某台机器、某个插件市场里的技能。计划、讨论和规格里不要写 `superpowers:` 开头的技能名。
+两边都会在会话开始时看到技能的 `name` 和 `description`，选中后再读完整的 `SKILL.md`。技能以仓库里的文件为准。不要依赖只装在某台机器或某个插件市场里的技能，计划、讨论和规格里也不要引用它们。
 
 写讨论稿之前读 `.agents/skills/discussing-experience-briefs/SKILL.md`。人类在讨论稿的「结论」里写明选项，并要求规格或计划时，读 `.agents/skills/specifying-approved-decisions/SKILL.md`。
 
 ## 讨论门禁
 
-`docs/superpowers/` 只是讨论、规格、计划的目录名，不是插件。文档分三处，不要写进同一个文件：
+文档放在 `docs/design/`，分三处，不要写进同一个文件：
 
-- 讨论：`docs/superpowers/discussions/<date>-<topic>-discussion.md`。头部必须有 `STATUS: discussion`。只记录现状、证据、备选和未决问题。
-- 规格：`docs/superpowers/specs/<date>-<topic>-design.md`。只写玩家规则、数值、非目标和可观察的验收。不写任务清单。
-- 计划：`docs/superpowers/plans/<date>-<topic>.md`。只写文件、接口、顺序和检查命令。
+- 讨论：`docs/design/discussions/<date>-<topic>-discussion.md`。头部必须有 `STATUS: discussion`。只记录现状、证据、备选和未决问题。
+- 规格：`docs/design/specs/<date>-<topic>-design.md`。只写玩家规则、数值、非目标和可观察的验收。不写任务清单。
+- 计划：`docs/design/plans/<date>-<topic>.md`。只写文件、接口、顺序和检查命令。
 
 `STATUS: discussion` 的文档禁止改 `game/Sim/`、`game/View/`、`game/Content/`，也禁止据此开玩法改动的 PR。未决问题不能写成已经决定。人类在该文档的「结论」里写明选项之后，才可以另写规格。规格批准、计划经过审阅、并且本文件改成指向那份规格之后，才可以写玩法代码。缺任何一条就停下来，列出还没定的问题。

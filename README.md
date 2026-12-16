@@ -83,9 +83,7 @@ dotnet test tests/Fafagame.Sim.Tests
 
 ## 给 Codex 和 Cursor
 
-协作规则在根目录 `AGENTS.md`。讨论稿和规格的流程技能在 `.agents/skills/`，Codex 和 Cursor 都会读这个目录，克隆仓库就能用。不需要再安装 Superpowers，也不需要把同一份技能复制到 `.cursor/skills/`。
-
-`docs/superpowers/` 只是讨论、规格、计划三个目录的名字，不是插件。
+协作规则在根目录 `AGENTS.md`。设计文档在 `docs/design/`。流程技能在 `.agents/skills/`，Codex 和 Cursor 都会读这个目录，克隆仓库就能用。不要把同一份技能复制到 `.cursor/skills/`。
 
 ## 约定
 
