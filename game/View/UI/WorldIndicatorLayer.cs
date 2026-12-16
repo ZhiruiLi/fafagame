@@ -16,7 +16,6 @@ public partial class WorldIndicatorLayer : Control
 {
     private readonly Dictionary<string, BadgeNode> _badges = new();
     private readonly HashSet<string> _activeIds = new();
-    private readonly List<FloatingItem> _floaters = new();
 
     public override void _Ready()
     {
@@ -75,52 +74,6 @@ public partial class WorldIndicatorLayer : Control
         {
             if (!_activeIds.Contains(id))
                 node.Panel.Visible = false;
-        }
-    }
-
-    public void SpawnFloatingAtWorld(Camera3D? camera, Vector3 worldPos, string text, Color color, IconKind? icon = null)
-    {
-        if (camera == null || text.Length == 0 || camera.IsPositionBehind(worldPos)) return;
-        SpawnFloatingAtScreen(camera.UnprojectPosition(worldPos), text, color, icon);
-    }
-
-    public void SpawnFloatingAtScreen(Vector2 screenPos, string text, Color color, IconKind? icon = null)
-    {
-        if (text.Length == 0) return;
-        var pill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-        pill.AddThemeStyleboxOverride("panel", UiTheme.Pill(new Color(0.18f, 0.12f, 0.10f, 0.88f), color, 2, 11, 5));
-        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
-        row.AddThemeConstantOverride("separation", 6);
-        pill.AddChild(row);
-        if (icon is IconKind k)
-            row.AddChild(new UiIcon(k, 18));
-        var label = UiTheme.MakeLabel(text, 16, color);
-        row.AddChild(label);
-        AddChild(pill);
-
-        var minSize = pill.GetCombinedMinimumSize();
-        var origin = screenPos - new Vector2(minSize.X * 0.5f, minSize.Y + 8f);
-        pill.Position = origin;
-        _floaters.Add(new FloatingItem(pill, origin));
-    }
-
-    public override void _Process(double delta)
-    {
-        for (var i = _floaters.Count - 1; i >= 0; i--)
-        {
-            var item = _floaters[i];
-            item.Elapsed += delta;
-            var t = (float)(item.Elapsed / 1.15);
-            if (t >= 1f)
-            {
-                item.Node.QueueFree();
-                _floaters.RemoveAt(i);
-                continue;
-            }
-            var ease = 1f - (1f - t) * (1f - t);
-            item.Node.Position = item.Origin + new Vector2(0, -42f * ease);
-            var alpha = t < 0.7f ? 1f : 1f - (t - 0.7f) / 0.3f;
-            item.Node.Modulate = new Color(1, 1, 1, alpha);
         }
     }
 
@@ -204,16 +157,4 @@ public partial class WorldIndicatorLayer : Control
         }
     }
 
-    private sealed class FloatingItem
-    {
-        public Control Node { get; }
-        public Vector2 Origin { get; }
-        public double Elapsed { get; set; }
-
-        public FloatingItem(Control node, Vector2 origin)
-        {
-            Node = node;
-            Origin = origin;
-        }
-    }
 }

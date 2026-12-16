@@ -38,15 +38,30 @@ public static class Props
         socket.AddChild(Hoe());
         socket.AddChild(Can());
         socket.AddChild(Rod());
+        socket.AddChild(HeldSeed());
+        socket.AddChild(HeldFruit());
+        socket.AddChild(HeldFish());
+        socket.AddChild(HeldTaro());
+        socket.AddChild(HeldBag());
+
+        var pack = Clay.Box(bob, new Vector3(0.32f, 0.34f, 0.18f), Palette.Trunk, new Vector3(0, 0.48f, -0.25f));
+        pack.Name = "EquippedPack";
+        pack.Visible = false;
+        Clay.Box(pack, new Vector3(0.28f, 0.08f, 0.20f), Palette.Clay, new Vector3(0, 0.12f, 0));
         return root;
     }
 
-    public static void ShowTool(Node3D farmer, int tool)
+    public static void ShowHeld(Node3D farmer, string? iconId, bool hasPack)
     {
         var socket = farmer.FindChild("Tool", recursive: true, owned: false);
-        if (socket == null) return;
-        for (var i = 0; i < socket.GetChildCount(); i++)
-            socket.GetChild<Node3D>(i).Visible = i == tool;
+        if (socket != null)
+        {
+            string[] visuals = { "hoe", "can", "rod", "seed", "fruit", "fish", "taro", "bag" };
+            for (var i = 0; i < socket.GetChildCount() && i < visuals.Length; i++)
+                socket.GetChild<Node3D>(i).Visible = visuals[i] == iconId;
+        }
+        if (farmer.FindChild("EquippedPack", recursive: true, owned: false) is Node3D pack)
+            pack.Visible = hasPack;
     }
 
     public static void AnimateSwing(Node3D farmer, float swingProgress)
@@ -244,6 +259,46 @@ public static class Props
         var root = new Node3D { Name = "Rod", Visible = false };
         var pole = Clay.Cylinder(root, 0.012f, 0.7f, Palette.Trunk, new Vector3(0.05f, 0.28f, 0));
         pole.RotationDegrees = new Vector3(0, 0, 28);
+        return root;
+    }
+
+    private static Node3D HeldSeed()
+    {
+        var root = new Node3D { Name = "HeldSeed", Visible = false };
+        Clay.Ball(root, 0.08f, new Color("#C89B68"), new Vector3(0.02f, 0.08f, 0.02f), new Vector3(1f, 1.15f, 0.85f));
+        Clay.Ball(root, 0.042f, Palette.LeafLight, new Vector3(0.02f, 0.17f, 0.02f));
+        return root;
+    }
+
+    private static Node3D HeldFruit()
+    {
+        var root = new Node3D { Name = "HeldFruit", Visible = false };
+        Clay.Ball(root, 0.08f, Palette.Berry, new Vector3(0.02f, 0.08f, 0.02f));
+        Clay.Ball(root, 0.032f, Palette.Leaf, new Vector3(0.02f, 0.15f, 0.02f));
+        return root;
+    }
+
+    private static Node3D HeldFish()
+    {
+        var root = new Node3D { Name = "HeldFish", Visible = false };
+        Clay.Ball(root, 0.075f, Palette.Sea, new Vector3(0.02f, 0.09f, 0.02f), new Vector3(0.8f, 1.4f, 0.6f));
+        Clay.Ball(root, 0.045f, Palette.SeaDeep, new Vector3(0.02f, 0.19f, 0.02f), new Vector3(1.1f, 0.7f, 0.5f));
+        return root;
+    }
+
+    private static Node3D HeldTaro()
+    {
+        var root = new Node3D { Name = "HeldTaro", Visible = false };
+        Clay.Ball(root, 0.085f, Palette.Clay, new Vector3(0.02f, 0.09f, 0.02f), new Vector3(1f, 1.2f, 1f));
+        Clay.Ball(root, 0.045f, Palette.Leaf, new Vector3(0.02f, 0.18f, 0.02f));
+        return root;
+    }
+
+    private static Node3D HeldBag()
+    {
+        var root = new Node3D { Name = "HeldBag", Visible = false };
+        Clay.Box(root, new Vector3(0.16f, 0.16f, 0.11f), Palette.Trunk, new Vector3(0.02f, 0.09f, 0.02f));
+        Clay.Box(root, new Vector3(0.14f, 0.04f, 0.12f), Palette.Clay, new Vector3(0.02f, 0.15f, 0.02f));
         return root;
     }
 }

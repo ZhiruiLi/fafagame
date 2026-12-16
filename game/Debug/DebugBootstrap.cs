@@ -43,13 +43,17 @@ public partial class DebugBootstrap : Node
         if (ImGui.Button("+10 金")) world.Debug.AddGold(10);
         ImGui.SameLine();
         if (ImGui.Button("-10 金")) world.Debug.AddGold(-10);
-        if (ImGui.Button("果子")) world.Debug.GiveItem(ItemId.Fruit, 1);
-        ImGui.SameLine();
-        if (ImGui.Button("鱼")) world.Debug.GiveItem(ItemId.Fish, 1);
-        ImGui.SameLine();
-        if (ImGui.Button("种子")) world.Debug.GiveItem(ItemId.TaroSeed, 1);
-        ImGui.SameLine();
-        if (ImGui.Button("沙芋")) world.Debug.GiveItem(ItemId.Taro, 1);
+        var column = 0;
+        foreach (var def in world.Catalog.Items)
+        {
+            if (column > 0) ImGui.SameLine();
+            if (ImGui.Button(def.Name)) world.Debug.GiveItem(def.Id, 1);
+            column = (column + 1) % 4;
+        }
+        if (world.Bag.EquippedPack == null && world.Count("satchel") == 0 && ImGui.Button("发一个行囊"))
+            world.Debug.GiveItem("satchel", 1);
+        if (world.Count("satchel") > 0 && ImGui.Button("装备行囊"))
+            world.Debug.EquipPack("satchel");
         if (ImGui.Button("浇完耕地")) world.Debug.WaterAll();
         ImGui.SameLine();
         if (ImGui.Button("作物长一步")) world.Debug.GrowAllCrops();

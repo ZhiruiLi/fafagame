@@ -20,13 +20,16 @@ public class SliceTests
     {
         var dry = NewWorld();
         Assert.True(dry.Till(new Cell(8, 8)).Ok);
+        Assert.True(dry.SelectSlot(SlotOf(dry, "taro_seed")).Ok);
         Assert.True(dry.Plant(new Cell(8, 8)).Ok);
         dry.Debug.SleepNow();
         Assert.Equal(0, dry.GrowthAt(new Cell(8, 8)));
 
         var wet = NewWorld();
         Assert.True(wet.Till(new Cell(8, 8)).Ok);
+        Assert.True(wet.SelectSlot(SlotOf(wet, "taro_seed")).Ok);
         Assert.True(wet.Plant(new Cell(8, 8)).Ok);
+        Assert.True(wet.SelectSlot(SlotOf(wet, "watering_can")).Ok);
         for (var day = 0; day < 4; day++)
         {
             Assert.True(wet.Water(new Cell(8, 8)).Ok);
@@ -36,7 +39,7 @@ public class SliceTests
         Assert.Equal(5, wet.Day);
         Assert.Equal(4, wet.GrowthAt(new Cell(8, 8)));
         Assert.True(wet.Harvest(new Cell(8, 8)).Ok);
-        Assert.Equal(1, wet.Count(ItemId.Taro));
+        Assert.Equal(1, wet.Count("taro"));
         Assert.Equal(0, wet.GrowthAt(new Cell(8, 8)));
     }
 
@@ -58,16 +61,16 @@ public class SliceTests
     public void Eating_restores_stamina_and_caps_at_100()
     {
         var world = NewWorld();
-        world.Debug.GiveItem(ItemId.Fruit, 1);
-        world.Debug.GiveItem(ItemId.Fish, 1);
+        Assert.True(world.Debug.GiveItem("fruit", 1));
+        Assert.True(world.Debug.GiveItem("fish", 1));
         world.Debug.SetStamina(10);
-        Assert.True(world.Eat(ItemId.Fruit).Ok);
+        Assert.True(world.EatSlot(SlotOf(world, "fruit")).Ok);
         Assert.Equal(40, world.Stamina);
-        Assert.Equal(0, world.Count(ItemId.Fruit));
+        Assert.Equal(0, world.Count("fruit"));
         world.Debug.SetStamina(80);
-        Assert.True(world.Eat(ItemId.Fish).Ok);
+        Assert.True(world.EatSlot(SlotOf(world, "fish")).Ok);
         Assert.Equal(100, world.Stamina);
-        Assert.Equal(0, world.Count(ItemId.Fish));
+        Assert.Equal(0, world.Count("fish"));
     }
 
     [Fact]
@@ -80,11 +83,11 @@ public class SliceTests
         Assert.True(world.IntroSeen);
         Assert.Single(world.Talk(new Cell(12, 3)).Lines);
 
-        world.Debug.GiveItem(ItemId.Taro, 1);
-        Assert.True(world.Sell(ItemId.Taro, 1).Ok);
+        Assert.True(world.Debug.GiveItem("taro", 1));
+        Assert.True(world.Sell("taro", 1).Ok);
         Assert.Equal(60, world.Gold);
-        Assert.False(world.BuySeed(4).Ok);
-        Assert.Equal(RejectReason.NotEnoughGold, world.BuySeed(4).Reason);
+        Assert.False(world.Buy("taro_seed", 4).Ok);
+        Assert.Equal(RejectReason.NotEnoughGold, world.Buy("taro_seed", 4).Reason);
 
         world.Debug.JumpToNextMerchantDay();
         Assert.Equal(8, world.Day);
@@ -121,10 +124,12 @@ public class SliceTests
         var world = NewWorld();
         world.SyncPose(new Pose(12.5f, 4.5f, 0f));
         world.Talk(new Cell(12, 3));
-        world.Debug.GiveItem(ItemId.Taro, 2);
+        Assert.True(world.Debug.GiveItem("taro", 2));
         world.SyncPose(new Pose(8.5f, 8.5f, 0.4f));
         world.Till(new Cell(8, 8));
+        world.SelectSlot(SlotOf(world, "taro_seed"));
         world.Plant(new Cell(8, 8));
+        world.SelectSlot(SlotOf(world, "watering_can"));
         world.Water(new Cell(8, 8));
         world.Debug.SleepNow();
 
@@ -134,7 +139,7 @@ public class SliceTests
         File.Delete(path);
         Assert.False(failed);
         Assert.Equal(world.Day, loaded.Day);
-        Assert.Equal(2, loaded.Count(ItemId.Taro));
+        Assert.Equal(2, loaded.Count("taro"));
         Assert.Equal(1, loaded.GrowthAt(new Cell(8, 8)));
         Assert.True(loaded.IntroSeen);
     }
@@ -145,6 +150,7 @@ public class SliceTests
         var world = NewWorld();
         world.SyncPose(new Pose(8.5f, 8.5f, 0f));
         world.Till(new Cell(8, 8));
+        world.SelectSlot(SlotOf(world, "taro_seed"));
         world.Plant(new Cell(8, 8));
         world.Debug.JumpToNextMerchantDay();
         Assert.Equal(8, world.Day);
@@ -173,5 +179,99 @@ public class SliceTests
         Assert.NotEmpty(world.Text.Prompts.TalkMerchant);
         Assert.NotEmpty(world.Text.Prompts.GuideTalkMerchant);
         Assert.Equal(8, world.NextMerchantDay);
+    }
+
+    [Fact]
+    public void Items_are_registered_stacks_in_a_six_slot_pack()
+    {
+        var world = NewWorld();
+        Assert.Equal(6, world.Bag.Capacity);
+        Assert.Equal(6, world.HotbarSlots);
+        Assert.Equal("hoe", world.Bag.Slot(0)!.Id);
+        Assert.Equal(5, world.Count("taro_seed"));
+
+        var fruit = world.Catalog.Require("fruit");
+        Assert.True(fruit.TryGet<FoodBehavior>(out var food));
+        Assert.Equal(30, food.Heal);
+        Assert.True(fruit.TryGet<SellableBehavior>(out var sell));
+        Assert.Equal(10, sell.Price);
+        Assert.True(world.Catalog.Require("hoe").TryGet<ToolBehavior>(out var tool));
+        Assert.Equal("till", tool.Action);
+
+        using var extra = System.Text.Json.JsonDocument.Parse("""
+            {"id":"skewer","name":"烤串","icon":"fish","maxStack":1,"behaviors":[{"type":"food","heal":5},{"type":"weapon","damage":3},{"type":"sellable","price":8}]}
+            """);
+        var skewer = ItemDef.Parse(extra.RootElement);
+        Assert.True(skewer.TryGet<WeaponBehavior>(out var weapon));
+        Assert.Equal(3, weapon.Damage);
+        Assert.True(skewer.TryGet<FoodBehavior>(out _));
+
+        Assert.True(world.Debug.GiveItem("fruit", 1));
+        Assert.True(world.Debug.GiveItem("fish", 1));
+        Assert.False(world.Debug.GiveItem("satchel", 1));
+        Assert.Equal(RejectReason.InventoryFull, world.LastReject);
+        Assert.Equal(0, world.Count("satchel"));
+
+        world = NewWorld();
+        Assert.True(world.Debug.GiveItem("satchel", 1));
+        Assert.True(world.Debug.EquipPack("satchel"));
+        Assert.Equal(12, world.Bag.Capacity);
+        Assert.Equal(6, world.HotbarSlots);
+        Assert.Equal(0, world.Count("satchel"));
+        Assert.Equal("satchel", world.Bag.EquippedPack);
+
+        // Held item state reflects active hotbar slot, including empty-handed
+        Assert.Equal("hoe", world.HeldDef?.Id);
+        Assert.True(world.SelectSlot(3).Ok);
+        Assert.Null(world.HeldStack);
+        Assert.Null(world.HeldDef);
+
+        // Quick-move seed stack from hotbar slot 4 to expanded row [6..11] and back
+        Assert.True(world.QuickMoveSlot(4).Ok);
+        Assert.Null(world.Bag.Slot(4));
+        Assert.Equal("taro_seed", world.Bag.Slot(6)?.Id);
+        Assert.Equal(5, world.Bag.Slot(6)?.Count);
+
+        // Cannot unequip backpack while extra slot 6 holds an item
+        var blockedUnequip = world.UnequipPack();
+        Assert.False(blockedUnequip.Ok);
+        Assert.Equal(RejectReason.InventoryFull, blockedUnequip.Reason);
+        Assert.Equal(12, world.Bag.Capacity);
+
+        // Split 1 seed into empty slot 7, merge back via MoveSlot, then quick-move back and unequip
+        Assert.True(world.MoveOneFromSlot(6, 7).Ok);
+        Assert.Equal(4, world.Bag.Slot(6)?.Count);
+        Assert.Equal(1, world.Bag.Slot(7)?.Count);
+        Assert.True(world.MoveSlot(7, 6).Ok);
+        Assert.Equal(5, world.Bag.Slot(6)?.Count);
+        Assert.Null(world.Bag.Slot(7));
+        Assert.True(world.QuickMoveSlot(6).Ok);
+        Assert.Equal(5, world.Bag.Slot(3)?.Count);
+
+        Assert.True(world.UnequipPack().Ok);
+        Assert.Equal(6, world.Bag.Capacity);
+        Assert.Null(world.Bag.EquippedPack);
+        Assert.Equal(1, world.Count("satchel"));
+
+        // Re-equip and save roundtrip keeps expanded capacity and pack slot
+        Assert.True(world.Debug.EquipPack("satchel"));
+        Assert.True(world.QuickMoveSlot(3).Ok);
+        var packSave = Path.Combine(Path.GetTempPath(), "fafagame-pack-" + Guid.NewGuid().ToString("N") + ".json");
+        Assert.True(world.Save(packSave).Ok);
+        var loadedPack = SimWorld.TryLoad(packSave, ContentDir, out var packFailed);
+        File.Delete(packSave);
+        Assert.False(packFailed);
+        Assert.Equal(12, loadedPack.Bag.Capacity);
+        Assert.Equal("satchel", loadedPack.Bag.EquippedPack);
+        Assert.Equal("taro_seed", loadedPack.Bag.Slot(6)?.Id);
+        Assert.Equal(5, loadedPack.Bag.Slot(6)?.Count);
+    }
+
+    private static int SlotOf(SimWorld world, string id)
+    {
+        for (var i = 0; i < world.Bag.Capacity; i++)
+            if (world.Bag.Slot(i)?.Id == id)
+                return i;
+        return -1;
     }
 }

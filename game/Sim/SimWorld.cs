@@ -13,8 +13,9 @@ public sealed class SimWorld
 
     private readonly Balance _balance;
     private readonly GameText _text;
+    private readonly ItemCatalog _catalog;
+    private readonly Inventory _inventory;
     private readonly Tile[,] _tiles = new Tile[Width, Height];
-    private readonly Dictionary<ItemId, int> _items = new();
     private double _minuteFraction;
 
     public SimDebug Debug { get; }
@@ -22,6 +23,7 @@ public sealed class SimWorld
     public int TimeMinutes { get; private set; }
     public int Stamina { get; private set; }
     public int Gold { get; private set; }
+    public int SelectedSlot { get; private set; }
     public bool IntroSeen { get; private set; }
     public bool IsFishing { get; private set; }
     public Pose Pose { get; private set; }
@@ -31,22 +33,30 @@ public sealed class SimWorld
     public int Hour => 6 + TimeMinutes / 60;
     public int Minute => TimeMinutes % 60;
     public bool MerchantPresent => (Day - 1) % 7 == 0;
-    public IReadOnlyDictionary<ItemId, int> Items => _items;
+    public ItemCatalog Catalog => _catalog;
+    public Inventory Bag => _inventory;
+    public int HotbarSlots => _inventory.HotbarSlots;
+    public ItemStack? HeldStack => _inventory.Slot(SelectedSlot);
+    public ItemDef? HeldDef => HeldStack == null ? null : _catalog.Find(HeldStack.Id);
+    public string? EquippedPackId => _inventory.EquippedPack;
+    public ItemDef? EquippedPackDef => string.IsNullOrEmpty(_inventory.EquippedPack) ? null : _catalog.Find(_inventory.EquippedPack);
 
-    private SimWorld(Balance balance, GameText text)
+    private SimWorld(Balance balance, GameText text, ItemCatalog catalog)
     {
         _balance = balance;
         _text = text;
+        _catalog = catalog;
+        _inventory = new Inventory(catalog.BaseSlots, catalog.HotbarSlots);
         Debug = new SimDebug(this);
         Stamina = balance.StaminaMax;
     }
 
     public static SimWorld CreateNew(string contentDir)
     {
-        var world = new SimWorld(Balance.Load(contentDir), GameText.Load(contentDir));
+        var world = new SimWorld(Balance.Load(contentDir), GameText.Load(contentDir), ItemCatalog.Load(contentDir));
         world.BuildMap();
         world.Pose = new Pose(10.5f, 5.5f, 0f);
-        world._items[ItemId.TaroSeed] = world._balance.StartingSeeds;
+        world._inventory.LoadStarting(world._catalog.Starting);
         return world;
     }
 
@@ -56,17 +66,16 @@ public sealed class SimWorld
         {
             var dto = JsonSerializer.Deserialize<SaveDto>(File.ReadAllText(savePath), JsonOptions.File)
                 ?? throw new InvalidDataException("empty save");
-            if (dto.Version != 1) throw new InvalidDataException("version");
+            if (dto.Version is not (1 or 2)) throw new InvalidDataException("version");
             var world = CreateNew(contentDir);
             world.Day = dto.Day;
             world.TimeMinutes = dto.TimeMinutes;
             world.Stamina = dto.Stamina;
             world.Gold = dto.Gold;
             world.IntroSeen = dto.IntroSeen;
+            world.SelectedSlot = Math.Clamp(dto.SelectedSlot, 0, Math.Max(0, world.HotbarSlots - 1));
             world.Pose = new Pose(dto.PoseX, dto.PoseZ, dto.PoseYaw);
-            world._items.Clear();
-            foreach (var pair in dto.Inventory)
-                world._items[Enum.Parse<ItemId>(pair.Key)] = pair.Value;
+            world.RestoreInventory(dto);
             foreach (var tile in dto.Cells)
             {
                 var cell = world._tiles[tile.X, tile.Y];
@@ -74,6 +83,7 @@ public sealed class SimWorld
                 cell.Watered = tile.Watered;
                 cell.HasCrop = tile.HasCrop;
                 cell.Growth = tile.Growth;
+                cell.CropId = string.IsNullOrEmpty(tile.CropId) && tile.HasCrop ? "taro" : tile.CropId ?? "";
                 cell.Fruit = tile.Fruit;
                 cell.FruitReadyDay = tile.FruitReadyDay;
             }
@@ -92,7 +102,7 @@ public sealed class SimWorld
     public string Describe(RejectReason reason) =>
         reason == RejectReason.None ? "" : _text.Reasons.GetValueOrDefault(ReasonKey(reason), reason.ToString());
 
-    public int Count(ItemId item) => _items.GetValueOrDefault(item);
+    public int Count(string item) => _inventory.Count(item);
     public int GrowthAt(Cell cell) => TileAt(cell).Growth;
     public bool IsTilled(Cell cell) => TileAt(cell).Tilled;
     public bool IsWatered(Cell cell) => TileAt(cell).Watered;
@@ -107,50 +117,109 @@ public sealed class SimWorld
         return terrain is Terrain.Sand or Terrain.Clearing or Terrain.Soil or Terrain.Tent;
     }
 
-    public int SellPrice(ItemId item) => item switch
-    {
-        ItemId.Fruit => _balance.Sell.Fruit,
-        ItemId.Fish => _balance.Sell.Fish,
-        ItemId.Taro => _balance.Sell.Taro,
-        _ => 0,
-    };
+    public int SellPrice(string item) =>
+        _catalog.Find(item) is { } def && def.TryGet<SellableBehavior>(out var sell) ? sell.Price : 0;
 
-    public int SeedPrice => _balance.SeedPrice;
+    public int BuyPrice(string item) =>
+        _catalog.Find(item) is { } def && def.TryGet<BuyableBehavior>(out var buy) ? buy.Price : 0;
+
     public int StaminaMax => _balance.StaminaMax;
-    public int TaroGrowthDays => _balance.TaroGrowthDays;
-    public int FruitHeal => _balance.FruitHeal;
-    public int FishHeal => _balance.FishHeal;
+    public int TaroGrowthDays => _catalog.RequireCrop("taro").GrowthDays;
     public CostTable Costs => _balance.StaminaCost;
     public int NextMerchantDay => MerchantPresent ? Day + 7 : Day + (7 - (Day - 1) % 7);
     public GameText Text => _text;
 
-    public CommandResult Till(Cell cell) => Work(cell, Terrain.Soil, _balance.StaminaCost.Till, _balance.MinuteCost.Till, tile =>
+    public CommandResult SelectSlot(int index)
     {
-        if (tile.Tilled) return true;
-        tile.Tilled = true;
-        return true;
-    });
+        if (index < 0 || index >= _inventory.HotbarSlots) return Reject(RejectReason.BadCell);
+        SelectedSlot = index;
+        Touch();
+        return Done(RejectReason.None, true);
+    }
 
-    public CommandResult Plant(Cell cell) => Work(cell, Terrain.Soil, _balance.StaminaCost.Plant, _balance.MinuteCost.Plant, tile =>
+    public CommandResult ActivateBagSlot(int index)
     {
-        if (!tile.Tilled || tile.HasCrop) return false;
-        if (Count(ItemId.TaroSeed) < 1)
+        if (index < 0 || index >= _inventory.Capacity) return Reject(RejectReason.BadCell);
+        if (index < _inventory.HotbarSlots)
+            return SelectSlot(index);
+        _inventory.Swap(SelectedSlot, index);
+        Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult MoveSlot(int from, int to)
+    {
+        if (from < 0 || to < 0 || from >= _inventory.Capacity || to >= _inventory.Capacity)
+            return Reject(RejectReason.BadCell);
+        if (_inventory.MoveOrMerge(from, to, id => _catalog.Require(id).MaxStack))
+            Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult MoveOneFromSlot(int from, int to)
+    {
+        if (from < 0 || to < 0 || from >= _inventory.Capacity || to >= _inventory.Capacity)
+            return Reject(RejectReason.BadCell);
+        if (_inventory.MoveOne(from, to, id => _catalog.Require(id).MaxStack))
+            Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult QuickMoveSlot(int slot)
+    {
+        if (slot < 0 || slot >= _inventory.Capacity)
+            return Reject(RejectReason.BadCell);
+        if (_inventory.QuickMove(slot, id => _catalog.Require(id).MaxStack))
+            Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult SortBag()
+    {
+        _inventory.Sort(ItemSortOrder, id => _catalog.Require(id).MaxStack);
+        Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult Till(Cell cell)
+    {
+        if (!HoldingTool("till")) return Reject(RejectReason.BadCell);
+        return Work(cell, Terrain.Soil, _balance.StaminaCost.Till, _balance.MinuteCost.Till, tile =>
         {
-            LastReject = RejectReason.MissingSeed;
-            return false;
-        }
-        _items[ItemId.TaroSeed] = Count(ItemId.TaroSeed) - 1;
-        tile.HasCrop = true;
-        tile.Growth = 0;
-        return true;
-    });
+            if (tile.Tilled) return false;
+            tile.Tilled = true;
+            return true;
+        });
+    }
 
-    public CommandResult Water(Cell cell) => Work(cell, Terrain.Soil, _balance.StaminaCost.Water, _balance.MinuteCost.Water, tile =>
+    public CommandResult Plant(Cell cell)
     {
-        if (!tile.Tilled) return false;
-        tile.Watered = true;
-        return true;
-    });
+        if (!TrySelectedSeed(out var seed)) return Reject(RejectReason.MissingSeed);
+        return Work(cell, Terrain.Soil, _balance.StaminaCost.Plant, _balance.MinuteCost.Plant, tile =>
+        {
+            if (!tile.Tilled || tile.HasCrop) return false;
+            if (!_inventory.TryRemoveFromSlot(SelectedSlot, 1))
+            {
+                LastReject = RejectReason.MissingSeed;
+                return false;
+            }
+            tile.HasCrop = true;
+            tile.CropId = seed.Crop;
+            tile.Growth = 0;
+            return true;
+        });
+    }
+
+    public CommandResult Water(Cell cell)
+    {
+        if (!HoldingTool("water")) return Reject(RejectReason.BadCell);
+        return Work(cell, Terrain.Soil, _balance.StaminaCost.Water, _balance.MinuteCost.Water, tile =>
+        {
+            if (!tile.Tilled || tile.Watered) return false;
+            tile.Watered = true;
+            return true;
+        });
+    }
 
     public CommandResult Harvest(Cell cell) => Work(cell, Terrain.Soil, _balance.StaminaCost.Harvest, _balance.MinuteCost.Harvest, tile =>
     {
@@ -159,30 +228,48 @@ public sealed class SimWorld
             LastReject = RejectReason.NoCrop;
             return false;
         }
-        if (tile.Growth < _balance.TaroGrowthDays)
+        var crop = _catalog.FindCrop(string.IsNullOrEmpty(tile.CropId) ? "taro" : tile.CropId);
+        if (crop == null)
+        {
+            LastReject = RejectReason.NoCrop;
+            return false;
+        }
+        if (tile.Growth < crop.GrowthDays)
         {
             LastReject = RejectReason.NotMature;
             return false;
         }
+        if (!CanGive(crop.Produce, 1))
+        {
+            LastReject = RejectReason.InventoryFull;
+            return false;
+        }
         tile.HasCrop = false;
         tile.Growth = 0;
+        tile.CropId = "";
         tile.Watered = false;
-        AddItem(ItemId.Taro, 1);
+        Give(crop.Produce, 1);
         return true;
     });
 
     public CommandResult Forage(Cell cell) => Work(cell, Terrain.Bush, _balance.StaminaCost.Forage, _balance.MinuteCost.Forage, tile =>
     {
         if (!tile.Fruit) return false;
+        if (!CanGive(_catalog.BushProduce, 1))
+        {
+            LastReject = RejectReason.InventoryFull;
+            return false;
+        }
         tile.Fruit = false;
         tile.FruitReadyDay = Day + _balance.FruitRegrowDays;
-        AddItem(ItemId.Fruit, 1);
+        Give(_catalog.BushProduce, 1);
         return true;
     });
 
     public CommandResult BeginFishing(Cell cell)
     {
         if (IsFishing) return Reject(RejectReason.AlreadyFishing);
+        if (!HoldingTool("fish")) return Reject(RejectReason.BadCell);
         if (!Prepare(cell, Terrain.Fishing, out var spent)) return spent;
         if (!Spend(_balance.StaminaCost.Fish, _balance.MinuteCost.Fish))
             return Reject(LastReject);
@@ -201,23 +288,22 @@ public sealed class SimWorld
     {
         if (!IsFishing) return Reject(RejectReason.BadCell);
         IsFishing = false;
-        if (hooked) AddItem(ItemId.Fish, 1);
+        if (hooked && !Give(_catalog.FishProduce, 1))
+            return Reject(RejectReason.InventoryFull);
         Touch();
         return Done(RejectReason.None, true);
     }
 
-    public CommandResult Eat(ItemId item)
+    public CommandResult EatSlot(int slot)
     {
         if (IsFishing) return Reject(RejectReason.AlreadyFishing);
-        var heal = item switch
-        {
-            ItemId.Fruit => _balance.FruitHeal,
-            ItemId.Fish => _balance.FishHeal,
-            _ => 0,
-        };
-        if (heal == 0 || Count(item) < 1) return Reject(RejectReason.MissingItem);
-        AddItem(item, -1);
-        Stamina = Math.Min(_balance.StaminaMax, Stamina + heal);
+        var stack = _inventory.Slot(slot);
+        if (stack == null) return Reject(RejectReason.MissingItem);
+        var def = _catalog.Find(stack.Id);
+        if (def == null || !def.TryGet<FoodBehavior>(out var food) || food.Heal <= 0)
+            return Reject(RejectReason.MissingItem);
+        _inventory.TryRemoveFromSlot(slot, 1);
+        Stamina = Math.Min(_balance.StaminaMax, Stamina + food.Heal);
         Touch();
         return Done(RejectReason.None, true);
     }
@@ -229,27 +315,78 @@ public sealed class SimWorld
         return CommitMorning() ? Done(RejectReason.None, true) : Reject(RejectReason.SaveFailed);
     }
 
-    public CommandResult BuySeed(int count)
+    public CommandResult Buy(string itemId, int count)
     {
         if (IsFishing) return Reject(RejectReason.AlreadyFishing);
         if (!MerchantPresent || !InReach(BoatCell)) return Reject(MerchantPresent ? RejectReason.BadCell : RejectReason.MerchantAbsent);
-        if (count < 1) return Reject(RejectReason.BadCell);
-        var cost = _balance.SeedPrice * count;
+        var def = _catalog.Find(itemId);
+        if (def == null || !def.TryGet<BuyableBehavior>(out var price) || count < 1) return Reject(RejectReason.BadCell);
+        var cost = price.Price * count;
         if (Gold < cost) return Reject(RejectReason.NotEnoughGold);
+        if (!CanGive(itemId, count)) return Reject(RejectReason.InventoryFull);
         Gold -= cost;
-        AddItem(ItemId.TaroSeed, count);
+        Give(itemId, count);
         Touch();
         return Done(RejectReason.None, true);
     }
 
-    public CommandResult Sell(ItemId item, int count)
+    public CommandResult Sell(string itemId, int count)
     {
         if (IsFishing) return Reject(RejectReason.AlreadyFishing);
         if (!MerchantPresent || !InReach(BoatCell)) return Reject(MerchantPresent ? RejectReason.BadCell : RejectReason.MerchantAbsent);
-        var price = SellPrice(item);
-        if (price == 0 || count < 1 || Count(item) < count) return Reject(RejectReason.MissingItem);
-        AddItem(item, -count);
+        var price = SellPrice(itemId);
+        if (price == 0 || count < 1 || Count(itemId) < count) return Reject(RejectReason.MissingItem);
+        _inventory.TryRemove(itemId, count);
         Gold += price * count;
+        Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public bool EquipPack(string itemId)
+    {
+        for (var i = 0; i < _inventory.Capacity; i++)
+        {
+            if (_inventory.Slot(i)?.Id == itemId)
+                return EquipPackSlot(i).Ok;
+        }
+        return false;
+    }
+
+    public CommandResult EquipPackSlot(int slot)
+    {
+        var stack = _inventory.Slot(slot);
+        if (stack == null) return Reject(RejectReason.MissingItem);
+        var def = _catalog.Find(stack.Id);
+        if (def == null || !def.TryGet<BackpackBehavior>(out var pack)) return Reject(RejectReason.BadCell);
+        var nextCapacity = Math.Max(_inventory.BaseSlots, pack.Slots);
+        if (nextCapacity < _inventory.Capacity && !_inventory.CanShrinkTo(nextCapacity))
+            return Reject(RejectReason.InventoryFull);
+
+        var previous = _inventory.EquippedPack;
+        _inventory.TryRemoveFromSlot(slot, 1);
+        _inventory.Resize(nextCapacity, def.Id);
+        if (!string.IsNullOrEmpty(previous))
+        {
+            if (_inventory.Slot(slot) == null && slot < _inventory.Capacity)
+                _inventory.TryAdd(previous, 1, _catalog.Require(previous).MaxStack);
+            else
+                Give(previous, 1);
+        }
+        Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult UnequipPack()
+    {
+        var previous = _inventory.EquippedPack;
+        if (string.IsNullOrEmpty(previous)) return Reject(RejectReason.MissingItem);
+        if (!_inventory.CanShrinkTo(_inventory.BaseSlots))
+            return Reject(RejectReason.InventoryFull);
+        if (!_inventory.HasEmptyInRange(0, _inventory.BaseSlots))
+            return Reject(RejectReason.InventoryFull);
+
+        _inventory.Resize(_inventory.BaseSlots, null);
+        Give(previous, 1);
         Touch();
         return Done(RejectReason.None, true);
     }
@@ -365,7 +502,7 @@ public sealed class SimWorld
         foreach (var tile in next.Cells)
         {
             var terrain = _tiles[tile.X, tile.Y].Terrain;
-            if (terrain == Terrain.Soil && tile.HasCrop && tile.Watered && tile.Growth < _balance.TaroGrowthDays)
+            if (terrain == Terrain.Soil && tile.HasCrop && tile.Watered && tile.Growth < GrowthLimit(tile.CropId))
                 tile.Growth += 1;
             tile.Watered = false;
             if (terrain == Terrain.Bush && !tile.Fruit && next.Day >= tile.FruitReadyDay)
@@ -386,16 +523,18 @@ public sealed class SimWorld
     {
         var dto = new SaveDto
         {
-            Version = 1,
+            Version = 2,
             Day = Day,
             TimeMinutes = TimeMinutes,
             Stamina = Stamina,
             Gold = Gold,
             IntroSeen = IntroSeen,
+            SelectedSlot = SelectedSlot,
+            EquippedPack = _inventory.EquippedPack,
             PoseX = Pose.X,
             PoseZ = Pose.Z,
             PoseYaw = Pose.Yaw,
-            Inventory = _items.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value),
+            Slots = _inventory.Capture(),
         };
         for (var x = 0; x < Width; x++)
             for (var y = 0; y < Height; y++)
@@ -410,6 +549,7 @@ public sealed class SimWorld
                     Watered = tile.Watered,
                     HasCrop = tile.HasCrop,
                     Growth = tile.Growth,
+                    CropId = tile.CropId,
                     Fruit = tile.Fruit,
                     FruitReadyDay = tile.FruitReadyDay,
                 });
@@ -432,6 +572,7 @@ public sealed class SimWorld
             cell.Watered = tile.Watered;
             cell.HasCrop = tile.HasCrop;
             cell.Growth = tile.Growth;
+            cell.CropId = string.IsNullOrEmpty(tile.CropId) && tile.HasCrop ? "taro" : tile.CropId ?? "";
             cell.Fruit = tile.Fruit;
             cell.FruitReadyDay = tile.FruitReadyDay;
         }
@@ -481,11 +622,79 @@ public sealed class SimWorld
         return ok ? CommandResult.Success() : CommandResult.Fail(reason);
     }
 
-    private void AddItem(ItemId item, int count)
+    private int ItemSortOrder(string id)
     {
-        var next = Count(item) + count;
-        if (next <= 0) _items.Remove(item);
-        else _items[item] = next;
+        var def = _catalog.Find(id);
+        if (def == null) return 99;
+        if (def.TryGet<ToolBehavior>(out _)) return 0;
+        if (def.TryGet<WeaponBehavior>(out _)) return 1;
+        if (def.TryGet<SeedBehavior>(out _)) return 2;
+        if (def.TryGet<FoodBehavior>(out _)) return 3;
+        if (def.TryGet<BackpackBehavior>(out _)) return 4;
+        if (def.TryGet<SellableBehavior>(out _)) return 5;
+        return 6;
+    }
+
+    private bool HoldingTool(string action)
+    {
+        var stack = _inventory.Slot(SelectedSlot);
+        if (stack == null) return false;
+        var def = _catalog.Find(stack.Id);
+        return def != null && def.TryGet<ToolBehavior>(out var tool) && tool.Action == action;
+    }
+
+    private bool TrySelectedSeed(out SeedBehavior seed)
+    {
+        seed = null!;
+        var stack = _inventory.Slot(SelectedSlot);
+        if (stack == null) return false;
+        var def = _catalog.Find(stack.Id);
+        return def != null && def.TryGet(out seed);
+    }
+
+    private int GrowthLimit(string? cropId)
+    {
+        var crop = _catalog.FindCrop(string.IsNullOrEmpty(cropId) ? "taro" : cropId);
+        return crop?.GrowthDays ?? TaroGrowthDays;
+    }
+
+    private bool CanGive(string itemId, int count)
+    {
+        var def = _catalog.Find(itemId);
+        return def != null && _inventory.CanAdd(itemId, count, def.MaxStack);
+    }
+
+    private bool Give(string itemId, int count)
+    {
+        var def = _catalog.Require(itemId);
+        return _inventory.TryAdd(itemId, count, def.MaxStack);
+    }
+
+    private void RestoreInventory(SaveDto dto)
+    {
+        if (dto.Version >= 2)
+        {
+            var capacity = _inventory.BaseSlots;
+            if (!string.IsNullOrEmpty(dto.EquippedPack) && _catalog.Find(dto.EquippedPack) is { } pack && pack.TryGet<BackpackBehavior>(out var bonus))
+                capacity = Math.Max(capacity, bonus.Slots);
+            _inventory.Load(dto.Slots, dto.EquippedPack, capacity);
+            return;
+        }
+
+        foreach (var pair in dto.Inventory)
+        {
+            var id = pair.Key switch
+            {
+                "Fruit" => "fruit",
+                "Fish" => "fish",
+                "TaroSeed" => "taro_seed",
+                "Taro" => "taro",
+                _ => pair.Key,
+            };
+            if (_catalog.Find(id) is not { } def) continue;
+            _inventory.TryRemove(id, _inventory.Count(id));
+            _inventory.TryAdd(id, pair.Value, def.MaxStack);
+        }
     }
 
     private Cell PlayerCell => new((int)Math.Floor(Pose.X), (int)Math.Floor(Pose.Z));
@@ -511,6 +720,7 @@ public sealed class SimWorld
         RejectReason.MerchantAbsent => "merchantAbsent",
         RejectReason.NotEnoughGold => "notEnoughGold",
         RejectReason.MissingItem => "missingItem",
+        RejectReason.InventoryFull => "inventoryFull",
         RejectReason.AlreadyFishing => "alreadyFishing",
         RejectReason.DayEnded => "dayEnded",
         RejectReason.SaveFailed => "saveFailed",
@@ -519,7 +729,19 @@ public sealed class SimWorld
 
     internal void DebugSetStamina(int value) => Stamina = Math.Clamp(value, 0, _balance.StaminaMax);
     internal void DebugAddGold(int delta) => Gold = Math.Max(0, Gold + delta);
-    internal void DebugGive(ItemId item, int count) { if (count > 0) AddItem(item, count); Touch(); }
+    internal bool DebugGive(string item, int count)
+    {
+        if (count <= 0) return false;
+        if (!Give(item, count))
+        {
+            LastReject = RejectReason.InventoryFull;
+            return false;
+        }
+        Touch();
+        return true;
+    }
+
+    internal bool DebugEquipPack(string item) => EquipPack(item);
     internal void DebugFill() { Stamina = _balance.StaminaMax; Touch(); }
     internal void DebugAddHours(int hours)
     {
@@ -543,7 +765,7 @@ public sealed class SimWorld
     internal void DebugGrow()
     {
         foreach (var tile in _tiles)
-            if (tile.HasCrop && tile.Growth < _balance.TaroGrowthDays) tile.Growth += 1;
+            if (tile.HasCrop && tile.Growth < GrowthLimit(tile.CropId)) tile.Growth += 1;
         Touch();
     }
 }
@@ -567,6 +789,7 @@ public sealed class Tile
     public bool Watered { get; set; }
     public bool HasCrop { get; set; }
     public int Growth { get; set; }
+    public string CropId { get; set; } = "";
     public bool Fruit { get; set; }
     public int FruitReadyDay { get; set; }
 }
@@ -577,7 +800,8 @@ public sealed class SimDebug
     internal SimDebug(SimWorld world) => _world = world;
     public void SetStamina(int value) => _world.DebugSetStamina(value);
     public void AddGold(int delta) => _world.DebugAddGold(delta);
-    public void GiveItem(ItemId item, int count) => _world.DebugGive(item, count);
+    public bool GiveItem(string item, int count) => _world.DebugGive(item, count);
+    public bool EquipPack(string item) => _world.DebugEquipPack(item);
     public void FillStamina() => _world.DebugFill();
     public void AddHours(int hours) => _world.DebugAddHours(hours);
     public void JumpToNextMerchantDay() => _world.DebugJump();
@@ -594,10 +818,13 @@ public sealed class SaveDto
     public int Stamina { get; set; }
     public int Gold { get; set; }
     public bool IntroSeen { get; set; }
+    public int SelectedSlot { get; set; }
+    public string? EquippedPack { get; set; }
     public float PoseX { get; set; }
     public float PoseZ { get; set; }
     public float PoseYaw { get; set; }
     public Dictionary<string, int> Inventory { get; set; } = new();
+    public List<SaveSlot?> Slots { get; set; } = new();
     public List<SaveTile> Cells { get; set; } = new();
 }
 
@@ -609,6 +836,7 @@ public sealed class SaveTile
     public bool Watered { get; set; }
     public bool HasCrop { get; set; }
     public int Growth { get; set; }
+    public string? CropId { get; set; }
     public bool Fruit { get; set; }
     public int FruitReadyDay { get; set; }
 }

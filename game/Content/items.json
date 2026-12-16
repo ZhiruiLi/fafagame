@@ -1,0 +1,82 @@
+{
+  "backpack": { "baseSlots": 6, "hotbarSlots": 6 },
+  "sources": { "bush": "fruit", "fishing": "fish" },
+  "crops": [
+    { "id": "taro", "produce": "taro", "growthDays": 4 }
+  ],
+  "starting": [
+    { "id": "hoe", "count": 1 },
+    { "id": "watering_can", "count": 1 },
+    { "id": "fishing_rod", "count": 1 },
+    null,
+    { "id": "taro_seed", "count": 5 },
+    null
+  ],
+  "items": [
+    {
+      "id": "hoe",
+      "name": "锄头",
+      "icon": "hoe",
+      "maxStack": 1,
+      "behaviors": [ { "type": "tool", "action": "till" } ]
+    },
+    {
+      "id": "watering_can",
+      "name": "水壶",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [ { "type": "tool", "action": "water" } ]
+    },
+    {
+      "id": "fishing_rod",
+      "name": "钓竿",
+      "icon": "rod",
+      "maxStack": 1,
+      "behaviors": [ { "type": "tool", "action": "fish" } ]
+    },
+    {
+      "id": "fruit",
+      "name": "果子",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "food", "heal": 30 },
+        { "type": "sellable", "price": 10 }
+      ]
+    },
+    {
+      "id": "fish",
+      "name": "鱼",
+      "icon": "fish",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "food", "heal": 50 },
+        { "type": "sellable", "price": 30 }
+      ]
+    },
+    {
+      "id": "taro_seed",
+      "name": "沙芋种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "taro" },
+        { "type": "buyable", "price": 20 }
+      ]
+    },
+    {
+      "id": "taro",
+      "name": "沙芋",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [ { "type": "sellable", "price": 60 } ]
+    },
+    {
+      "id": "satchel",
+      "name": "行囊",
+      "icon": "bag",
+      "maxStack": 1,
+      "behaviors": [ { "type": "backpack", "slots": 12 } ]
+    }
+  ]
+}
