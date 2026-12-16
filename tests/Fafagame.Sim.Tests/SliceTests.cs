@@ -159,4 +159,19 @@ public class SliceTests
         Assert.Equal(4, world.GrowthAt(new Cell(8, 8)));
         Assert.True(world.Harvest(new Cell(8, 8)).Ok);
     }
+
+    [Fact]
+    public void Localization_loads_feedback_and_prompt_strings()
+    {
+        var world = NewWorld();
+        Assert.Equal(100, world.StaminaMax);
+        Assert.Equal(4, world.TaroGrowthDays);
+        Assert.NotEmpty(world.Text.Feedback.Tilled);
+        Assert.NotEmpty(world.Text.Feedback.Planted);
+        Assert.NotEmpty(world.Text.Feedback.FishCaught);
+        Assert.NotEmpty(world.Text.Prompts.StaminaBar);
+        Assert.NotEmpty(world.Text.Prompts.TalkMerchant);
+        Assert.NotEmpty(world.Text.Prompts.GuideTalkMerchant);
+        Assert.Equal(8, world.NextMerchantDay);
+    }
 }

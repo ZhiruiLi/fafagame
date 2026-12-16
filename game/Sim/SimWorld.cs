@@ -116,6 +116,12 @@ public sealed class SimWorld
     };
 
     public int SeedPrice => _balance.SeedPrice;
+    public int StaminaMax => _balance.StaminaMax;
+    public int TaroGrowthDays => _balance.TaroGrowthDays;
+    public int FruitHeal => _balance.FruitHeal;
+    public int FishHeal => _balance.FishHeal;
+    public CostTable Costs => _balance.StaminaCost;
+    public int NextMerchantDay => MerchantPresent ? Day + 7 : Day + (7 - (Day - 1) % 7);
     public GameText Text => _text;
 
     public CommandResult Till(Cell cell) => Work(cell, Terrain.Soil, _balance.StaminaCost.Till, _balance.MinuteCost.Till, tile =>

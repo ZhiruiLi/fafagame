@@ -53,6 +53,72 @@ public sealed class CostTable
     public int Fish { get; set; }
 }
 
+public sealed class FeedbackText
+{
+    public string Tilled { get; set; } = "";
+    public string Planted { get; set; } = "";
+    public string Watered { get; set; } = "";
+    public string Harvested { get; set; } = "";
+    public string Foraged { get; set; } = "";
+    public string CastRod { get; set; } = "";
+    public string FishCaught { get; set; } = "";
+    public string FishMissed { get; set; } = "";
+    public string Slept { get; set; } = "";
+    public string Ate { get; set; } = "";
+    public string BoughtSeed { get; set; } = "";
+    public string Sold { get; set; } = "";
+    public string OutOfRange { get; set; } = "";
+    public string EnterTentToSleep { get; set; } = "";
+    public string TillFirst { get; set; } = "";
+    public string AlreadyWatered { get; set; } = "";
+    public string CropNeedsWater { get; set; } = "";
+    public string CropWatered { get; set; } = "";
+    public string BushEmpty { get; set; } = "";
+    public string UseRodToFish { get; set; } = "";
+    public string FishAtPier { get; set; } = "";
+}
+
+public sealed class PromptText
+{
+    public string MerchantName { get; set; } = "";
+    public string StaminaBar { get; set; } = "";
+    public string BagButton { get; set; } = "";
+    public string BagTitle { get; set; } = "";
+    public string ShopTitle { get; set; } = "";
+    public string ShopBuyHeader { get; set; } = "";
+    public string ShopSellHeader { get; set; } = "";
+    public string OwnedCount { get; set; } = "";
+    public string UnitPrice { get; set; } = "";
+    public string FruitDesc { get; set; } = "";
+    public string FishDesc { get; set; } = "";
+    public string SeedDesc { get; set; } = "";
+    public string TaroDesc { get; set; } = "";
+    public string GuideHeader { get; set; } = "";
+    public string GuideTalkMerchant { get; set; } = "";
+    public string GuideTillAndPlant { get; set; } = "";
+    public string GuideWaterCrops { get; set; } = "";
+    public string GuideHarvestReady { get; set; } = "";
+    public string GuideLowStamina { get; set; } = "";
+    public string GuideExplore { get; set; } = "";
+    public string BadgeMerchantNew { get; set; } = "";
+    public string BadgeMerchantOpen { get; set; } = "";
+    public string BadgeTentRest { get; set; } = "";
+    public string KeyUse { get; set; } = "";
+    public string KeyClose { get; set; } = "";
+    public string Sleep { get; set; } = "";
+    public string TalkMerchant { get; set; } = "";
+    public string Forage { get; set; } = "";
+    public string BushRegrow { get; set; } = "";
+    public string Harvest { get; set; } = "";
+    public string Till { get; set; } = "";
+    public string Plant { get; set; } = "";
+    public string Water { get; set; } = "";
+    public string CropGrowing { get; set; } = "";
+    public string Fish { get; set; } = "";
+    public string ReelIn { get; set; } = "";
+    public string WalkCloser { get; set; } = "";
+}
+
 public sealed class GameText
 {
     public List<string> Intro { get; set; } = new();
@@ -73,6 +139,8 @@ public sealed class GameText
     public string LoadFailed { get; set; } = "";
     public NamedText Tools { get; set; } = new();
     public NamedText Items { get; set; } = new();
+    public FeedbackText Feedback { get; set; } = new();
+    public PromptText Prompts { get; set; } = new();
     public Dictionary<string, string> Reasons { get; set; } = new();
 
     public static GameText Load(string contentDir)
