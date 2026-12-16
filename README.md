@@ -1,96 +1,71 @@
 # fafagame
 
-Godot 4 + C# 游戏工程。根目录用 Node.js / npm 只管理**工具脚本与 git hook**，游戏本身在 `game/` 下，Godot 引擎二进制不进 git、由脚本自动下载。
+Web 3D 岛屿种田休闲游戏（TypeScript + Vite + Three.js）。核心模拟层保持纯 TypeScript 无外部依赖，UI 通过离屏 Canvas 2D 绘制并合成到单 WebGL `<canvas>`，并由 `PlatformApi` 隔离浏览器能力以便后续扩展其他运行平台。
 
 ## 前置要求
 
-| 工具 | 版本 | 用途 |
-| --- | --- | --- |
-| Node.js | >= 20 | 跑工具脚本、npm、husky |
-| .NET SDK | 8.0+ | 编译 C#（Godot .NET 版必需）：https://dotnet.microsoft.com/download |
-| git | 任意近期版本 | 版本控制与 hook |
-| Git LFS | >= 3.0 | 管理 `.glb`、`.png`、`.ogg` 等二进制美术与音频资产（首次克隆后执行 `git lfs install`） |
-
-Godot 引擎**不用手动安装**，下一步脚本会自动下载。
+| 工具    | 版本         | 用途                                                                                   |
+| ------- | ------------ | -------------------------------------------------------------------------------------- |
+| Node.js | >= 20        | TypeScript、Vite、Vitest、ESLint、Prettier、husky                                      |
+| git     | 任意近期版本 | 版本控制与 hook                                                                        |
+| Git LFS | >= 3.0       | 管理 `.glb`、`.png`、`.ogg` 等二进制美术与音频资产（首次克隆后执行 `git lfs install`） |
 
 ## 快速开始
 
 ```bash
-npm install     # 安装 husky 并注册 git hook（prepare 脚本自动执行）
-npm run setup   # 下载固定版本 Godot 到 tools/godot/（已 gitignore，约 90 MB）
-npm run editor  # 打开 Godot 编辑器（工程在 game/）
-npm run welcome # 打开欢迎界面（继续游戏 / 新游戏）
-npm run run     # 跳过欢迎界面，直接进入游戏
-npm run build   # dotnet build game/Fafagame.csproj
-npm run check   # 仓库/环境自检
-dotnet test tests/Fafagame.Sim.Tests
+npm install     # 安装依赖并启用 husky git hook
+npm run dev     # 启动 Vite 开发服务器
+npm run welcome # 以欢迎界面启动（/?welcome=1）
+npm test        # 运行 Vitest 模拟层单元测试
+npm run check   # 命名规范 + tsc + eslint + prettier + vitest + vite build 全量检查
+npm run build   # 生产构建（输出到 dist/）
+npm run preview # 本地预览生产构建包
 ```
 
-`npm run welcome` 先打开欢迎界面：有存档可以继续，新游戏会清掉现有进度。`npm run run` 跳过这个界面，有存档就接着玩，没有就从第一天开始。WASD 移动，鼠标指向格子，左键或空格使用当前工具。`1` 到 `4` 切换锄头、水壶、钓竿、空手。走到帐篷上按空格进门。`I` 打开背包吃东西。调试构建按 `F1` 打开调试面板。
+默认打开直接读取存档或开启第一天，也可加 `?welcome=1` 打开欢迎界面（继续游戏 / 新游戏）。WASD / 方向键移动，鼠标指向格子，左键或空格使用当前工具。`1` 到 `6` 或滚轮切换快捷栏。走到帐篷门前按空格或点击进门睡觉。`I` 打开行囊背包，`Esc` 关闭当前弹窗。开发模式下按 `F1` 打开调试面板。
+
+支持用于快速冒烟与视觉检查的 URL 参数：`?welcome=1`、`?smoke=dialogue`、`?smoke=shop`、`?smoke=demo`、`?smoke=bag`、`?smoke=bag-expanded`。
 
 ## 目录布局
 
 ```text
 .
-├── package.json            # npm 工具脚本入口 + husky（根目录仅做工具层）
-├── .husky/pre-commit       # 提交前检查（husky 管理）
-├── game/                   # Godot 工程根（project.godot 所在目录）
-│   ├── project.godot
-│   ├── Fafagame.csproj     # Godot.NET.Sdk 版本须与 tools/godot-version.json 一致
-│   ├── Fafagame.sln
-│   ├── scenes/main.tscn    # 主场景
-│   └── scripts/Main.cs     # C# 入口脚本
-└── tools/
-    ├── godot-version.json  # 固定的 Godot 版本（单一事实来源）
-    ├── godot/              # 引擎下载目录，已 gitignore（仅 .gitkeep 进 git）
-    └── scripts/
-        ├── setup-godot.mjs # 下载并校验引擎（幂等，--force 强制重装）
-        ├── godot.mjs       # 引擎启动包装：透传参数给 Godot 二进制
-        ├── check.mjs       # 结构/环境自检
-        └── pre-commit.mjs  # hook 逻辑：拦截引擎二进制、大文件等误提交
+├── index.html                  # Web 入口页面
+├── package.json                # npm 脚本与依赖配置
+├── tsconfig.json               # 严格 TypeScript 配置
+├── eslint.config.js            # 严格 ESLint 规则（禁止 any、命名与边界检查）
+├── vite.config.ts              # Vite 8 构建与分包配置
+├── vitest.config.ts            # Vitest 单元测试配置
+├── .husky/pre-commit           # 提交前检查（husky 管理）
+├── public/assets/              # 静态美术资产（.glb / .png，Git LFS 跟踪，kebab-case）
+├── src/
+│   ├── main.ts                 # 应用入口
+│   ├── content/                # 游戏数值、文本、对话、物品配置 JSON 与加载入口
+│   ├── sim/                    # 纯 TypeScript 核心模拟层（无 DOM/Three.js 依赖）
+│   ├── platform/               # 平台适配层（Browser / 未来微信小游戏接口）
+│   ├── view/                   # Three.js 场景、着色器、模型与 Canvas 2D UI 层
+│   └── debug/                  # 开发模式 F1 调试面板
+├── tests/                      # Vitest 单元测试
+└── scripts/                    # 工程检查与 pre-commit 脚本
 ```
 
 ## npm 脚本
 
-| 命令 | 说明 |
-| --- | --- |
-| `npm run setup` | 下载固定版本 Godot（.NET 版）到 `tools/godot/<version>/`，带 SHA512 校验；已装则跳过 |
-| `npm run setup:force` | 强制重新下载/解压引擎 |
-| `npm run editor` | 用下载的引擎打开编辑器 |
-| `npm run welcome` | 打开欢迎界面，选择继续游戏或新游戏 |
-| `npm run run` | 跳过欢迎界面直接进入；有存档就读取，没有就新开一局 |
-| `npm run godot -- <args>` | 透传任意参数给 Godot，如 `npm run godot -- --headless --export-release ...` |
-| `npm run build` | `dotnet build` 编译 C# |
-| `npm run check` | 自检：版本一致性、git 是否误跟踪引擎文件、本地工具是否齐备 |
-| `npm run precommit` | 手动跑一次提交前检查（hook 内部也是调它） |
-
-## git hook
-
-用 [husky](https://typicode.github.io/husky/) 管理：`npm install` 后 `prepare` 脚本会自动启用 `.husky/` 下的 hook，无需手动配置。
-
-当前 `pre-commit` 做四件事（逻辑在 `tools/scripts/pre-commit.mjs`）：
-
-1. 拦截 `tools/godot/`、`node_modules/`、`.godot/`、`bin/obj` 等本应被 ignore 的文件被误提交；
-2. 拦截超过 10 MB 的暂存文件（防二进制误入库，大资源请走 Git LFS 或单独评审）；
-3. 暂存了 `.cs` 且本机有 dotnet 时，跑 `dotnet format --verify-no-changes`；
-4. 检查 `game/` 里每个 `.cs`、`.gd`、`.gdshader` 旁边的 `.uid` 已生成且已暂存。漏交、只改了工作区、或删了脚本却留着 `.uid`，提交都会失败。`obj/`、`bin/`、`.godot/` 里的 `.uid` 不在此列。
-
-临时跳过一次 hook：`git commit --no-verify`（请勿用它提交引擎二进制）。
-
-## 升级 Godot 版本
-
-1. 改 `tools/godot-version.json` 的 `version`；
-2. 同步改 `game/Fafagame.csproj` 里的 `Godot.NET.Sdk/<版本>`（`npm run check` 会校验两者一致）；
-3. 跑 `npm run setup:force` 重新下载。
-
-引擎版本固定是为了全队与 CI 可复现，不要改成本地全局安装的 Godot 路径。
-
-## 给 Codex 和 Cursor
-
-协作规则在根目录 `AGENTS.md`。设计文档在 `docs/design/`，美术资产规范与需求清单在 `docs/art/`。流程技能在 `.agents/skills/`，Codex 和 Cursor 都会读这个目录，克隆仓库就能用。不要把同一份技能复制到 `.cursor/skills/`。
+| 命令                                      | 说明                                                                               |
+| ----------------------------------------- | ---------------------------------------------------------------------------------- |
+| `npm run dev`                             | 启动 Vite 开发服务器                                                               |
+| `npm run welcome`                         | 打开欢迎界面（`/?welcome=1`）                                                      |
+| `npm run typecheck`                       | 运行 `tsc --noEmit` 严格类型检查                                                   |
+| `npm run lint`                            | 运行 ESLint 严格规则检查                                                           |
+| `npm run format` / `npm run format:check` | 格式化或校验 Prettier 代码风格                                                     |
+| `npm test`                                | 运行 Vitest 模拟层单元测试                                                         |
+| `npm run build`                           | 类型检查并执行 Vite 生产构建                                                       |
+| `npm run check`                           | 全量门禁：kebab-case 命名、tracked 文件、tsc、eslint、prettier、vitest、vite build |
+| `npm run precommit`                       | 手动跑一次提交前检查                                                               |
 
 ## 约定
 
-- 引擎二进制、`.godot/` 导入缓存、`bin/obj`、`node_modules/` 一律不提交（见 `.gitignore`）；
-- 模型（`.glb`）、图片（`.png` / `.webp`）、音频（`.ogg` / `.wav`）、字体（`.ttf` / `.otf`）等二进制游戏资产统一放在 `game/Assets/`，由根目录 `.gitattributes` 通过 **Git LFS** 跟踪；
-- 提交前 hook 不依赖已下载的引擎或 dotnet，缺失时只跳过对应检查，不阻塞提交。
+- 代码目录与文件名统一使用小写 `kebab-case`，禁止使用 `any` 和不安全类型断言；
+- `src/sim/` 不依赖 `three`、DOM 或 Node API；`src/view/` 不依赖 `src/debug/` 且不直接访问 `window`/`document`/`localStorage`；
+- 二进制资产（`.glb`、`.png` 等）统一存放在 `public/assets/` 下，由根目录 `.gitattributes` 通过 **Git LFS** 跟踪；
+- `node_modules/` 与 `dist/` 一律不提交（见 `.gitignore`）。
