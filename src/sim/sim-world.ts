@@ -1493,9 +1493,12 @@ export class SimWorld {
     const grown = captured.cells.map((tile) => this.growOvernight(tile, nextDay, seasonChanged));
     const nextCells = this.sprinkle(grown);
     const animalStep = advanceAnimals(this.animals, this.hay, this.random01);
+    const merchantMorning = (nextDay - 1) % 7 === 0;
     let shippedGold = 0;
-    for (const stack of this.shipping) {
-      shippedGold += qualityPrice(this.sellPrice(stack.id), stack.quality) * stack.count;
+    if (merchantMorning) {
+      for (const stack of this.shipping) {
+        shippedGold += qualityPrice(this.sellPrice(stack.id), stack.quality) * stack.count;
+      }
     }
     const next: SaveDto = {
       ...captured,
@@ -1512,7 +1515,7 @@ export class SimWorld {
       hayCoop: animalStep.hay.coop,
       hayBarn: animalStep.hay.barn,
       animals: animalStep.animals,
-      shipping: [],
+      shipping: merchantMorning ? [] : this.shipping.map((stack) => ({ ...stack })),
     };
 
     if (this.saveStorage !== null) {

@@ -59,7 +59,7 @@ describe("stardew farm systems", () => {
     expect(world.count("egg")).toBe(1);
   });
 
-  it("pays the shipping bin on the next morning", () => {
+  it("pays the shipping bin on the next merchant morning", () => {
     const world = createOpenedWorld();
     world.debug.giveItem("taro", 1);
     world.syncPose({ x: 5.5, z: 5.5, yaw: 0 });
@@ -67,7 +67,25 @@ describe("stardew farm systems", () => {
     expect(world.shipHeld(SimWorld.shippingCell).ok).toBe(true);
     expect(world.count("taro")).toBe(0);
     world.debug.sleepNow();
+    expect(world.day).toBe(2);
+    expect(world.gold).toBe(0);
+
+    while (world.day < 8) {
+      world.debug.sleepNow();
+    }
+    expect(world.day).toBe(8);
     expect(world.gold).toBe(60);
+
+    expect(world.debug.giveItem("taro", 1)).toBe(true);
+    expect(world.selectSlot(slotOf(world, "taro")).ok).toBe(true);
+    expect(world.shipHeld(SimWorld.shippingCell).ok).toBe(true);
+    world.debug.sleepNow();
+    expect(world.day).toBe(9);
+    expect(world.gold).toBe(60);
+    while (world.day < 15) {
+      world.debug.sleepNow();
+    }
+    expect(world.gold).toBe(120);
   });
 
   it("replaces the watering can when the copper upgrade is bought", () => {
