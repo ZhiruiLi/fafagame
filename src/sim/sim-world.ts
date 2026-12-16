@@ -1,0 +1,1846 @@
+import {
+  parseBalance,
+  parseGameText,
+  type Balance,
+  type CostTable,
+  type GameText,
+} from "./balance.js";
+import {
+  DialogueBook,
+  HINT_PLANT_DIALOGUE_ID,
+  HINT_TILL_DIALOGUE_ID,
+  HINT_WATER_DIALOGUE_ID,
+  OPENING_DIALOGUE_ID,
+  REST_DIALOGUE_ID,
+  ROD_DIALOGUE_ID,
+  SHOP_DIALOGUE_ID,
+  parseRodGiftState,
+  writeRodGiftState,
+  type AutoDialogue,
+  type DialogueScript,
+  type ShopOffer,
+} from "./dialogue-flow.js";
+import { Inventory, ItemCatalog, findBehavior, type ItemDef, type ItemStack } from "./items.js";
+import {
+  isRecord,
+  readArray,
+  readBoolean,
+  readInt,
+  readIntMap,
+  readNumber,
+  readOptionalString,
+  readString,
+  requireInt,
+} from "./json-guard.js";
+import {
+  CommandResult,
+  RejectReason,
+  RodGiftState,
+  Terrain,
+  sameCell,
+  type Cell,
+  type Pose,
+  type SaveDto,
+  type SaveSlotDto,
+  type SaveStorage,
+  type SaveTileDto,
+  type Tile,
+} from "./types.js";
+
+export interface ContentBundle {
+  readonly balance: Balance;
+  readonly text: GameText;
+  readonly catalog: ItemCatalog;
+  readonly dialogues: DialogueBook;
+}
+
+export function createContentBundle(raw: {
+  readonly balance: unknown;
+  readonly strings: unknown;
+  readonly items: unknown;
+  readonly dialogues: unknown;
+}): ContentBundle {
+  return {
+    balance: parseBalance(raw.balance),
+    text: parseGameText(raw.strings),
+    catalog: ItemCatalog.parse(raw.items),
+    dialogues: DialogueBook.parse(raw.dialogues),
+  };
+}
+
+enum FarmStep {
+  Till,
+  Plant,
+  Water,
+}
+
+export class SimWorld {
+  public static readonly width = 20;
+  public static readonly height = 16;
+  public static readonly fishingCell: Cell = { x: 10, y: 2 };
+  public static readonly boatCell: Cell = { x: 12, y: 3 };
+  public static readonly tentCell: Cell = { x: 4, y: 6 };
+  public static readonly bushes: readonly Cell[] = [
+    { x: 6, y: 7 },
+    { x: 14, y: 7 },
+    { x: 10, y: 13 },
+  ];
+
+  public static readonly openingDialogueId = OPENING_DIALOGUE_ID;
+  public static readonly rodDialogueId = ROD_DIALOGUE_ID;
+  public static readonly hintTillDialogueId = HINT_TILL_DIALOGUE_ID;
+  public static readonly hintPlantDialogueId = HINT_PLANT_DIALOGUE_ID;
+  public static readonly hintWaterDialogueId = HINT_WATER_DIALOGUE_ID;
+  public static readonly restDialogueId = REST_DIALOGUE_ID;
+  public static readonly shopDialogueId = SHOP_DIALOGUE_ID;
+
+  private readonly balance: Balance;
+  private readonly textData: GameText;
+  private readonly catalogData: ItemCatalog;
+  private readonly inventory: Inventory;
+  private readonly tiles: Tile[][];
+  private readonly dialogues: DialogueBook;
+  private saveStorage: SaveStorage | null = null;
+
+  private minuteFraction = 0;
+  private dayValue = 1;
+  private timeMinutesValue = 0;
+  private staminaValue = 0;
+  private goldValue = 0;
+  private selectedSlotValue = 0;
+  private openingSeenValue = false;
+  private isFishingValue = false;
+  private poseValue: Pose = { x: 10.5, z: 5.5, yaw: 0 };
+  private revisionValue = 0;
+  private lastRejectValue: RejectReason = RejectReason.None;
+
+  private replayOpeningValue = false;
+  private questTillValue = false;
+  private questPlantValue = false;
+  private questWaterValue = false;
+  private questDoneValue = false;
+  private rodValue: RodGiftState = RodGiftState.Inactive;
+  private deliveringRod = false;
+  private restToldValue = false;
+  private openingStayValue = true;
+  private faintHintSeenValue = false;
+  private indoorsValue = false;
+
+  public readonly debug: SimDebug;
+
+  private constructor(content: ContentBundle) {
+    this.balance = content.balance;
+    this.textData = content.text;
+    this.catalogData = content.catalog;
+    this.dialogues = content.dialogues;
+    this.inventory = new Inventory(content.catalog.baseSlots, content.catalog.hotbarSlots);
+    this.staminaValue = content.balance.staminaMax;
+    this.tiles = [];
+    for (let x = 0; x < SimWorld.width; x += 1) {
+      const col: Tile[] = [];
+      for (let y = 0; y < SimWorld.height; y += 1) {
+        col.push({
+          terrain: Terrain.Tree,
+          tilled: false,
+          watered: false,
+          hasCrop: false,
+          growth: 0,
+          cropId: "",
+          fruit: false,
+          fruitReadyDay: 1,
+        });
+      }
+      this.tiles.push(col);
+    }
+    this.debug = new SimDebug(this);
+  }
+
+  public static createNew(
+    content: ContentBundle,
+    saveStorage: SaveStorage | null = null,
+  ): SimWorld {
+    const world = new SimWorld(content);
+    world.saveStorage = saveStorage;
+    world.buildMap();
+    world.poseValue = { x: 10.5, z: 5.5, yaw: 0 };
+    world.inventory.loadStarting(world.catalogData.starting);
+    return world;
+  }
+
+  public static tryLoad(
+    storage: SaveStorage,
+    content: ContentBundle,
+  ): { readonly world: SimWorld; readonly loadFailed: boolean } {
+    try {
+      const text = storage.read();
+      if (text === null) {
+        return { world: SimWorld.createNew(content, storage), loadFailed: true };
+      }
+      const raw: unknown = JSON.parse(text);
+      const dto = parseSaveDto(raw);
+      if (dto.version !== 1 && dto.version !== 2 && dto.version !== 3 && dto.version !== 4) {
+        throw new Error("Unsupported save version.");
+      }
+
+      const world = SimWorld.createNew(content, storage);
+      world.dayValue = dto.day;
+      world.timeMinutesValue = dto.timeMinutes;
+      world.staminaValue = dto.stamina;
+      world.goldValue = dto.gold;
+      world.readQuest(dto);
+      world.selectedSlotValue = clampInt(dto.selectedSlot, 0, Math.max(0, world.hotbarSlots - 1));
+      world.poseValue = { x: dto.poseX, z: dto.poseZ, yaw: dto.poseYaw };
+      world.restoreInventory(dto);
+      world.tryDeliverPendingRod();
+      for (const tile of dto.cells) {
+        const cell = world.rawTile(tile.x, tile.y);
+        if (cell === null) {
+          throw new Error("Save tile out of bounds.");
+        }
+        cell.tilled = tile.tilled;
+        cell.watered = tile.watered;
+        cell.hasCrop = tile.hasCrop;
+        cell.growth = tile.growth;
+        cell.cropId =
+          (tile.cropId === null || tile.cropId.length === 0) && tile.hasCrop
+            ? "taro"
+            : (tile.cropId ?? "");
+        cell.fruit = tile.fruit;
+        cell.fruitReadyDay = tile.fruitReadyDay;
+      }
+      return { world, loadFailed: false };
+    } catch {
+      return { world: SimWorld.createNew(content, storage), loadFailed: true };
+    }
+  }
+
+  public bindSaveStorage(storage: SaveStorage | null): void {
+    this.saveStorage = storage;
+  }
+
+  public get day(): number {
+    return this.dayValue;
+  }
+
+  public get timeMinutes(): number {
+    return this.timeMinutesValue;
+  }
+
+  public get stamina(): number {
+    return this.staminaValue;
+  }
+
+  public get gold(): number {
+    return this.goldValue;
+  }
+
+  public get selectedSlot(): number {
+    return this.selectedSlotValue;
+  }
+
+  public get openingSeen(): boolean {
+    return this.openingSeenValue;
+  }
+
+  public get introSeen(): boolean {
+    return this.openingSeenValue;
+  }
+
+  public get isFishing(): boolean {
+    return this.isFishingValue;
+  }
+
+  public get pose(): Pose {
+    return this.poseValue;
+  }
+
+  public get revision(): number {
+    return this.revisionValue;
+  }
+
+  public get lastReject(): RejectReason {
+    return this.lastRejectValue;
+  }
+
+  public get hour(): number {
+    return 6 + Math.trunc(this.timeMinutesValue / 60);
+  }
+
+  public get minute(): number {
+    return this.timeMinutesValue % 60;
+  }
+
+  public get merchantPresent(): boolean {
+    return this.openingStayValue || (this.dayValue - 1) % 7 === 0;
+  }
+
+  public get catalog(): ItemCatalog {
+    return this.catalogData;
+  }
+
+  public get bag(): Inventory {
+    return this.inventory;
+  }
+
+  public get hotbarSlots(): number {
+    return this.inventory.hotbarSlots;
+  }
+
+  public get heldStack(): ItemStack | null {
+    return this.inventory.slot(this.selectedSlotValue);
+  }
+
+  public get heldDef(): ItemDef | null {
+    const stack = this.heldStack;
+    return stack === null ? null : this.catalogData.find(stack.id);
+  }
+
+  public get equippedPackId(): string | null {
+    return this.inventory.equippedPack;
+  }
+
+  public get equippedPackDef(): ItemDef | null {
+    const id = this.inventory.equippedPack;
+    return id === null || id.length === 0 ? null : this.catalogData.find(id);
+  }
+
+  public get questTill(): boolean {
+    return this.questTillValue;
+  }
+
+  public get questPlant(): boolean {
+    return this.questPlantValue;
+  }
+
+  public get questWater(): boolean {
+    return this.questWaterValue;
+  }
+
+  public get questDone(): boolean {
+    return this.questDoneValue;
+  }
+
+  public get rodGift(): RodGiftState {
+    return this.rodValue;
+  }
+
+  public get restTold(): boolean {
+    return this.restToldValue;
+  }
+
+  public get openingStay(): boolean {
+    return this.openingStayValue;
+  }
+
+  public get faintHintSeen(): boolean {
+    return this.faintHintSeenValue;
+  }
+
+  public get indoors(): boolean {
+    return this.indoorsValue;
+  }
+
+  public get dateVisible(): boolean {
+    return this.rodValue === RodGiftState.Delivered;
+  }
+
+  public get weekday(): number {
+    return (this.dayValue - 1) % 7;
+  }
+
+  public get weekdayLabel(): string {
+    return this.textData.weekdays.length === 7 ? (this.textData.weekdays[this.weekday] ?? "") : "";
+  }
+
+  public get axeOffered(): boolean {
+    return this.merchantPresent && this.dayValue >= 8 && this.goldValue >= 100;
+  }
+
+  public get staminaMax(): number {
+    return this.balance.staminaMax;
+  }
+
+  public get taroGrowthDays(): number {
+    return this.catalogData.requireCrop("taro").growthDays;
+  }
+
+  public get costs(): CostTable {
+    return this.balance.staminaCost;
+  }
+
+  public get nextMerchantDay(): number {
+    return this.merchantPresent
+      ? this.dayValue + 7
+      : this.dayValue + (7 - ((this.dayValue - 1) % 7));
+  }
+
+  public get text(): GameText {
+    return this.textData;
+  }
+
+  public syncPose(pose: Pose): void {
+    this.poseValue = pose;
+  }
+
+  public describe(reason: RejectReason): string {
+    if (reason === RejectReason.None) {
+      return "";
+    }
+    return this.textData.reasons.get(reasonKey(reason)) ?? reason;
+  }
+
+  public count(item: string): number {
+    return this.inventory.count(item);
+  }
+
+  public growthAt(cell: Cell): number {
+    return this.tileAt(cell).growth;
+  }
+
+  public isTilled(cell: Cell): boolean {
+    return this.tileAt(cell).tilled;
+  }
+
+  public isWatered(cell: Cell): boolean {
+    return this.tileAt(cell).watered;
+  }
+
+  public fruitReady(cell: Cell): boolean {
+    return this.tileAt(cell).fruit;
+  }
+
+  public hasCrop(cell: Cell): boolean {
+    return this.tileAt(cell).hasCrop;
+  }
+
+  public terrainAt(cell: Cell): Terrain {
+    const tile = this.rawTile(cell.x, cell.y);
+    return tile !== null ? tile.terrain : Terrain.Tree;
+  }
+
+  public isWalkable(cell: Cell): boolean {
+    const tile = this.rawTile(cell.x, cell.y);
+    if (tile === null) {
+      return false;
+    }
+    if (this.merchantPresent && sameCell(cell, SimWorld.boatCell)) {
+      return false;
+    }
+    return (
+      tile.terrain === Terrain.Sand ||
+      tile.terrain === Terrain.Clearing ||
+      tile.terrain === Terrain.Soil ||
+      tile.terrain === Terrain.Tent
+    );
+  }
+
+  public sellPrice(item: string): number {
+    const def = this.catalogData.find(item);
+    const sell = def !== null ? findBehavior(def, "sellable") : null;
+    return sell !== null ? sell.price : 0;
+  }
+
+  public buyPrice(item: string): number {
+    const def = this.catalogData.find(item);
+    const buy = def !== null ? findBehavior(def, "buyable") : null;
+    return buy !== null ? buy.price : 0;
+  }
+
+  public takeAutoDialogue(): AutoDialogue | null {
+    if (this.replayOpeningValue || !this.openingSeenValue) {
+      return this.script(OPENING_DIALOGUE_ID);
+    }
+    return null;
+  }
+
+  public completeAutoDialogue(id: string): boolean {
+    const pending = this.takeAutoDialogue();
+    if (pending?.id !== id) {
+      return false;
+    }
+    if (id === OPENING_DIALOGUE_ID) {
+      if (this.replayOpeningValue) {
+        this.replayOpeningValue = false;
+        this.touch();
+        return true;
+      }
+      for (const action of this.dialogues.find(OPENING_DIALOGUE_ID).onComplete) {
+        if (action.type === "give" && action.count > 0) {
+          this.give(action.id, action.count);
+        }
+      }
+      this.openingSeenValue = true;
+      this.touch();
+      return true;
+    }
+    return false;
+  }
+
+  public completeMerchantTalk(id: string): boolean {
+    const pending = this.selectMerchantTalk();
+    if (pending.id !== id) {
+      return false;
+    }
+    if (id === ROD_DIALOGUE_ID) {
+      if (this.count("fishing_rod") === 0 && !this.give("fishing_rod", 1)) {
+        return false;
+      }
+      this.rodValue = RodGiftState.Delivered;
+      this.touch();
+      return true;
+    }
+    if (id === REST_DIALOGUE_ID) {
+      this.restToldValue = true;
+      this.touch();
+      return true;
+    }
+    this.touch();
+    return true;
+  }
+
+  public shopListings(): readonly ShopOffer[] {
+    const offers: ShopOffer[] = [];
+    for (const def of this.catalogData.items) {
+      const buy = findBehavior(def, "buyable");
+      if (buy === null) {
+        continue;
+      }
+      if (def.id === "axe" && !this.axeOffered) {
+        continue;
+      }
+      offers.push({ itemId: def.id, price: buy.price });
+    }
+    return offers;
+  }
+
+  public selectSlot(index: number): CommandResult {
+    if (index < 0 || index >= this.inventory.hotbarSlots) {
+      return this.reject(RejectReason.BadCell);
+    }
+    this.selectedSlotValue = index;
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public activateBagSlot(index: number): CommandResult {
+    if (index < 0 || index >= this.inventory.capacity) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (index < this.inventory.hotbarSlots) {
+      return this.selectSlot(index);
+    }
+    this.inventory.swap(this.selectedSlotValue, index);
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public moveSlot(from: number, to: number): CommandResult {
+    if (from < 0 || to < 0 || from >= this.inventory.capacity || to >= this.inventory.capacity) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (this.inventory.moveOrMerge(from, to, (id) => this.catalogData.require(id).maxStack)) {
+      this.touch();
+    }
+    return this.done(RejectReason.None, true);
+  }
+
+  public moveOneFromSlot(from: number, to: number): CommandResult {
+    if (from < 0 || to < 0 || from >= this.inventory.capacity || to >= this.inventory.capacity) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (this.inventory.moveOne(from, to, (id) => this.catalogData.require(id).maxStack)) {
+      this.touch();
+    }
+    return this.done(RejectReason.None, true);
+  }
+
+  public quickMoveSlot(slot: number): CommandResult {
+    if (slot < 0 || slot >= this.inventory.capacity) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (this.inventory.quickMove(slot, (id) => this.catalogData.require(id).maxStack)) {
+      this.touch();
+    }
+    return this.done(RejectReason.None, true);
+  }
+
+  public sortBag(): CommandResult {
+    this.inventory.sort(
+      (id) => this.itemSortOrder(id),
+      (id) => this.catalogData.require(id).maxStack,
+    );
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public till(cell: Cell): CommandResult {
+    if (!this.holdingTool("till")) {
+      return this.reject(RejectReason.BadCell);
+    }
+    return this.work(
+      cell,
+      Terrain.Soil,
+      this.balance.staminaCost.till,
+      this.balance.minuteCost.till,
+      (tile) => {
+        if (tile.tilled) {
+          return false;
+        }
+        tile.tilled = true;
+        this.noteFarm(FarmStep.Till);
+        return true;
+      },
+    );
+  }
+
+  public plant(cell: Cell): CommandResult {
+    const crop = this.selectedSeedCrop();
+    if (crop === null) {
+      return this.reject(RejectReason.MissingSeed);
+    }
+    return this.work(
+      cell,
+      Terrain.Soil,
+      this.balance.staminaCost.plant,
+      this.balance.minuteCost.plant,
+      (tile) => {
+        if (!tile.tilled || tile.hasCrop) {
+          return false;
+        }
+        if (!this.inventory.tryRemoveFromSlot(this.selectedSlotValue, 1)) {
+          this.lastRejectValue = RejectReason.MissingSeed;
+          return false;
+        }
+        tile.hasCrop = true;
+        tile.cropId = crop;
+        tile.growth = 0;
+        this.noteFarm(FarmStep.Plant);
+        return true;
+      },
+    );
+  }
+
+  public water(cell: Cell): CommandResult {
+    if (!this.holdingTool("water")) {
+      return this.reject(RejectReason.BadCell);
+    }
+    return this.work(
+      cell,
+      Terrain.Soil,
+      this.balance.staminaCost.water,
+      this.balance.minuteCost.water,
+      (tile) => {
+        if (!tile.tilled || tile.watered) {
+          return false;
+        }
+        tile.watered = true;
+        this.noteFarm(FarmStep.Water);
+        return true;
+      },
+    );
+  }
+
+  public harvest(cell: Cell): CommandResult {
+    return this.work(
+      cell,
+      Terrain.Soil,
+      this.balance.staminaCost.harvest,
+      this.balance.minuteCost.harvest,
+      (tile) => {
+        if (!tile.hasCrop) {
+          this.lastRejectValue = RejectReason.NoCrop;
+          return false;
+        }
+        const crop = this.catalogData.findCrop(tile.cropId.length === 0 ? "taro" : tile.cropId);
+        if (crop === null) {
+          this.lastRejectValue = RejectReason.NoCrop;
+          return false;
+        }
+        if (tile.growth < crop.growthDays) {
+          this.lastRejectValue = RejectReason.NotMature;
+          return false;
+        }
+        if (!this.canGive(crop.produce, 1)) {
+          this.lastRejectValue = RejectReason.InventoryFull;
+          return false;
+        }
+        tile.hasCrop = false;
+        tile.growth = 0;
+        tile.cropId = "";
+        tile.watered = false;
+        this.give(crop.produce, 1);
+        return true;
+      },
+    );
+  }
+
+  public forage(cell: Cell): CommandResult {
+    return this.work(
+      cell,
+      Terrain.Bush,
+      this.balance.staminaCost.forage,
+      this.balance.minuteCost.forage,
+      (tile) => {
+        if (!tile.fruit) {
+          return false;
+        }
+        if (!this.canGive(this.catalogData.bushProduce, 1)) {
+          this.lastRejectValue = RejectReason.InventoryFull;
+          return false;
+        }
+        tile.fruit = false;
+        tile.fruitReadyDay = this.dayValue + this.balance.fruitRegrowDays;
+        this.give(this.catalogData.bushProduce, 1);
+        return true;
+      },
+    );
+  }
+
+  public beginFishing(cell: Cell): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (!this.holdingTool("fish")) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const prepared = this.prepare(cell, Terrain.Fishing);
+    if (prepared !== null) {
+      return prepared;
+    }
+    if (!this.spend(this.balance.staminaCost.fish, this.balance.minuteCost.fish)) {
+      return this.reject(this.lastRejectValue);
+    }
+    this.isFishingValue = true;
+    this.touch();
+    if (this.staminaValue === 0) {
+      this.isFishingValue = false;
+      return this.finishFaint();
+    }
+    if (this.timeMinutesValue >= this.balance.dayMinutes) {
+      this.isFishingValue = false;
+      this.commitMorning();
+      return this.done(RejectReason.DayEnded, false);
+    }
+    return this.done(RejectReason.None, true);
+  }
+
+  public resolveFishing(hooked: boolean): CommandResult {
+    if (!this.isFishingValue) {
+      return this.reject(RejectReason.BadCell);
+    }
+    this.isFishingValue = false;
+    if (hooked && !this.give(this.catalogData.fishProduce, 1)) {
+      return this.reject(RejectReason.InventoryFull);
+    }
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public eatSlot(slot: number): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    const stack = this.inventory.slot(slot);
+    if (stack === null) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    const def = this.catalogData.find(stack.id);
+    const food = def !== null ? findBehavior(def, "food") : null;
+    if (food === null || food.heal <= 0) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    this.inventory.tryRemoveFromSlot(slot, 1);
+    this.staminaValue = Math.min(this.balance.staminaMax, this.staminaValue + food.heal);
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public sleep(): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (!this.indoorsValue) {
+      return this.reject(RejectReason.BadCell);
+    }
+    return this.commitMorning()
+      ? this.done(RejectReason.None, true)
+      : this.reject(RejectReason.SaveFailed);
+  }
+
+  public enterTent(): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (this.indoorsValue || !sameCell(this.playerCell, SimWorld.tentCell)) {
+      return this.reject(RejectReason.BadCell);
+    }
+    this.indoorsValue = true;
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public exitTent(): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (!this.indoorsValue) {
+      return this.reject(RejectReason.BadCell);
+    }
+    this.indoorsValue = false;
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public buy(itemId: string, count: number): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (!this.merchantPresent || !this.inReach(SimWorld.boatCell)) {
+      return this.reject(this.merchantPresent ? RejectReason.BadCell : RejectReason.MerchantAbsent);
+    }
+    const def = this.catalogData.find(itemId);
+    const buy = def !== null ? findBehavior(def, "buyable") : null;
+    if (def === null || buy === null || count < 1) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (itemId === "axe" && !this.axeOffered) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const cost = buy.price * count;
+    if (this.goldValue < cost) {
+      return this.reject(RejectReason.NotEnoughGold);
+    }
+    if (!this.canGive(itemId, count)) {
+      return this.reject(RejectReason.InventoryFull);
+    }
+    this.goldValue -= cost;
+    this.give(itemId, count);
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public sell(itemId: string, count: number): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (!this.merchantPresent || !this.inReach(SimWorld.boatCell)) {
+      return this.reject(this.merchantPresent ? RejectReason.BadCell : RejectReason.MerchantAbsent);
+    }
+    const price = this.sellPrice(itemId);
+    if (price === 0 || count < 1 || this.count(itemId) < count) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    this.inventory.tryRemove(itemId, count);
+    this.goldValue += price * count;
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public equipPack(itemId: string): boolean {
+    for (let i = 0; i < this.inventory.capacity; i += 1) {
+      if (this.inventory.slot(i)?.id === itemId) {
+        return this.equipPackSlot(i).ok;
+      }
+    }
+    return false;
+  }
+
+  public equipPackSlot(slot: number): CommandResult {
+    const stack = this.inventory.slot(slot);
+    if (stack === null) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    const def = this.catalogData.find(stack.id);
+    const pack = def !== null ? findBehavior(def, "backpack") : null;
+    if (def === null || pack === null) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const nextCapacity = Math.max(this.inventory.baseSlots, pack.slots);
+    if (nextCapacity < this.inventory.capacity && !this.inventory.canShrinkTo(nextCapacity)) {
+      return this.reject(RejectReason.InventoryFull);
+    }
+
+    const previous = this.inventory.equippedPack;
+    this.inventory.tryRemoveFromSlot(slot, 1);
+    this.inventory.resize(nextCapacity, def.id);
+    if (previous !== null && previous.length > 0) {
+      if (this.inventory.slot(slot) === null && slot < this.inventory.capacity) {
+        this.inventory.tryAdd(previous, 1, this.catalogData.require(previous).maxStack);
+      } else {
+        this.give(previous, 1);
+      }
+    }
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public unequipPack(): CommandResult {
+    const previous = this.inventory.equippedPack;
+    if (previous === null || previous.length === 0) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    if (!this.inventory.canShrinkTo(this.inventory.baseSlots)) {
+      return this.reject(RejectReason.InventoryFull);
+    }
+    if (!this.inventory.hasEmptyInRange(0, this.inventory.baseSlots)) {
+      return this.reject(RejectReason.InventoryFull);
+    }
+
+    this.inventory.resize(this.inventory.baseSlots, null);
+    this.give(previous, 1);
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public talk(cell: Cell): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (!sameCell(cell, SimWorld.boatCell) || !this.inReach(cell)) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (!this.merchantPresent) {
+      return this.reject(RejectReason.MerchantAbsent);
+    }
+    const talk = this.selectMerchantTalk();
+    this.touch();
+    this.lastRejectValue = RejectReason.None;
+    return CommandResult.success(talk.lines).withTalk(talk.id, talk.id === SHOP_DIALOGUE_ID);
+  }
+
+  public advanceClock(realSeconds: number): CommandResult {
+    if (realSeconds <= 0) {
+      return this.done(RejectReason.None, true);
+    }
+    this.minuteFraction += realSeconds * this.balance.minutesPerRealSecond;
+    const whole = Math.trunc(this.minuteFraction);
+    this.minuteFraction -= whole;
+    if (whole <= 0) {
+      return this.done(RejectReason.None, true);
+    }
+    this.timeMinutesValue += whole;
+    if (this.timeMinutesValue >= this.balance.dayMinutes) {
+      this.isFishingValue = false;
+      return this.commitMorning()
+        ? this.done(RejectReason.DayEnded, true)
+        : this.reject(RejectReason.SaveFailed);
+    }
+    return this.done(RejectReason.None, true);
+  }
+
+  public save(storage: SaveStorage | null = this.saveStorage): CommandResult {
+    if (storage === null) {
+      return this.reject(RejectReason.SaveFailed);
+    }
+    return storage.write(serializeSaveDto(this.capture()))
+      ? this.done(RejectReason.None, true)
+      : this.reject(RejectReason.SaveFailed);
+  }
+
+  public serializeSave(): string {
+    return serializeSaveDto(this.capture());
+  }
+
+  public debugSetStamina(value: number): void {
+    this.staminaValue = clampInt(value, 0, this.balance.staminaMax);
+  }
+
+  public debugAddGold(delta: number): void {
+    this.goldValue = Math.max(0, this.goldValue + delta);
+  }
+
+  public debugGive(item: string, count: number): boolean {
+    if (count <= 0) {
+      return false;
+    }
+    if (!this.give(item, count)) {
+      this.lastRejectValue = RejectReason.InventoryFull;
+      return false;
+    }
+    this.touch();
+    return true;
+  }
+
+  public debugFill(): void {
+    this.staminaValue = this.balance.staminaMax;
+    this.touch();
+  }
+
+  public debugAddHours(hours: number): void {
+    this.timeMinutesValue += hours * 60;
+    if (this.timeMinutesValue >= this.balance.dayMinutes) {
+      this.commitMorning();
+    } else {
+      this.touch();
+    }
+  }
+
+  public debugJump(): void {
+    this.dayValue = this.merchantPresent
+      ? this.dayValue + 7
+      : this.dayValue + (7 - ((this.dayValue - 1) % 7));
+    this.timeMinutesValue = 0;
+    this.minuteFraction = 0;
+    this.touch();
+  }
+
+  public debugSleep(): CommandResult {
+    return this.commitMorning()
+      ? this.done(RejectReason.None, true)
+      : this.reject(RejectReason.SaveFailed);
+  }
+
+  public debugWaterAll(): void {
+    for (const col of this.tiles) {
+      for (const tile of col) {
+        if (tile.tilled) {
+          tile.watered = true;
+        }
+      }
+    }
+    this.touch();
+  }
+
+  public debugGrow(): void {
+    for (const col of this.tiles) {
+      for (const tile of col) {
+        if (tile.hasCrop && tile.growth < this.growthLimit(tile.cropId)) {
+          tile.growth += 1;
+        }
+      }
+    }
+    this.touch();
+  }
+
+  public debugSetOpeningSeen(value: boolean): void {
+    this.openingSeenValue = value;
+    this.replayOpeningValue = false;
+    this.touch();
+  }
+
+  public debugSetQuestTill(value: boolean): void {
+    this.questTillValue = value;
+    this.syncQuestDone();
+  }
+
+  public debugSetQuestPlant(value: boolean): void {
+    this.questPlantValue = value;
+    this.syncQuestDone();
+  }
+
+  public debugSetQuestWater(value: boolean): void {
+    this.questWaterValue = value;
+    this.syncQuestDone();
+  }
+
+  public debugSetQuestDone(value: boolean): void {
+    if (value) {
+      this.questTillValue = true;
+      this.questPlantValue = true;
+      this.questWaterValue = true;
+      this.questDoneValue = true;
+    } else {
+      this.questTillValue = false;
+      this.questPlantValue = false;
+      this.questWaterValue = false;
+      this.questDoneValue = false;
+      if (this.rodValue !== RodGiftState.Delivered) {
+        this.rodValue = RodGiftState.Inactive;
+      }
+    }
+    this.touch();
+  }
+
+  public debugSetRodGift(state: RodGiftState): void {
+    this.rodValue = state;
+    this.touch();
+  }
+
+  public debugReplayOpening(): void {
+    if (!this.openingSeenValue) {
+      return;
+    }
+    this.replayOpeningValue = true;
+    this.touch();
+  }
+
+  public debugPresetAxeShop(): void {
+    this.dayValue = 8;
+    this.goldValue = 100;
+    this.timeMinutesValue = 0;
+    this.minuteFraction = 0;
+    this.touch();
+  }
+
+  public debugSetRestTold(value: boolean): void {
+    this.restToldValue = value;
+    this.touch();
+  }
+
+  public debugSetFaintHintSeen(value: boolean): void {
+    this.faintHintSeenValue = value;
+    this.touch();
+  }
+
+  public debugSetOpeningStay(value: boolean): void {
+    this.openingStayValue = value;
+    this.touch();
+  }
+
+  public debugSetIndoors(value: boolean): void {
+    this.indoorsValue = value;
+    this.touch();
+  }
+
+  private work(
+    cell: Cell,
+    terrain: Terrain,
+    stamina: number,
+    minutes: number,
+    effect: (tile: Tile) => boolean,
+  ): CommandResult {
+    const failed = this.prepare(cell, terrain);
+    if (failed !== null) {
+      return failed;
+    }
+    if (this.staminaValue < stamina) {
+      return this.reject(RejectReason.NotEnoughStamina);
+    }
+    const tile = this.rawTile(cell.x, cell.y);
+    if (tile === null) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const rejectBefore = this.lastRejectValue;
+    if (!effect(tile)) {
+      if (this.lastRejectValue === rejectBefore) {
+        this.lastRejectValue = RejectReason.BadCell;
+      }
+      return CommandResult.fail(this.lastRejectValue);
+    }
+    this.staminaValue -= stamina;
+    this.timeMinutesValue += minutes;
+    this.touch();
+    if (this.staminaValue === 0) {
+      return this.finishFaint();
+    }
+    if (this.timeMinutesValue >= this.balance.dayMinutes) {
+      return this.commitMorning()
+        ? this.done(RejectReason.DayEnded, true)
+        : this.reject(RejectReason.SaveFailed);
+    }
+    return this.done(RejectReason.None, true);
+  }
+
+  private prepare(cell: Cell, terrain: Terrain): CommandResult | null {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (this.timeMinutesValue >= this.balance.dayMinutes) {
+      this.commitMorning();
+      return this.reject(RejectReason.DayEnded);
+    }
+    const tile = this.rawTile(cell.x, cell.y);
+    if (tile === null || !this.inReach(cell) || tile.terrain !== terrain) {
+      return this.reject(RejectReason.BadCell);
+    }
+    return null;
+  }
+
+  private spend(stamina: number, minutes: number): boolean {
+    if (this.staminaValue < stamina) {
+      this.lastRejectValue = RejectReason.NotEnoughStamina;
+      return false;
+    }
+    this.staminaValue -= stamina;
+    this.timeMinutesValue += minutes;
+    return true;
+  }
+
+  private finishFaint(): CommandResult {
+    const first = !this.faintHintSeenValue;
+    this.faintHintSeenValue = true;
+    if (!this.commitMorning()) {
+      if (first) {
+        this.faintHintSeenValue = false;
+      }
+      return this.reject(RejectReason.SaveFailed);
+    }
+    return CommandResult.success().withFaint(first);
+  }
+
+  private commitMorning(): boolean {
+    const captured = this.capture();
+    const nextCells: SaveTileDto[] = captured.cells.map((tile) => {
+      const terrain = this.rawTile(tile.x, tile.y)?.terrain ?? Terrain.Tree;
+      let growth = tile.growth;
+      if (
+        terrain === Terrain.Soil &&
+        tile.hasCrop &&
+        tile.watered &&
+        growth < this.growthLimit(tile.cropId)
+      ) {
+        growth += 1;
+      }
+      let fruit = tile.fruit;
+      if (terrain === Terrain.Bush && !fruit && captured.day + 1 >= tile.fruitReadyDay) {
+        fruit = true;
+      }
+      return {
+        x: tile.x,
+        y: tile.y,
+        tilled: tile.tilled,
+        watered: false,
+        hasCrop: tile.hasCrop,
+        growth,
+        cropId: tile.cropId,
+        fruit,
+        fruitReadyDay: tile.fruitReadyDay,
+      };
+    });
+
+    const nextDay = captured.day + 1;
+    const next: SaveDto = {
+      ...captured,
+      openingStay: this.restToldValue ? false : captured.openingStay,
+      indoors: true,
+      day: nextDay,
+      rodGift:
+        captured.rodGift === "ready" && (nextDay - 1) % 7 !== 0 ? "waitMerchant" : captured.rodGift,
+      timeMinutes: 0,
+      stamina: this.balance.staminaMax,
+      cells: nextCells,
+    };
+
+    if (this.saveStorage !== null) {
+      if (!this.saveStorage.write(serializeSaveDto(next))) {
+        return false;
+      }
+    }
+
+    this.apply(next);
+    this.minuteFraction = 0;
+    this.touch();
+    return true;
+  }
+
+  private capture(): SaveDto {
+    const cells: SaveTileDto[] = [];
+    for (let x = 0; x < SimWorld.width; x += 1) {
+      for (let y = 0; y < SimWorld.height; y += 1) {
+        const tile = this.rawTile(x, y);
+        if (tile === null || (tile.terrain !== Terrain.Soil && tile.terrain !== Terrain.Bush)) {
+          continue;
+        }
+        cells.push({
+          x,
+          y,
+          tilled: tile.tilled,
+          watered: tile.watered,
+          hasCrop: tile.hasCrop,
+          growth: tile.growth,
+          cropId: tile.cropId,
+          fruit: tile.fruit,
+          fruitReadyDay: tile.fruitReadyDay,
+        });
+      }
+    }
+
+    return {
+      version: 4,
+      day: this.dayValue,
+      timeMinutes: this.timeMinutesValue,
+      stamina: this.staminaValue,
+      gold: this.goldValue,
+      introSeen: this.openingSeenValue,
+      openingSeen: this.openingSeenValue,
+      questTill: this.questTillValue,
+      questPlant: this.questPlantValue,
+      questWater: this.questWaterValue,
+      questDone: this.questDoneValue,
+      rodGift: writeRodGiftState(this.rodValue),
+      restTold: this.restToldValue,
+      openingStay: this.openingStayValue,
+      faintHintSeen: this.faintHintSeenValue,
+      indoors: this.indoorsValue,
+      selectedSlot: this.selectedSlotValue,
+      equippedPack: this.inventory.equippedPack,
+      poseX: this.poseValue.x,
+      poseZ: this.poseValue.z,
+      poseYaw: this.poseValue.yaw,
+      inventory: new Map(),
+      slots: this.inventory.capture(),
+      cells,
+    };
+  }
+
+  private apply(dto: SaveDto): void {
+    this.dayValue = dto.day;
+    this.timeMinutesValue = dto.timeMinutes;
+    this.staminaValue = dto.stamina;
+    this.goldValue = dto.gold;
+    this.copyQuest(dto);
+    this.settleRodAfterDayChange();
+    this.isFishingValue = false;
+    for (const tile of dto.cells) {
+      const cell = this.rawTile(tile.x, tile.y);
+      if (cell === null) {
+        continue;
+      }
+      cell.tilled = tile.tilled;
+      cell.watered = tile.watered;
+      cell.hasCrop = tile.hasCrop;
+      cell.growth = tile.growth;
+      cell.cropId =
+        (tile.cropId === null || tile.cropId.length === 0) && tile.hasCrop
+          ? "taro"
+          : (tile.cropId ?? "");
+      cell.fruit = tile.fruit;
+      cell.fruitReadyDay = tile.fruitReadyDay;
+    }
+  }
+
+  private buildMap(): void {
+    for (let x = 0; x < SimWorld.width; x += 1) {
+      for (let y = 0; y < SimWorld.height; y += 1) {
+        let terrain = Terrain.Tree;
+        if (x >= 1 && x <= 18 && y >= 0 && y <= 2) terrain = Terrain.Water;
+        if (x >= 1 && x <= 18 && y >= 3 && y <= 4) terrain = Terrain.Sand;
+        if (x >= 4 && x <= 14 && y >= 5 && y <= 13) terrain = Terrain.Clearing;
+        if (x >= 8 && x <= 11 && y >= 8 && y <= 11) terrain = Terrain.Soil;
+        const tile = this.rawTile(x, y);
+        if (tile !== null) {
+          tile.terrain = terrain;
+          tile.fruit = false;
+          tile.fruitReadyDay = 1;
+        }
+      }
+    }
+    const tentTile = this.rawTile(SimWorld.tentCell.x, SimWorld.tentCell.y);
+    if (tentTile !== null) {
+      tentTile.terrain = Terrain.Tent;
+    }
+    const fishingTile = this.rawTile(SimWorld.fishingCell.x, SimWorld.fishingCell.y);
+    if (fishingTile !== null) {
+      fishingTile.terrain = Terrain.Fishing;
+    }
+    for (const bush of SimWorld.bushes) {
+      const tile = this.rawTile(bush.x, bush.y);
+      if (tile !== null) {
+        tile.terrain = Terrain.Bush;
+        tile.fruit = true;
+        tile.fruitReadyDay = 1;
+      }
+    }
+  }
+
+  private readQuest(dto: SaveDto): void {
+    if (dto.version < 3) {
+      this.openingSeenValue = true;
+      this.questTillValue = true;
+      this.questPlantValue = true;
+      this.questWaterValue = true;
+      this.questDoneValue = true;
+      this.rodValue = RodGiftState.Delivered;
+      this.restToldValue = true;
+      this.openingStayValue = false;
+      this.faintHintSeenValue = false;
+      this.indoorsValue = false;
+      this.replayOpeningValue = false;
+      return;
+    }
+
+    this.copyQuest(dto);
+    if (dto.version < 4) {
+      if (this.rodValue !== RodGiftState.Delivered) {
+        this.rodValue = RodGiftState.Inactive;
+      }
+      this.restToldValue = this.rodValue === RodGiftState.Delivered;
+      this.openingStayValue = !this.restToldValue;
+      this.faintHintSeenValue = false;
+      this.indoorsValue = false;
+    }
+    this.settleRodAfterDayChange();
+  }
+
+  private copyQuest(dto: SaveDto): void {
+    this.openingSeenValue = dto.openingSeen;
+    this.questTillValue = dto.questTill;
+    this.questPlantValue = dto.questPlant;
+    this.questWaterValue = dto.questWater;
+    this.questDoneValue = dto.questDone;
+    this.rodValue = parseRodGiftState(dto.rodGift);
+    this.restToldValue = dto.restTold;
+    this.openingStayValue = dto.openingStay;
+    this.faintHintSeenValue = dto.faintHintSeen;
+    this.indoorsValue = dto.indoors;
+    this.replayOpeningValue = false;
+  }
+
+  private script(id: string): AutoDialogue {
+    const entry: DialogueScript = this.dialogues.find(id);
+    return { id: entry.id, lines: entry.lines };
+  }
+
+  private noteFarm(step: FarmStep): void {
+    if (!this.openingSeenValue || this.questDoneValue) {
+      return;
+    }
+    switch (step) {
+      case FarmStep.Till:
+        if (this.questTillValue) return;
+        this.questTillValue = true;
+        break;
+      case FarmStep.Plant:
+        if (this.questPlantValue) return;
+        this.questPlantValue = true;
+        break;
+      case FarmStep.Water:
+        if (this.questWaterValue) return;
+        this.questWaterValue = true;
+        break;
+    }
+    if (this.questTillValue && this.questPlantValue && this.questWaterValue) {
+      this.questDoneValue = true;
+    }
+  }
+
+  private syncQuestDone(): void {
+    const done = this.questTillValue && this.questPlantValue && this.questWaterValue;
+    if (done && !this.questDoneValue) {
+      this.questDoneValue = true;
+    } else if (!done && this.questDoneValue) {
+      this.questDoneValue = false;
+      if (this.rodValue === RodGiftState.Ready || this.rodValue === RodGiftState.WaitMerchant) {
+        this.rodValue = RodGiftState.Inactive;
+      }
+    }
+    this.touch();
+  }
+
+  private settleRodAfterDayChange(): void {
+    if (this.rodValue === RodGiftState.Ready && !this.merchantPresent) {
+      this.rodValue = RodGiftState.WaitMerchant;
+    }
+  }
+
+  private tryDeliverPendingRod(): void {
+    if (this.deliveringRod || this.rodValue !== RodGiftState.WaitSlot) {
+      return;
+    }
+    this.deliveringRod = true;
+    if (this.count("fishing_rod") > 0 || this.give("fishing_rod", 1)) {
+      this.rodValue = RodGiftState.Delivered;
+    }
+    this.deliveringRod = false;
+  }
+
+  private selectMerchantTalk(): AutoDialogue {
+    if (this.rodValue !== RodGiftState.Delivered) {
+      if (!this.questTillValue) return this.script(HINT_TILL_DIALOGUE_ID);
+      if (!this.questPlantValue) return this.script(HINT_PLANT_DIALOGUE_ID);
+      if (!this.questWaterValue) return this.script(HINT_WATER_DIALOGUE_ID);
+      return this.script(ROD_DIALOGUE_ID);
+    }
+    if (!this.restToldValue) {
+      return this.script(REST_DIALOGUE_ID);
+    }
+    return this.script(SHOP_DIALOGUE_ID);
+  }
+
+  private reject(reason: RejectReason): CommandResult {
+    this.lastRejectValue = reason;
+    return CommandResult.fail(reason);
+  }
+
+  private done(reason: RejectReason, ok: boolean): CommandResult {
+    this.lastRejectValue = reason;
+    return ok ? CommandResult.success() : CommandResult.fail(reason);
+  }
+
+  private itemSortOrder(id: string): number {
+    const def = this.catalogData.find(id);
+    if (def === null) return 99;
+    if (findBehavior(def, "tool") !== null) return 0;
+    if (findBehavior(def, "weapon") !== null) return 1;
+    if (findBehavior(def, "seed") !== null) return 2;
+    if (findBehavior(def, "food") !== null) return 3;
+    if (findBehavior(def, "backpack") !== null) return 4;
+    if (findBehavior(def, "sellable") !== null) return 5;
+    return 6;
+  }
+
+  private holdingTool(action: string): boolean {
+    const stack = this.inventory.slot(this.selectedSlotValue);
+    if (stack === null) return false;
+    const def = this.catalogData.find(stack.id);
+    const tool = def !== null ? findBehavior(def, "tool") : null;
+    return tool?.action === action;
+  }
+
+  private selectedSeedCrop(): string | null {
+    const stack = this.inventory.slot(this.selectedSlotValue);
+    if (stack === null) return null;
+    const def = this.catalogData.find(stack.id);
+    const seed = def !== null ? findBehavior(def, "seed") : null;
+    return seed !== null ? seed.crop : null;
+  }
+
+  private growthLimit(cropId: string | null): number {
+    const crop = this.catalogData.findCrop(
+      cropId === null || cropId.length === 0 ? "taro" : cropId,
+    );
+    return crop !== null ? crop.growthDays : this.taroGrowthDays;
+  }
+
+  private canGive(itemId: string, count: number): boolean {
+    const def = this.catalogData.find(itemId);
+    if (def === null || !this.inventory.canAdd(itemId, count, def.maxStack)) {
+      return false;
+    }
+    return !this.wouldUseReservedRodSlot(itemId, count, def.maxStack);
+  }
+
+  private wouldUseReservedRodSlot(itemId: string, count: number, maxStack: number): boolean {
+    if (this.rodValue === RodGiftState.Delivered || itemId === "fishing_rod") {
+      return false;
+    }
+    let room = 0;
+    for (let i = 0; i < this.inventory.capacity; i += 1) {
+      const slot = this.inventory.slot(i);
+      if (slot?.id === itemId) {
+        room += Math.max(0, maxStack - slot.count);
+      }
+    }
+    const remaining = count - room;
+    if (remaining <= 0) {
+      return false;
+    }
+    const slotsNeeded = Math.trunc((remaining + maxStack - 1) / maxStack);
+    let empty = 0;
+    for (let i = 0; i < this.inventory.capacity; i += 1) {
+      if (this.inventory.slot(i) === null) {
+        empty += 1;
+      }
+    }
+    return empty - slotsNeeded < 1;
+  }
+
+  private give(itemId: string, count: number): boolean {
+    const def = this.catalogData.require(itemId);
+    if (!this.canGive(itemId, count)) {
+      return false;
+    }
+    return this.inventory.tryAdd(itemId, count, def.maxStack);
+  }
+
+  private restoreInventory(dto: SaveDto): void {
+    if (dto.version >= 2) {
+      let capacity = this.inventory.baseSlots;
+      if (dto.equippedPack !== null && dto.equippedPack.length > 0) {
+        const pack = this.catalogData.find(dto.equippedPack);
+        const bonus = pack !== null ? findBehavior(pack, "backpack") : null;
+        if (bonus !== null) {
+          capacity = Math.max(capacity, bonus.slots);
+        }
+      }
+      this.inventory.load(dto.slots, dto.equippedPack, capacity);
+      return;
+    }
+
+    for (const [key, value] of dto.inventory) {
+      const id =
+        key === "Fruit"
+          ? "fruit"
+          : key === "Fish"
+            ? "fish"
+            : key === "TaroSeed"
+              ? "taro_seed"
+              : key === "Taro"
+                ? "taro"
+                : key;
+      const def = this.catalogData.find(id);
+      if (def === null) {
+        continue;
+      }
+      this.inventory.tryRemove(id, this.inventory.count(id));
+      this.inventory.tryAdd(id, value, def.maxStack);
+    }
+  }
+
+  private get playerCell(): Cell {
+    return { x: Math.floor(this.poseValue.x), y: Math.floor(this.poseValue.z) };
+  }
+
+  private inReach(cell: Cell): boolean {
+    const player = this.playerCell;
+    return Math.max(Math.abs(cell.x - player.x), Math.abs(cell.y - player.y)) <= 1;
+  }
+
+  private rawTile(x: number, y: number): Tile | null {
+    if (x < 0 || x >= SimWorld.width || y < 0 || y >= SimWorld.height) {
+      return null;
+    }
+    return this.tiles[x]?.[y] ?? null;
+  }
+
+  private tileAt(cell: Cell): Tile {
+    return (
+      this.rawTile(cell.x, cell.y) ?? {
+        terrain: Terrain.Tree,
+        tilled: false,
+        watered: false,
+        hasCrop: false,
+        growth: 0,
+        cropId: "",
+        fruit: false,
+        fruitReadyDay: 1,
+      }
+    );
+  }
+
+  private touch(): void {
+    this.revisionValue += 1;
+    this.tryDeliverPendingRod();
+  }
+}
+
+export class SimDebug {
+  private readonly world: SimWorld;
+
+  constructor(world: SimWorld) {
+    this.world = world;
+  }
+
+  public setStamina(value: number): void {
+    this.world.debugSetStamina(value);
+  }
+
+  public addGold(delta: number): void {
+    this.world.debugAddGold(delta);
+  }
+
+  public giveItem(item: string, count: number): boolean {
+    return this.world.debugGive(item, count);
+  }
+
+  public equipPack(item: string): boolean {
+    return this.world.equipPack(item);
+  }
+
+  public fillStamina(): void {
+    this.world.debugFill();
+  }
+
+  public addHours(hours: number): void {
+    this.world.debugAddHours(hours);
+  }
+
+  public jumpToNextMerchantDay(): void {
+    this.world.debugJump();
+  }
+
+  public sleepNow(): CommandResult {
+    return this.world.debugSleep();
+  }
+
+  public waterAll(): void {
+    this.world.debugWaterAll();
+  }
+
+  public growAllCrops(): void {
+    this.world.debugGrow();
+  }
+
+  public setOpeningSeen(value: boolean): void {
+    this.world.debugSetOpeningSeen(value);
+  }
+
+  public setQuestTill(value: boolean): void {
+    this.world.debugSetQuestTill(value);
+  }
+
+  public setQuestPlant(value: boolean): void {
+    this.world.debugSetQuestPlant(value);
+  }
+
+  public setQuestWater(value: boolean): void {
+    this.world.debugSetQuestWater(value);
+  }
+
+  public setQuestDone(value: boolean): void {
+    this.world.debugSetQuestDone(value);
+  }
+
+  public setRodGift(state: RodGiftState): void {
+    this.world.debugSetRodGift(state);
+  }
+
+  public replayOpening(): void {
+    this.world.debugReplayOpening();
+  }
+
+  public completeQuest(): void {
+    this.world.debugSetQuestDone(true);
+  }
+
+  public resetQuest(): void {
+    this.world.debugSetQuestDone(false);
+  }
+
+  public presetAxeShop(): void {
+    this.world.debugPresetAxeShop();
+  }
+
+  public setRestTold(value: boolean): void {
+    this.world.debugSetRestTold(value);
+  }
+
+  public setFaintHintSeen(value: boolean): void {
+    this.world.debugSetFaintHintSeen(value);
+  }
+
+  public setOpeningStay(value: boolean): void {
+    this.world.debugSetOpeningStay(value);
+  }
+
+  public setIndoors(value: boolean): void {
+    this.world.debugSetIndoors(value);
+  }
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, Math.trunc(value)));
+}
+
+function reasonKey(reason: RejectReason): string {
+  switch (reason) {
+    case RejectReason.NotEnoughStamina:
+      return "notEnoughStamina";
+    case RejectReason.BadCell:
+      return "badCell";
+    case RejectReason.MissingSeed:
+      return "missingSeed";
+    case RejectReason.NoCrop:
+      return "noCrop";
+    case RejectReason.NotMature:
+      return "notMature";
+    case RejectReason.MerchantAbsent:
+      return "merchantAbsent";
+    case RejectReason.NotEnoughGold:
+      return "notEnoughGold";
+    case RejectReason.MissingItem:
+      return "missingItem";
+    case RejectReason.InventoryFull:
+      return "inventoryFull";
+    case RejectReason.AlreadyFishing:
+      return "alreadyFishing";
+    case RejectReason.DayEnded:
+      return "dayEnded";
+    case RejectReason.SaveFailed:
+      return "saveFailed";
+    case RejectReason.None:
+      return "";
+  }
+}
+
+function parseSaveDto(raw: unknown): SaveDto {
+  if (!isRecord(raw)) {
+    throw new Error("Empty or non-object save.");
+  }
+  const version = requireInt(raw, "version", "save");
+  const rawSlots = raw["slots"] !== undefined ? readArray(raw, "slots", "save") : [];
+  const slots: (SaveSlotDto | null)[] = rawSlots.map((entry) => {
+    if (entry === null) {
+      return null;
+    }
+    if (!isRecord(entry)) {
+      throw new Error("Invalid save slot.");
+    }
+    return {
+      id: readString(entry, "id"),
+      count: readInt(entry, "count"),
+    };
+  });
+
+  const rawCells = raw["cells"] !== undefined ? readArray(raw, "cells", "save") : [];
+  const cells: SaveTileDto[] = rawCells.map((entry) => {
+    if (!isRecord(entry)) {
+      throw new Error("Invalid save cell.");
+    }
+    return {
+      x: requireInt(entry, "x", "save cell"),
+      y: requireInt(entry, "y", "save cell"),
+      tilled: readBoolean(entry, "tilled"),
+      watered: readBoolean(entry, "watered"),
+      hasCrop: readBoolean(entry, "hasCrop"),
+      growth: readInt(entry, "growth"),
+      cropId: readOptionalString(entry, "cropId"),
+      fruit: readBoolean(entry, "fruit"),
+      fruitReadyDay: readInt(entry, "fruitReadyDay", 1),
+    };
+  });
+
+  return {
+    version,
+    day: readInt(raw, "day", 1),
+    timeMinutes: readInt(raw, "timeMinutes"),
+    stamina: readInt(raw, "stamina"),
+    gold: readInt(raw, "gold"),
+    introSeen: readBoolean(raw, "introSeen"),
+    openingSeen: readBoolean(raw, "openingSeen"),
+    questTill: readBoolean(raw, "questTill"),
+    questPlant: readBoolean(raw, "questPlant"),
+    questWater: readBoolean(raw, "questWater"),
+    questDone: readBoolean(raw, "questDone"),
+    rodGift: readString(raw, "rodGift"),
+    restTold: readBoolean(raw, "restTold"),
+    openingStay: readBoolean(raw, "openingStay"),
+    faintHintSeen: readBoolean(raw, "faintHintSeen"),
+    indoors: readBoolean(raw, "indoors"),
+    selectedSlot: readInt(raw, "selectedSlot"),
+    equippedPack: readOptionalString(raw, "equippedPack"),
+    poseX: readNumber(raw, "poseX"),
+    poseZ: readNumber(raw, "poseZ"),
+    poseYaw: readNumber(raw, "poseYaw"),
+    inventory: readIntMap(raw, "inventory"),
+    slots,
+    cells,
+  };
+}
+
+function serializeSaveDto(dto: SaveDto): string {
+  const inventoryRecord: Record<string, number> = {};
+  for (const [k, v] of dto.inventory) {
+    inventoryRecord[k] = v;
+  }
+  return JSON.stringify(
+    {
+      version: dto.version,
+      day: dto.day,
+      timeMinutes: dto.timeMinutes,
+      stamina: dto.stamina,
+      gold: dto.gold,
+      introSeen: dto.introSeen,
+      openingSeen: dto.openingSeen,
+      questTill: dto.questTill,
+      questPlant: dto.questPlant,
+      questWater: dto.questWater,
+      questDone: dto.questDone,
+      rodGift: dto.rodGift,
+      restTold: dto.restTold,
+      openingStay: dto.openingStay,
+      faintHintSeen: dto.faintHintSeen,
+      indoors: dto.indoors,
+      selectedSlot: dto.selectedSlot,
+      equippedPack: dto.equippedPack,
+      poseX: dto.poseX,
+      poseZ: dto.poseZ,
+      poseYaw: dto.poseYaw,
+      inventory: inventoryRecord,
+      slots: dto.slots,
+      cells: dto.cells,
+    },
+    null,
+    2,
+  );
+}
