@@ -1,9 +1,12 @@
 ---
 name: specifying-approved-decisions
-description: Use when a person has explicitly chosen options in a decision note and asks for a design spec or an implementation plan.
+description: Use when a person has explicitly chosen options in a decision note and asks for a design spec or an implementation plan. Do not use it while questions are still open.
+compatibility: Codex and Cursor both load this file from .agents/skills. Do not require an external plugin.
 ---
 
 # Specifying approved decisions
+
+Codex and Cursor both read this skill from `.agents/skills/specifying-approved-decisions/`. There is no second copy. Do not look for a Superpowers plugin.
 
 ## Overview
 

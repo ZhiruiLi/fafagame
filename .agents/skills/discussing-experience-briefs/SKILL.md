@@ -1,9 +1,12 @@
 ---
 name: discussing-experience-briefs
-description: Use when a person wants to analyze how a game feels, compare options, or write a discussion brief, and no decision has been approved yet.
+description: Use when a person wants to analyze how a game feels, compare options, or write a discussion brief, and no decision has been approved yet. Do not use it after the person has chosen options and asked for a spec or a plan.
+compatibility: Codex and Cursor both load this file from .agents/skills. Do not require an external plugin.
 ---
 
 # Discussing experience briefs
+
+Codex and Cursor both read this skill from `.agents/skills/discussing-experience-briefs/`. There is no second copy. Do not look for a Superpowers plugin.
 
 ## Overview
 

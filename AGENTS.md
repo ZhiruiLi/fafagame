@@ -25,9 +25,17 @@
 
 改了模拟就跑 `dotnet test tests/Fafagame.Sim.Tests`。改了场景，至少让 `npm run godot -- --headless --path game --quit-after 1` 能启动。
 
+## 技能
+
+流程技能只放在 `.agents/skills/`，同一份内容给 Codex 和 Cursor 用。Cursor 也会扫描 `.cursor/skills/`，这里故意不放第二份，避免同名技能出现两次。改技能时只改 `.agents/skills/` 里的那一份。
+
+两边都会在会话开始时看到技能的 `name` 和 `description`，选中后再读完整的 `SKILL.md`。不要求协作者安装 Superpowers，或其他只存在于某台机器、某个插件市场里的技能。计划、讨论和规格里不要写 `superpowers:` 开头的技能名。
+
+写讨论稿之前读 `.agents/skills/discussing-experience-briefs/SKILL.md`。人类在讨论稿的「结论」里写明选项，并要求规格或计划时，读 `.agents/skills/specifying-approved-decisions/SKILL.md`。
+
 ## 讨论门禁
 
-文档分三处，不要写进同一个文件：
+`docs/superpowers/` 只是讨论、规格、计划的目录名，不是插件。文档分三处，不要写进同一个文件：
 
 - 讨论：`docs/superpowers/discussions/<date>-<topic>-discussion.md`。头部必须有 `STATUS: discussion`。只记录现状、证据、备选和未决问题。
 - 规格：`docs/superpowers/specs/<date>-<topic>-design.md`。只写玩家规则、数值、非目标和可观察的验收。不写任务清单。

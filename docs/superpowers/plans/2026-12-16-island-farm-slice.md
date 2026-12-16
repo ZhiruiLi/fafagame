@@ -1,6 +1,6 @@
 # 荒岛种田第一圈 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> 本计划已经按规格落地。后续计划遵守根目录 `AGENTS.md`，并使用仓库里的 `.agents/skills/`。不要要求协作者安装 Superpowers，也不要引用 `superpowers:` 插件技能。
 
 **Goal:** 做出能在临海空地上摘果、钓鱼、种沙芋，并把货卖给第 1 天就出现的商人的第一圈，而且占位模型要能看出是粘土风的人、树、船和作物。
 

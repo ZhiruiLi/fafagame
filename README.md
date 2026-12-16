@@ -81,6 +81,12 @@ dotnet test tests/Fafagame.Sim.Tests
 
 引擎版本固定是为了全队与 CI 可复现，不要改成本地全局安装的 Godot 路径。
 
+## 给 Codex 和 Cursor
+
+协作规则在根目录 `AGENTS.md`。讨论稿和规格的流程技能在 `.agents/skills/`，Codex 和 Cursor 都会读这个目录，克隆仓库就能用。不需要再安装 Superpowers，也不需要把同一份技能复制到 `.cursor/skills/`。
+
+`docs/superpowers/` 只是讨论、规格、计划三个目录的名字，不是插件。
+
 ## 约定
 
 - 引擎二进制、`.godot/` 导入缓存、`bin/obj`、`node_modules/` 一律不提交（见 `.gitignore`）；
