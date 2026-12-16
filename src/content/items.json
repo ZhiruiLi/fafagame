@@ -1,9 +1,7 @@
 {
   "backpack": { "baseSlots": 6, "hotbarSlots": 6 },
   "sources": { "bush": "fruit", "fishing": "fish" },
-  "crops": [
-    { "id": "taro", "produce": "taro", "growthDays": 4 }
-  ],
+  "crops": [{ "id": "taro", "produce": "taro", "growthDays": 4 }],
   "starting": [],
   "items": [
     {
@@ -11,21 +9,21 @@
       "name": "锄头",
       "icon": "hoe",
       "maxStack": 1,
-      "behaviors": [ { "type": "tool", "action": "till" } ]
+      "behaviors": [{ "type": "tool", "action": "till" }]
     },
     {
       "id": "watering_can",
       "name": "水壶",
       "icon": "can",
       "maxStack": 1,
-      "behaviors": [ { "type": "tool", "action": "water" } ]
+      "behaviors": [{ "type": "tool", "action": "water" }]
     },
     {
       "id": "fishing_rod",
       "name": "钓竿",
       "icon": "rod",
       "maxStack": 1,
-      "behaviors": [ { "type": "tool", "action": "fish" } ]
+      "behaviors": [{ "type": "tool", "action": "fish" }]
     },
     {
       "id": "fruit",
@@ -62,21 +60,21 @@
       "name": "沙芋",
       "icon": "taro",
       "maxStack": 99,
-      "behaviors": [ { "type": "sellable", "price": 60 } ]
+      "behaviors": [{ "type": "sellable", "price": 60 }]
     },
     {
       "id": "satchel",
       "name": "行囊",
       "icon": "bag",
       "maxStack": 1,
-      "behaviors": [ { "type": "backpack", "slots": 12 } ]
+      "behaviors": [{ "type": "backpack", "slots": 12 }]
     },
     {
       "id": "axe",
       "name": "斧头",
       "icon": "axe",
       "maxStack": 1,
-      "behaviors": [ { "type": "buyable", "price": 80 } ]
+      "behaviors": [{ "type": "buyable", "price": 80 }]
     }
   ]
 }
