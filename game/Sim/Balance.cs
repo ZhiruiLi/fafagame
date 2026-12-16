@@ -130,6 +130,18 @@ public sealed class PromptText
     public string WalkCloser { get; set; } = "";
 }
 
+public sealed class WelcomeText
+{
+    public string Title { get; set; } = "";
+    public string Subtitle { get; set; } = "";
+    public string Continue { get; set; } = "";
+    public string NewGame { get; set; } = "";
+    public string NoSave { get; set; } = "";
+    public string ConfirmNew { get; set; } = "";
+    public string Confirm { get; set; } = "";
+    public string Back { get; set; } = "";
+}
+
 public sealed class GameText
 {
     public List<string> Intro { get; set; } = new();
@@ -148,6 +160,7 @@ public sealed class GameText
     public string Fishing { get; set; } = "";
     public string SaveFailed { get; set; } = "";
     public string LoadFailed { get; set; } = "";
+    public WelcomeText Welcome { get; set; } = new();
     public NamedText Tools { get; set; } = new();
     public NamedText Items { get; set; } = new();
     public FeedbackText Feedback { get; set; } = new();

@@ -28,6 +28,7 @@ public partial class DebugBootstrap : Node
         var game = GetNodeOrNull<IslandGame>("/root/Main");
         if (game == null) return;
         var world = game.World;
+        if (world == null) return;
         ImGui.Begin("调试 (F1)");
         ImGui.Text($"第 {world.Day} 天  {world.Hour:00}:{world.Minute:00}");
         ImGui.Text($"体力 {world.Stamina}/{world.StaminaMax}   金币 {world.Gold}");

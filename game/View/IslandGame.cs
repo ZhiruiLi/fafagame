@@ -6,8 +6,9 @@ namespace Fafagame.View;
 
 public partial class IslandGame : Node3D
 {
-    public SimWorld World => _world;
+    public SimWorld? World => _playing ? _world : null;
     private SimWorld _world = null!;
+    private bool _playing;
     private CharacterBody3D _body = null!;
     private readonly Props _props = new();
     private FarmerView _farmer = null!;
@@ -35,16 +36,20 @@ public partial class IslandGame : Node3D
     private int _frames;
     private string? _autoDialogueId;
     private bool _openShopAfterDialogue;
+    private bool _welcomeMode;
+    private string _contentDir = "";
+    private string _savePath = "";
+    private WelcomeScreen? _welcome;
 
     public override void _Ready()
     {
-        var content = ProjectSettings.GlobalizePath("res://Content");
-        var save = Path.Combine(OS.GetUserDataDir(), "save.json");
-        var failed = false;
+        _contentDir = ProjectSettings.GlobalizePath("res://Content");
+        _savePath = Path.Combine(OS.GetUserDataDir(), "save.json");
         var args = OS.GetCmdlineUserArgs();
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--shot" && i + 1 < args.Length) _shotPath = args[i + 1];
+            if (args[i] == "--welcome") _welcomeMode = true;
             if (args[i] == "--smoke-demo") _smokeMode = SmokeMode.FarmActions;
             if (args[i] == "--smoke-dialogue") _smokeMode = SmokeMode.Dialogue;
             if (args[i] == "--smoke-shop") _smokeMode = SmokeMode.Shop;
@@ -52,11 +57,57 @@ public partial class IslandGame : Node3D
             if (args[i] == "--smoke-bag-expanded") _smokeMode = SmokeMode.BagExpanded;
         }
 
-        if (_smokeMode == SmokeMode.None && File.Exists(save))
-            _world = SimWorld.TryLoad(save, content, out failed);
-        else
-            _world = SimWorld.CreateNew(content);
-        if (_smokeMode == SmokeMode.None) _world.SavePath = save;
+        if (_welcomeMode && _smokeMode == SmokeMode.None)
+        {
+            _welcome = new WelcomeScreen();
+            AddChild(_welcome);
+            _welcome.Present(GameText.Load(_contentDir).Welcome, File.Exists(_savePath), ContinueGame, StartNewGame);
+            return;
+        }
+
+        var failed = false;
+        var world = _smokeMode == SmokeMode.None && File.Exists(_savePath)
+            ? SimWorld.TryLoad(_savePath, _contentDir, out failed)
+            : SimWorld.CreateNew(_contentDir);
+        BeginPlay(world, failed);
+    }
+
+    private void ContinueGame()
+    {
+        var failed = false;
+        var world = File.Exists(_savePath)
+            ? SimWorld.TryLoad(_savePath, _contentDir, out failed)
+            : SimWorld.CreateNew(_contentDir);
+        BeginPlay(world, failed);
+    }
+
+    private void StartNewGame()
+    {
+        try
+        {
+            if (File.Exists(_savePath))
+                File.Delete(_savePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        BeginPlay(SimWorld.CreateNew(_contentDir), false);
+    }
+
+    private void BeginPlay(SimWorld world, bool loadFailed)
+    {
+        if (_playing) return;
+        _world = world;
+        if (_smokeMode == SmokeMode.None) _world.SavePath = _savePath;
+        if (_welcome != null)
+        {
+            _welcome.Visible = false;
+            _welcome.QueueFree();
+            _welcome = null;
+        }
+        _playing = true;
 
         BuildAtmosphere();
         BuildGround();
@@ -122,7 +173,7 @@ public partial class IslandGame : Node3D
         _ui.Modals.UnequipPackRequested += OnUnequipPack;
         _ui.Modals.BuyRequested += OnBuyItem;
         _ui.Modals.SellRequested += OnSellItem;
-        if (failed) _ui.Toasts.Push(_world.Text.LoadFailed, IconKind.Alert, UiTheme.Berry);
+        if (loadFailed) _ui.Toasts.Push(_world.Text.LoadFailed, IconKind.Alert, UiTheme.Berry);
 
         RefreshDynamic();
         ShowHeldTool();
@@ -130,6 +181,13 @@ public partial class IslandGame : Node3D
 
     public override void _Process(double delta)
     {
+        if (!_playing)
+        {
+            _frames++;
+            MaybeSaveShot();
+            return;
+        }
+
         _frames++;
         if (_smokeMode == SmokeMode.None)
             PresentAutoDialogue();
@@ -170,16 +228,20 @@ public partial class IslandGame : Node3D
         }
         ShowHeldTool();
 
-        if (_shotPath != null && _frames == 24)
-        {
-            var image = GetViewport().GetTexture().GetImage();
-            image.SavePng(_shotPath);
-            GetTree().Quit();
-        }
+        MaybeSaveShot();
+    }
+
+    private void MaybeSaveShot()
+    {
+        if (_shotPath == null || _frames != 24) return;
+        var image = GetViewport().GetTexture().GetImage();
+        image.SavePng(_shotPath);
+        GetTree().Quit();
     }
 
     public override void _UnhandledInput(InputEvent @event)
     {
+        if (!_playing) return;
         if (@event is InputEventMouseMotion)
             _mouseActive = true;
         if (@event is InputEventKey key && key.Pressed && !key.Echo)

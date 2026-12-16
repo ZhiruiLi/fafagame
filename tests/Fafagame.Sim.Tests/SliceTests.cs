@@ -183,6 +183,8 @@ public class SliceTests
         Assert.NotEmpty(world.Text.Prompts.StaminaBar);
         Assert.NotEmpty(world.Text.Prompts.TalkMerchant);
         Assert.Equal("七天后再来。", world.Text.MerchantReturn);
+        Assert.Equal("继续游戏", world.Text.Welcome.Continue);
+        Assert.Equal("新游戏", world.Text.Welcome.NewGame);
         Assert.Equal(8, world.NextMerchantDay);
     }
 
