@@ -1,0 +1,991 @@
+import { findBehavior, formatText, type ItemDef, type SimWorld } from "../../sim/index.js";
+import type { AssetCache } from "../asset-cache.js";
+import { drawItemSlot } from "./item-slot-button.js";
+import { describeItemBehaviors, type ItemTooltipOverlay } from "./item-tooltip.js";
+import { IconKind, iconToImageKey, resolveItemIcon } from "./ui-icon.js";
+import type { HitRegionRegistry } from "./ui-layout.js";
+import {
+  UI_COLORS,
+  drawCard,
+  drawPill,
+  pointInRect,
+  uiFont,
+  type Rect,
+  type UiSkinCache,
+} from "./ui-theme.js";
+
+export enum ModalKind {
+  None = "None",
+  Bag = "Bag",
+  Shop = "Shop",
+}
+
+export interface ModalCallbacks {
+  onSelectSlot(slot: number): void;
+  onMoveSlot(from: number, to: number): void;
+  onMoveOne(from: number, to: number): void;
+  onQuickMove(slot: number): void;
+  onSortBag(): void;
+  onEatSlot(slot: number): void;
+  onEquipPackSlot(slot: number): void;
+  onUnequipPack(): void;
+  onBuy(itemId: string): void;
+  onSell(itemId: string, count: number): void;
+}
+
+export class ModalLayer {
+  private activeKind: ModalKind = ModalKind.None;
+  private heldSlot: number | null = null;
+  private packDenyUntil = 0;
+  private shopScrollY = 0;
+  private shopScrollMax = 0;
+  private shopScrollRect: Rect | null = null;
+  private readonly callbacks: ModalCallbacks;
+
+  constructor(callbacks: ModalCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  public get active(): ModalKind {
+    return this.activeKind;
+  }
+
+  public toggleBag(world: SimWorld): void {
+    if (this.activeKind === ModalKind.Bag) {
+      this.close();
+      return;
+    }
+    this.open(ModalKind.Bag, world);
+  }
+
+  public openShop(world: SimWorld): void {
+    this.shopScrollY = 0;
+    this.open(ModalKind.Shop, world);
+  }
+
+  public refreshActive(world: SimWorld): void {
+    if (this.activeKind === ModalKind.None) {
+      return;
+    }
+    this.sanitizeHeldSlot(world);
+  }
+
+  public close(): boolean {
+    if (this.activeKind === ModalKind.None) {
+      return false;
+    }
+    this.activeKind = ModalKind.None;
+    this.heldSlot = null;
+    this.shopScrollRect = null;
+    return true;
+  }
+
+  public cuePackSlotDenied(nowSec: number): void {
+    this.packDenyUntil = nowSec + 0.45;
+  }
+
+  public handleWheel(deltaY: number, pointerX: number, pointerY: number): boolean {
+    if (this.activeKind !== ModalKind.Shop || this.shopScrollRect === null) {
+      return false;
+    }
+    if (!pointInRect(pointerX, pointerY, this.shopScrollRect)) {
+      return false;
+    }
+    this.shopScrollY = Math.min(this.shopScrollMax, Math.max(0, this.shopScrollY + deltaY * 0.45));
+    return true;
+  }
+
+  public draw(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetCache,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    tooltip: ItemTooltipOverlay,
+    world: SimWorld,
+    options: {
+      readonly logicalW: number;
+      readonly logicalH: number;
+      readonly pointerX: number;
+      readonly pointerY: number;
+      readonly pressedRegionId: string | null;
+      readonly nowSec: number;
+    },
+  ): void {
+    if (this.activeKind === ModalKind.None) {
+      tooltip.setCursorStack(null, 0);
+      tooltip.clearIfOwner("modal");
+      return;
+    }
+
+    const { logicalW, logicalH, pointerX, pointerY, pressedRegionId, nowSec } = options;
+    this.sanitizeHeldSlot(world);
+
+    ctx.fillStyle = "rgba(36, 23, 18, 0.44)";
+    ctx.fillRect(0, 0, logicalW, logicalH);
+    hits.add({
+      id: "modal-backdrop",
+      rect: { x: 0, y: 0, width: logicalW, height: logicalH },
+      cursor: "default",
+      onLeftClick: () => {
+        this.close();
+      },
+    });
+
+    if (this.activeKind === ModalKind.Bag) {
+      this.drawBagWindow(
+        ctx,
+        assets,
+        skins,
+        hits,
+        tooltip,
+        world,
+        logicalW,
+        logicalH,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+        nowSec,
+      );
+    } else {
+      tooltip.setCursorStack(null, 0);
+      tooltip.clearIfOwner("modal");
+      this.drawShopWindow(
+        ctx,
+        assets,
+        skins,
+        hits,
+        world,
+        logicalW,
+        logicalH,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+      );
+    }
+  }
+
+  private open(kind: ModalKind, world: SimWorld): void {
+    this.activeKind = kind;
+    if (kind === ModalKind.Shop) {
+      this.heldSlot = null;
+    } else {
+      this.sanitizeHeldSlot(world);
+    }
+  }
+
+  private sanitizeHeldSlot(world: SimWorld): void {
+    if (
+      this.heldSlot !== null &&
+      (this.heldSlot < 0 ||
+        this.heldSlot >= world.bag.capacity ||
+        world.bag.slot(this.heldSlot) === null)
+    ) {
+      this.heldSlot = null;
+    }
+  }
+
+  private drawBagWindow(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetCache,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    tooltip: ItemTooltipOverlay,
+    world: SimWorld,
+    logicalW: number,
+    logicalH: number,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+    nowSec: number,
+  ): void {
+    const t = world.text;
+    const p = t.prompts;
+    const extraCount = Math.max(6, world.bag.capacity - world.hotbarSlots);
+    const extraRows = Math.max(1, Math.ceil(extraCount / 6));
+    const winW = 606;
+    const winH = 338 + (extraRows - 1) * 70;
+    const winX = Math.round((logicalW - winW) * 0.5);
+    const winY = Math.round((logicalH - winH) * 0.5);
+    const winRect: Rect = { x: winX, y: winY, width: winW, height: winH };
+
+    skins.drawWindowPanel(ctx, winRect);
+    hits.add({ id: "bag-window", rect: winRect, cursor: "default" });
+
+    const pad = 22;
+    let curY = winY + pad;
+
+    ctx.drawImage(assets.getImage(iconToImageKey(IconKind.Bag)), winX + pad, curY + 2, 24, 24);
+    ctx.font = uiFont(21, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(p.bagTitle, winX + pad + 32, curY + 14);
+    const titleW = ctx.measureText(p.bagTitle).width;
+
+    const capText = formatText(p.bagCapacityPill, world.bag.capacity);
+    ctx.font = uiFont(13, 600);
+    const capW = Math.ceil(ctx.measureText(capText).width + 18);
+    const capX = winX + pad + 32 + titleW + 10;
+    drawPill(
+      ctx,
+      { x: capX, y: curY + 3, width: capW, height: 22 },
+      UI_COLORS.paperRecessed,
+      UI_COLORS.woodBorder,
+      1,
+      999,
+    );
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "center";
+    ctx.fillText(capText, capX + capW * 0.5, curY + 14);
+
+    const closeLabel = `${t.close} [${p.keyClose}]`;
+    ctx.font = uiFont(14, 600);
+    const closeBtnW = Math.ceil(ctx.measureText(closeLabel).width + 24);
+    const closeRect: Rect = {
+      x: winX + winW - pad - closeBtnW,
+      y: curY,
+      width: closeBtnW,
+      height: 30,
+    };
+    const sortBtnW = Math.ceil(ctx.measureText(p.bagSort).width + 24);
+    const sortRect: Rect = {
+      x: closeRect.x - 8 - sortBtnW,
+      y: curY,
+      width: sortBtnW,
+      height: 30,
+    };
+
+    skins.drawButton(ctx, sortRect, p.bagSort, {
+      primary: false,
+      hovered: pointInRect(pointerX, pointerY, sortRect),
+      pressed: pressedRegionId === "bag-sort",
+      fontSize: 14,
+    });
+    hits.add({
+      id: "bag-sort",
+      rect: sortRect,
+      cursor: "pointer",
+      onLeftClick: () => {
+        this.heldSlot = null;
+        this.callbacks.onSortBag();
+      },
+    });
+
+    skins.drawButton(ctx, closeRect, closeLabel, {
+      primary: false,
+      hovered: pointInRect(pointerX, pointerY, closeRect),
+      pressed: pressedRegionId === "bag-close",
+      fontSize: 14,
+    });
+    hits.add({
+      id: "bag-close",
+      rect: closeRect,
+      cursor: "pointer",
+      onLeftClick: () => {
+        this.close();
+      },
+    });
+
+    curY += 38;
+    ctx.fillStyle = "#DECBB0";
+    ctx.fillRect(winX + pad, curY, winW - pad * 2, 2);
+    curY += 12;
+
+    const gridX = winX + pad;
+    const gridW = 6 * 64 + 5 * 6;
+    const splitTop = curY;
+
+    ctx.font = uiFont(13, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(p.bagHotbarRow, gridX, curY);
+    curY += 22;
+
+    let hoveredAny = false;
+
+    for (let i = 0; i < 6; i += 1) {
+      const rect: Rect = {
+        x: gridX + i * 70,
+        y: curY,
+        width: 64,
+        height: 64,
+      };
+      const id = `bag-slot-${i}`;
+      const hovered = pointInRect(pointerX, pointerY, rect);
+      const stack = world.bag.slot(i);
+      const def = stack !== null ? world.catalog.find(stack.id) : null;
+
+      drawItemSlot(ctx, assets, skins, {
+        rect,
+        def,
+        count: stack?.count ?? 0,
+        keyHint: String(i + 1),
+        selected: i === world.selectedSlot,
+        ghosted: this.heldSlot === i,
+        hovered,
+        pressed: pressedRegionId === id,
+      });
+
+      hits.add({
+        id,
+        rect,
+        cursor: "pointer",
+        onLeftClick: (shift) => {
+          this.handleBagSlotLeftClick(world, i, shift);
+        },
+        onRightClick: () => {
+          this.handleBagSlotRightClick(world, i);
+        },
+      });
+
+      if (hovered && !hoveredAny) {
+        hoveredAny = true;
+        if (def !== null && stack !== null) {
+          tooltip.showItem("modal", world, def, stack.count);
+        } else {
+          tooltip.clearIfOwner("modal");
+        }
+      }
+    }
+
+    curY += 70;
+    const expanded = world.bag.capacity > world.hotbarSlots;
+    ctx.font = uiFont(13, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(expanded ? p.bagExtraRow : `${p.bagExtraRow} · ${p.bagLockedHint}`, gridX, curY);
+    curY += 22;
+
+    const totalExtraSlots = extraRows * 6;
+    for (let i = 0; i < totalExtraSlots; i += 1) {
+      const slotIdx = world.hotbarSlots + i;
+      const col = i % 6;
+      const row = Math.trunc(i / 6);
+      const rect: Rect = {
+        x: gridX + col * 70,
+        y: curY + row * 70,
+        width: 64,
+        height: 64,
+      };
+      const locked = slotIdx >= world.bag.capacity;
+      const id = `bag-slot-${slotIdx}`;
+      const hovered = pointInRect(pointerX, pointerY, rect);
+      const stack = locked ? null : world.bag.slot(slotIdx);
+      const def = stack !== null ? world.catalog.find(stack.id) : null;
+
+      drawItemSlot(ctx, assets, skins, {
+        rect,
+        def,
+        count: stack?.count ?? 0,
+        locked,
+        ghosted: this.heldSlot === slotIdx,
+        hovered,
+        pressed: pressedRegionId === id,
+      });
+
+      if (!locked) {
+        hits.add({
+          id,
+          rect,
+          cursor: "pointer",
+          onLeftClick: (shift) => {
+            this.handleBagSlotLeftClick(world, slotIdx, shift);
+          },
+          onRightClick: () => {
+            this.handleBagSlotRightClick(world, slotIdx);
+          },
+        });
+      }
+
+      if (hovered && !hoveredAny) {
+        hoveredAny = true;
+        if (locked) {
+          tooltip.showText("modal", p.bagExtraRow, p.bagLockedHint);
+        } else if (def !== null && stack !== null) {
+          tooltip.showItem("modal", world, def, stack.count);
+        } else {
+          tooltip.clearIfOwner("modal");
+        }
+      }
+    }
+
+    const splitBottom = curY + extraRows * 70 - 6;
+    const dividerX = gridX + gridW + 16;
+    ctx.fillStyle = "#DECBB0";
+    ctx.fillRect(dividerX, splitTop, 2, splitBottom - splitTop);
+
+    const equipColX = dividerX + 18;
+    const equipColW = winX + winW - pad - equipColX;
+    const equipCenterX = equipColX + equipColW * 0.5;
+    const equipBlockY = splitTop + (splitBottom - splitTop - 122) * 0.5;
+
+    ctx.font = uiFont(13, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(p.bagEquipHeader, equipCenterX, equipBlockY);
+
+    const packRect: Rect = {
+      x: Math.round(equipCenterX - 36),
+      y: Math.round(equipBlockY + 24),
+      width: 72,
+      height: 72,
+    };
+    const packDef = world.equippedPackDef;
+    const packHovered = pointInRect(pointerX, pointerY, packRect);
+    drawItemSlot(ctx, assets, skins, {
+      rect: packRect,
+      def: packDef,
+      count: packDef !== null ? 1 : 0,
+      emptySilhouette: IconKind.Bag,
+      selected: packDef !== null,
+      hovered: packHovered,
+      pressed: pressedRegionId === "bag-equip-pack",
+      denyTint: nowSec < this.packDenyUntil,
+    });
+    hits.add({
+      id: "bag-equip-pack",
+      rect: packRect,
+      cursor: "pointer",
+      onLeftClick: () => {
+        this.handlePackSlotClick(world);
+      },
+      onRightClick: () => {
+        this.handlePackSlotClick(world);
+      },
+    });
+
+    if (packHovered && !hoveredAny) {
+      hoveredAny = true;
+      if (packDef !== null) {
+        tooltip.showItem("modal", world, packDef, 1, p.hintUnequip);
+      } else {
+        tooltip.showText("modal", p.bagPackSlotEmpty, p.bagLockedHint);
+      }
+    }
+
+    const packStatus =
+      packDef !== null
+        ? `${packDef.name} · ${formatText(p.bagCapacityPill, world.bag.capacity)}`
+        : p.bagPackSlotEmpty;
+    ctx.font = uiFont(13, 600);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(packStatus, equipCenterX, packRect.y + packRect.height + 8);
+
+    const footerDividerY = splitBottom + 12;
+    ctx.fillStyle = "#DECBB0";
+    ctx.fillRect(winX + pad, footerDividerY, winW - pad * 2, 2);
+
+    ctx.font = uiFont(12, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillText(p.bagControlsHint, winX + winW * 0.5, footerDividerY + 10);
+
+    if (!hoveredAny) {
+      tooltip.clearIfOwner("modal");
+    }
+
+    if (this.heldSlot !== null) {
+      const heldStack = world.bag.slot(this.heldSlot);
+      const heldDef = heldStack !== null ? world.catalog.find(heldStack.id) : null;
+      tooltip.setCursorStack(heldDef, heldStack?.count ?? 0);
+    } else {
+      tooltip.setCursorStack(null, 0);
+    }
+  }
+
+  private drawShopWindow(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetCache,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    world: SimWorld,
+    logicalW: number,
+    logicalH: number,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+  ): void {
+    const t = world.text;
+    const p = t.prompts;
+    const winW = 540;
+    const winH = 444;
+    const winX = Math.round((logicalW - winW) * 0.5);
+    const winY = Math.round((logicalH - winH) * 0.5);
+    const winRect: Rect = { x: winX, y: winY, width: winW, height: winH };
+
+    skins.drawWindowPanel(ctx, winRect);
+    hits.add({ id: "shop-window", rect: winRect, cursor: "default" });
+
+    const pad = 22;
+    let curY = winY + pad;
+
+    ctx.drawImage(assets.getImage(iconToImageKey(IconKind.Merchant)), winX + pad, curY + 2, 26, 26);
+    ctx.font = uiFont(21, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(p.shopTitle, winX + pad + 34, curY + 15);
+
+    const closeLabel = `${t.close} [${p.keyClose}]`;
+    ctx.font = uiFont(14, 600);
+    const closeW = Math.ceil(ctx.measureText(closeLabel).width + 24);
+    const closeRect: Rect = {
+      x: winX + winW - pad - closeW,
+      y: curY,
+      width: closeW,
+      height: 30,
+    };
+    skins.drawButton(ctx, closeRect, closeLabel, {
+      primary: false,
+      hovered: pointInRect(pointerX, pointerY, closeRect),
+      pressed: pressedRegionId === "shop-close",
+      fontSize: 14,
+    });
+    hits.add({
+      id: "shop-close",
+      rect: closeRect,
+      cursor: "pointer",
+      onLeftClick: () => {
+        this.close();
+      },
+    });
+
+    const goldText = formatText(t.gold, world.gold);
+    ctx.font = uiFont(16, 700);
+    const goldPillW = Math.ceil(20 + 18 + 5 + ctx.measureText(goldText).width);
+    const goldRect: Rect = {
+      x: closeRect.x - 10 - goldPillW,
+      y: curY + 1,
+      width: goldPillW,
+      height: 28,
+    };
+    drawPill(ctx, goldRect, "#FFF1CF", "#E0B861", 1, 999);
+    ctx.drawImage(
+      assets.getImage(iconToImageKey(IconKind.Coin)),
+      goldRect.x + 10,
+      goldRect.y + 5,
+      18,
+      18,
+    );
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.fillText(goldText, goldRect.x + 33, goldRect.y + 14);
+
+    curY += 40;
+    ctx.fillStyle = "#DECBB0";
+    ctx.fillRect(winX + pad, curY, winW - pad * 2, 2);
+    curY += 12;
+
+    const scrollRect: Rect = {
+      x: winX + pad,
+      y: curY,
+      width: winW - pad * 2,
+      height: winY + winH - pad - curY,
+    };
+    this.shopScrollRect = scrollRect;
+
+    const offers = world.shopListings();
+    const sellItems: ItemDef[] = [];
+    for (const def of world.catalog.items) {
+      if (findBehavior(def, "sellable") !== null) {
+        sellItems.push(def);
+      }
+    }
+
+    const rowHeightBuy = 66;
+    const rowHeightSell = 62;
+    const totalContentH =
+      26 + offers.length * (rowHeightBuy + 8) + 34 + sellItems.length * (rowHeightSell + 8);
+    this.shopScrollMax = Math.max(0, totalContentH - scrollRect.height);
+    this.shopScrollY = Math.min(this.shopScrollMax, Math.max(0, this.shopScrollY));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(scrollRect.x, scrollRect.y, scrollRect.width, scrollRect.height);
+    ctx.clip();
+
+    let rowY = scrollRect.y - this.shopScrollY;
+    ctx.font = uiFont(15, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(p.shopBuyHeader, scrollRect.x, rowY);
+    rowY += 26;
+
+    for (const offer of offers) {
+      const def = world.catalog.require(offer.itemId);
+      const cardRect: Rect = {
+        x: scrollRect.x,
+        y: rowY,
+        width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
+        height: rowHeightBuy,
+      };
+      this.drawShopBuyRow(
+        ctx,
+        assets,
+        skins,
+        hits,
+        world,
+        def,
+        offer.price,
+        cardRect,
+        scrollRect,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+      );
+      rowY += rowHeightBuy + 8;
+    }
+
+    rowY += 4;
+    ctx.font = uiFont(15, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(p.shopSellHeader, scrollRect.x, rowY);
+    rowY += 26;
+
+    for (const def of sellItems) {
+      const cardRect: Rect = {
+        x: scrollRect.x,
+        y: rowY,
+        width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
+        height: rowHeightSell,
+      };
+      this.drawShopSellRow(
+        ctx,
+        assets,
+        skins,
+        hits,
+        world,
+        def,
+        cardRect,
+        scrollRect,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+      );
+      rowY += rowHeightSell + 8;
+    }
+
+    ctx.restore();
+
+    if (this.shopScrollMax > 0) {
+      const trackX = scrollRect.x + scrollRect.width - 6;
+      const ratio = scrollRect.height / totalContentH;
+      const thumbH = Math.max(24, scrollRect.height * ratio);
+      const thumbY =
+        scrollRect.y + (this.shopScrollY / this.shopScrollMax) * (scrollRect.height - thumbH);
+      drawPill(ctx, { x: trackX, y: thumbY, width: 5, height: thumbH }, "rgba(122, 101, 88, 0.45)");
+    }
+  }
+
+  private drawShopBuyRow(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetCache,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    world: SimWorld,
+    def: ItemDef,
+    price: number,
+    cardRect: Rect,
+    clipRect: Rect,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+  ): void {
+    drawCard(ctx, cardRect, {
+      bg: UI_COLORS.paperWarm,
+      border: UI_COLORS.terracotta,
+      borderWidth: 2,
+      radius: 12,
+      shadow: false,
+    });
+
+    const badgeRect: Rect = {
+      x: cardRect.x + 10,
+      y: cardRect.y + (cardRect.height - 42) * 0.5,
+      width: 42,
+      height: 42,
+    };
+    drawPill(ctx, badgeRect, UI_COLORS.paper, UI_COLORS.woodBorder, 1, 10);
+    ctx.drawImage(
+      assets.getImage(iconToImageKey(resolveItemIcon(def.icon))),
+      badgeRect.x + 1,
+      badgeRect.y + 1,
+      40,
+      40,
+    );
+
+    const textX = badgeRect.x + badgeRect.width + 10;
+    ctx.font = uiFont(17, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(def.name, textX, cardRect.y + 22);
+    const nameW = ctx.measureText(def.name).width;
+
+    const ownedText = formatText(world.text.prompts.ownedCount, world.count(def.id));
+    ctx.font = uiFont(13, 600);
+    const ownedW = Math.ceil(ctx.measureText(ownedText).width + 16);
+    drawPill(
+      ctx,
+      { x: textX + nameW + 8, y: cardRect.y + 12, width: ownedW, height: 20 },
+      UI_COLORS.paperRecessed,
+    );
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "center";
+    ctx.fillText(ownedText, textX + nameW + 8 + ownedW * 0.5, cardRect.y + 22);
+
+    const desc = describeItemBehaviors(world, def).join(" · ");
+    ctx.font = uiFont(13, 500);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.fillText(desc, textX, cardRect.y + 45);
+
+    const canAfford = world.gold >= price;
+    const btnLabel = `${world.text.buySeed} · ${formatText(world.text.gold, price)}`;
+    ctx.font = uiFont(15, 600);
+    const btnW = Math.max(116, Math.ceil(ctx.measureText(btnLabel).width + 28));
+    const btnRect: Rect = {
+      x: cardRect.x + cardRect.width - 10 - btnW,
+      y: cardRect.y + (cardRect.height - 36) * 0.5,
+      width: btnW,
+      height: 36,
+    };
+    const visible =
+      btnRect.y + btnRect.height > clipRect.y && btnRect.y < clipRect.y + clipRect.height;
+    const id = `shop-buy-${def.id}`;
+    const hovered =
+      visible &&
+      pointInRect(pointerX, pointerY, clipRect) &&
+      pointInRect(pointerX, pointerY, btnRect);
+
+    skins.drawButton(ctx, btnRect, btnLabel, {
+      primary: true,
+      hovered,
+      pressed: pressedRegionId === id,
+      disabled: !canAfford,
+      fontSize: 15,
+    });
+
+    if (visible && canAfford) {
+      hits.add({
+        id,
+        rect: btnRect,
+        cursor: "pointer",
+        onLeftClick: () => {
+          this.callbacks.onBuy(def.id);
+        },
+      });
+    }
+  }
+
+  private drawShopSellRow(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetCache,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    world: SimWorld,
+    def: ItemDef,
+    cardRect: Rect,
+    clipRect: Rect,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+  ): void {
+    const count = world.count(def.id);
+    const price = world.sellPrice(def.id);
+
+    drawCard(ctx, cardRect, {
+      bg: UI_COLORS.paperWarm,
+      border: UI_COLORS.woodBorder,
+      borderWidth: 1,
+      radius: 12,
+      shadow: false,
+    });
+
+    const badgeRect: Rect = {
+      x: cardRect.x + 8,
+      y: cardRect.y + (cardRect.height - 36) * 0.5,
+      width: 36,
+      height: 36,
+    };
+    drawPill(ctx, badgeRect, UI_COLORS.paper, UI_COLORS.woodBorder, 1, 10);
+    ctx.drawImage(
+      assets.getImage(iconToImageKey(resolveItemIcon(def.icon))),
+      badgeRect.x + 1,
+      badgeRect.y + 1,
+      34,
+      34,
+    );
+
+    const textX = badgeRect.x + badgeRect.width + 10;
+    ctx.font = uiFont(16, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(def.name, textX, cardRect.y + 20);
+    const nameW = ctx.measureText(def.name).width;
+
+    const ownedText = formatText(world.text.prompts.ownedCount, count);
+    ctx.font = uiFont(13, 600);
+    const ownedW = Math.ceil(ctx.measureText(ownedText).width + 16);
+    drawPill(
+      ctx,
+      { x: textX + nameW + 8, y: cardRect.y + 10, width: ownedW, height: 20 },
+      UI_COLORS.paperRecessed,
+    );
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "center";
+    ctx.fillText(ownedText, textX + nameW + 8 + ownedW * 0.5, cardRect.y + 20);
+
+    ctx.font = uiFont(13, 500);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.fillText(formatText(world.text.prompts.unitPrice, price), textX, cardRect.y + 42);
+
+    const allLabel = `${world.text.sellAll} (+${Math.max(1, count) * price})`;
+    ctx.font = uiFont(14, 600);
+    const sellAllW = Math.max(96, Math.ceil(ctx.measureText(allLabel).width + 26));
+    const sellOneW = Math.max(58, Math.ceil(ctx.measureText(world.text.sellOne).width + 22));
+
+    const sellAllRect: Rect = {
+      x: cardRect.x + cardRect.width - 8 - sellAllW,
+      y: cardRect.y + (cardRect.height - 34) * 0.5,
+      width: sellAllW,
+      height: 34,
+    };
+    const sellOneRect: Rect = {
+      x: sellAllRect.x - 6 - sellOneW,
+      y: sellAllRect.y,
+      width: sellOneW,
+      height: 34,
+    };
+
+    const visible =
+      cardRect.y + cardRect.height > clipRect.y && cardRect.y < clipRect.y + clipRect.height;
+    const enabled = count >= 1;
+    const inClip = pointInRect(pointerX, pointerY, clipRect);
+    const sellOneId = `shop-sell-one-${def.id}`;
+    const sellAllId = `shop-sell-all-${def.id}`;
+
+    skins.drawButton(ctx, sellOneRect, world.text.sellOne, {
+      primary: false,
+      hovered: visible && inClip && pointInRect(pointerX, pointerY, sellOneRect),
+      pressed: pressedRegionId === sellOneId,
+      disabled: !enabled,
+      fontSize: 14,
+    });
+    skins.drawButton(ctx, sellAllRect, allLabel, {
+      primary: true,
+      hovered: visible && inClip && pointInRect(pointerX, pointerY, sellAllRect),
+      pressed: pressedRegionId === sellAllId,
+      disabled: !enabled,
+      fontSize: 14,
+    });
+
+    if (visible && enabled) {
+      hits.add({
+        id: sellOneId,
+        rect: sellOneRect,
+        cursor: "pointer",
+        onLeftClick: () => {
+          this.callbacks.onSell(def.id, 1);
+        },
+      });
+      hits.add({
+        id: sellAllId,
+        rect: sellAllRect,
+        cursor: "pointer",
+        onLeftClick: () => {
+          this.callbacks.onSell(def.id, Math.max(1, count));
+        },
+      });
+    }
+  }
+
+  private handleBagSlotLeftClick(world: SimWorld, index: number, shift: boolean): void {
+    if (index < 0 || index >= world.bag.capacity) {
+      return;
+    }
+
+    if (shift) {
+      this.heldSlot = null;
+      if (world.bag.capacity > world.hotbarSlots) {
+        this.callbacks.onQuickMove(index);
+      } else if (index !== world.selectedSlot) {
+        this.callbacks.onMoveSlot(world.selectedSlot, index);
+      }
+      return;
+    }
+
+    if (this.heldSlot === null) {
+      if (world.bag.slot(index) !== null) {
+        this.heldSlot = index;
+      } else if (index < world.hotbarSlots) {
+        this.callbacks.onSelectSlot(index);
+      }
+      return;
+    }
+
+    const src = this.heldSlot;
+    this.heldSlot = null;
+    if (src === index) {
+      return;
+    }
+    this.callbacks.onMoveSlot(src, index);
+  }
+
+  private handleBagSlotRightClick(world: SimWorld, index: number): void {
+    if (index < 0 || index >= world.bag.capacity) {
+      return;
+    }
+
+    if (this.heldSlot !== null) {
+      const src = this.heldSlot;
+      if (src === index) {
+        this.heldSlot = null;
+        return;
+      }
+      this.callbacks.onMoveOne(src, index);
+      return;
+    }
+
+    const stack = world.bag.slot(index);
+    if (stack === null) {
+      return;
+    }
+    const def = world.catalog.find(stack.id);
+    if (def === null) {
+      return;
+    }
+    if (findBehavior(def, "food") !== null) {
+      this.callbacks.onEatSlot(index);
+      return;
+    }
+    if (findBehavior(def, "backpack") !== null) {
+      this.callbacks.onEquipPackSlot(index);
+      return;
+    }
+    this.heldSlot = index;
+  }
+
+  private handlePackSlotClick(world: SimWorld): void {
+    if (this.heldSlot !== null) {
+      const src = this.heldSlot;
+      this.heldSlot = null;
+      this.callbacks.onEquipPackSlot(src);
+      return;
+    }
+    if (world.equippedPackDef !== null) {
+      this.callbacks.onUnequipPack();
+    }
+  }
+}
