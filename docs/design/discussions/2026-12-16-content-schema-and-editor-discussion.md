@@ -2,7 +2,7 @@
 status: discussion
 topic: content-schema-unified-storage-and-in-engine-editor
 stage: 1-experience-brief
-decisions: none
+decisions: recorded
 implementation: forbidden
 approved-by: null
 spec: null
@@ -15,7 +15,7 @@ related:
 
 # 配置 Schema、统一存放与引擎内编辑器讨论稿
 
-> STATUS: discussion — do not implement. 下面的问题都还没选定。本文件不授权修改 `game/Sim/`、`game/View/`、`game/Content/` 或新增编辑器插件。文中标「示例」的路径与字段名均用于讨论参考。
+> STATUS: discussion — do not implement. 结论已写下。本文件仍不授权修改 `game/Sim/`、`game/View/`、`game/Content/` 或新增编辑器插件，要等规格获准。
 
 上位规格仍是开局节奏、对话黑板与第一圈。季节、作物、水壶、售货箱等玩法数值还在 `docs/design/discussions/2026-12-16-seasons-and-crop-roster-discussion.md`。那些字段一旦定稿，需要落进可校验的配置；本文件讨论怎么写 schema、配置放哪里、以及在 Godot 引擎里怎么改和怎么查错（尤其是引用 `game/Assets/` 时避免手打路径写错）。
 
@@ -124,23 +124,14 @@ related:
 
 ## 未决问题
 
-1. Schema 形状以 **S1**（旁路 JSON Schema）还是 **S2**（C# 真源生成 schema）为主？两者都服从「磁盘仍是 JSON、校验可脱离引擎」；不选 S3。
-2. 存放采用 **L1**（`game/Content/` 按域拆分 + manifest）、**L2**（data / locale 再拆），还是 **L3**？现有四份 JSON 是否同一轮迁完，还是先加新文件、旧文件随后再拆？
-3. 人性化 UI 落在 Godot EditorPlugin（E1/E3）已定方向。第一版要不要「保存后热重载正在跑的游戏」？运行时 ImGui（E2）是否明确不做内容写回？
-4. 资产引用采用 **A1**、**A2**、**A3**，还是 A3 为主、A2 补例外？
-5. `npm run check` 与 `precommit` 是暂存区里有 Content 才跑，还是每次提交都全量跑？校验失败已经定为：编辑器禁止保存，手改文件由 hook 拒绝提交。
-6. 共享校验代码放在哪里：扩 `game/Sim`、新建无 Godot 依赖的类库（如 `game/ContentValidation` 或 `tools` 下的 `dotnet` 工具项目），好让 `dotnet run` / `npm run check` 直接调用？
-7. 中文显示名继续 `items.json` 的 `name` 与 `strings.zh.json` 两处，还是统一进 locale？
-8. 覆盖范围已经定为「能配置的都进配置」（见结论）。季节、作物价格、来船日等数值仍以季节讨论稿为准，本文件只要求 schema 和编辑器能装下它们。
+无。写法已写入结论。本文件仍是 `STATUS: discussion`，在写成规格并获准之前不改游戏、不迁 Content。
 
-## 结论（部分）
+## 结论
 
-以下已选。其余问题还没选，本文件保持 `STATUS: discussion`。
-
-- **磁盘格式是文本 JSON**（或同族纯文本数据）。人对着改的是人性化 UI；UI 读写的仍是这些 JSON，不是 Godot `.tres` 作为真源。否定 S3 作为主存放。
-- **校验逻辑必须能脱离 Godot 单独执行**：同一套规则供（1）命令行静态检查、（2）git hook（接到现有 `npm run check` / `precommit` 链路）、（3）引擎内编辑器保存前拦截。不依赖启动游戏或打开编辑器才能验。
-- **引擎内编辑器**提供易用表单与资产选择，写回 JSON；运行时调试面板不承担「正式改 Content 并提交」的职责（与 E3 一致：编辑器可写，运行时侧以校验/只读为主）。
-- **两道门**：编辑器里校验失败（含写不出去的不合法形状）就**阻止保存**，磁盘上的 JSON 保持上一次合法内容。绕过 UI、直接改文件导致 JSON 格式不合法或校验失败的，由 git hook 拒绝这次提交。命令行静态检查用同一套规则。
-- **能配置的都进配置**，不先做「只含物品和作物」的子集。包括：现有 `items.json`、`balance.json`、`strings.zh.json`、`dialogues.json` 里的字段；地图尺寸、地形区块、帐篷 / 船 / 钓鱼点 / 果丛这些现在写在 `SimWorld` 里的坐标（约 `game/Sim/SimWorld.cs` 的 `Width`、`TentCell`、`Build` 地形区间）；商人出现规律、斧头上架的天数和金币门槛（现在在 `DialogueFlow.AxeOffered` 与星期计算里）；物品图标、作物阶段、场景道具指向的资产（现在是 `UiIcon`、`Props`、`IslandGame` 里的 `res://Assets/...` 字符串）。季节、跨季 n、水壶、售货箱等一旦在季节讨论稿定稿，也走同一套 schema 和编辑器，而不是再写进 C# 常量。
-- **仍是代码、不进这套配置**：浇水与生长怎么结算、晕倒、存档结构、相机角度、界面像素、配色。这些改的是规则或画面实现，不是策划填的表。
-- 具体用 S1 还是 S2、目录怎么拆、资产引用 A1/A2/A3、hook 是仅在暂存了 Content 时跑还是每次全量跑，见未决问题。规格在这几条选定前不能写。
+- **磁盘格式是文本 JSON**。人对着改的是人性化 UI；UI 读写的仍是这些 JSON，不是 Godot `.tres` 作为真源。
+- **取值约束用 JSON Schema，并且要能表达类型和范围。** 例如某字段只能是整数、最小 0、最大 99，或只能是一组枚举。编辑器读同一份 schema 换控件：整数范围用带上下限的数字框，枚举用下拉，布尔用勾选，资产引用用下面的选择器。类型不对或超出范围时，编辑器阻止保存，命令行和 hook 用同一份 schema 拒绝。跨文件的「这个 id 是否存在」由无引擎的校验补上，schema 表达不了的引用也走那里。
+- **校验逻辑脱离 Godot 执行**，供命令行、git hook 和编辑器保存前共用。暂存区里改了配置时，hook 校验整套配置。校验放在不引用 Godot 的小项目里。编辑器保存后不要求正在跑的游戏热重载。运行时调试面板不写回 Content。
+- **两道门**：编辑器里校验失败就阻止保存，磁盘保持上一份合法 JSON。直接改文件导致格式不合法或校验失败的，由 hook 拒绝提交。
+- **能配置的都进配置。** 文件仍在 `game/Content/`，按物品、作物、地图、对话等拆开，加一份清单。编辑器落地时一次迁完。物品中文名留在物品自己的 `name` 上，界面句子留在 `strings.zh.json`。
+- **配置里引用资产时写资产 ID，不写文件路径。** 编辑器的选择控件显示名字和缩略图，接近引擎里选资源的样子；选中后写入的是 ID。ID 对应哪个文件写在资产表里。校验要求这个 ID 有登记，并且文件存在。
+- **仍是代码、不进这套配置**：浇水与生长怎么结算、晕倒、存档结构、相机角度、界面像素、配色。
