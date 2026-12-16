@@ -19,13 +19,14 @@ Godot 引擎**不用手动安装**，下一步脚本会自动下载。
 npm install     # 安装 husky 并注册 git hook（prepare 脚本自动执行）
 npm run setup   # 下载固定版本 Godot 到 tools/godot/（已 gitignore，约 90 MB）
 npm run editor  # 打开 Godot 编辑器（工程在 game/）
-npm run run     # 直接运行游戏
+npm run welcome # 打开欢迎界面（继续游戏 / 新游戏）
+npm run run     # 跳过欢迎界面，直接进入游戏
 npm run build   # dotnet build game/Fafagame.csproj
 npm run check   # 仓库/环境自检
 dotnet test tests/Fafagame.Sim.Tests
 ```
 
-`npm run run` 进入临海空地。WASD 移动，鼠标指向格子，左键或 `E` 使用当前工具。`1` 到 `4` 切换锄头、水壶、钓竿、空手。走到帐篷上按 `E` 睡觉。`I` 打开背包吃东西。调试构建按 `F1` 打开调试面板。
+`npm run welcome` 先打开欢迎界面：有存档可以继续，新游戏会清掉现有进度。`npm run run` 跳过这个界面，有存档就接着玩，没有就从第一天开始。WASD 移动，鼠标指向格子，左键或 `E` 使用当前工具。`1` 到 `4` 切换锄头、水壶、钓竿、空手。走到帐篷上按 `E` 睡觉。`I` 打开背包吃东西。调试构建按 `F1` 打开调试面板。
 
 ## 目录布局
 
@@ -56,7 +57,8 @@ dotnet test tests/Fafagame.Sim.Tests
 | `npm run setup` | 下载固定版本 Godot（.NET 版）到 `tools/godot/<version>/`，带 SHA512 校验；已装则跳过 |
 | `npm run setup:force` | 强制重新下载/解压引擎 |
 | `npm run editor` | 用下载的引擎打开编辑器 |
-| `npm run run` | 运行游戏 |
+| `npm run welcome` | 打开欢迎界面，选择继续游戏或新游戏 |
+| `npm run run` | 跳过欢迎界面直接进入；有存档就读取，没有就新开一局 |
 | `npm run godot -- <args>` | 透传任意参数给 Godot，如 `npm run godot -- --headless --export-release ...` |
 | `npm run build` | `dotnet build` 编译 C# |
 | `npm run check` | 自检：版本一致性、git 是否误跟踪引擎文件、本地工具是否齐备 |

@@ -22,6 +22,16 @@
   "fishing": "浮漂轻晃，等鱼咬钩…",
   "saveFailed": "保存失败，今天还没过去。",
   "loadFailed": "读档失败，从第一天重新开始。",
+  "welcome": {
+    "title": "欢迎",
+    "subtitle": "继续上次的岛，或从头开始。",
+    "continue": "继续游戏",
+    "newGame": "新游戏",
+    "noSave": "还没有存档",
+    "confirmNew": "新游戏会清掉现在的进度。",
+    "confirm": "开始新游戏",
+    "back": "返回"
+  },
   "feedback": {
     "tilled": "松土完成  -{0} 体力",
     "planted": "种下沙芋  剩余种子 {0}",
