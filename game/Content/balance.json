@@ -1,0 +1,14 @@
+{
+  "staminaMax": 100,
+  "minutesPerRealSecond": 1.8,
+  "dayMinutes": 1080,
+  "fruitHeal": 30,
+  "fishHeal": 50,
+  "seedPrice": 20,
+  "startingSeeds": 5,
+  "taroGrowthDays": 4,
+  "fruitRegrowDays": 2,
+  "sell": { "fruit": 10, "fish": 30, "taro": 60 },
+  "staminaCost": { "till": 8, "plant": 2, "water": 4, "harvest": 4, "forage": 4, "fish": 10 },
+  "minuteCost": { "till": 10, "plant": 10, "water": 10, "harvest": 10, "forage": 10, "fish": 30 }
+}

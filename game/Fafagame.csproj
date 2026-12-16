@@ -7,5 +7,13 @@
     <RootNamespace>Fafagame</RootNamespace>
     <AssemblyName>Fafagame</AssemblyName>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Sim\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="Sim\Fafagame.Sim.csproj" />
+    <PackageReference Include="ImGui.NET" Version="1.91.6.1" />
+  </ItemGroup>
 </Project>

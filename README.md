@@ -21,7 +21,10 @@ npm run editor  # 打开 Godot 编辑器（工程在 game/）
 npm run run     # 直接运行游戏
 npm run build   # dotnet build game/Fafagame.csproj
 npm run check   # 仓库/环境自检
+dotnet test tests/Fafagame.Sim.Tests
 ```
+
+`npm run run` 进入临海空地。WASD 移动，鼠标指向格子，左键或 `E` 使用当前工具。`1` 到 `4` 切换锄头、水壶、钓竿、空手。走到帐篷上按 `E` 睡觉。`I` 打开背包吃东西。调试构建按 `F1` 打开调试面板。
 
 ## 目录布局
 

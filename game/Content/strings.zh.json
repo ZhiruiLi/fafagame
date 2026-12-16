@@ -1,0 +1,38 @@
+{
+  "intro": [
+    "你醒在这座岛的海边。体力会在睡觉时恢复。",
+    "果子和鱼可以吃，也可以卖给我。",
+    "沙芋要先锄地、播种，每天浇水，四天后才能收。",
+    "我每七天来一次。需要种子就找我。"
+  ],
+  "merchantReturn": "七天后再来。",
+  "day": "第 {0} 天",
+  "time": "{0:00}:{1:00}",
+  "stamina": "体力 {0}",
+  "gold": "{0} 金",
+  "tools": { "hoe": "锄头", "can": "水壶", "rod": "钓竿", "hand": "空手" },
+  "items": { "fruit": "果子", "fish": "鱼", "taroSeed": "沙芋种子", "taro": "沙芋" },
+  "eat": "吃掉",
+  "sellOne": "卖 1",
+  "sellAll": "全卖",
+  "buySeed": "买种子",
+  "continue": "继续",
+  "close": "离开",
+  "bite": "咬钩了！",
+  "fishing": "等鱼上钩…",
+  "saveFailed": "保存失败，今天还没过去。",
+  "loadFailed": "读档失败，从第一天重新开始。",
+  "reasons": {
+    "notEnoughStamina": "体力不够。",
+    "badCell": "这里做不了。",
+    "missingSeed": "没有种子。",
+    "noCrop": "这里没有作物。",
+    "notMature": "还没成熟。",
+    "merchantAbsent": "商人今天不在。",
+    "notEnoughGold": "金币不够。",
+    "missingItem": "身上没有这个。",
+    "alreadyFishing": "先把这竿处理完。",
+    "dayEnded": "天黑了。",
+    "saveFailed": "保存失败，今天还没过去。"
+  }
+}
