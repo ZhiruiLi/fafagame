@@ -9,6 +9,7 @@ Godot 4 + C# 游戏工程。根目录用 Node.js / npm 只管理**工具脚本�
 | Node.js | >= 20 | 跑工具脚本、npm、husky |
 | .NET SDK | 8.0+ | 编译 C#（Godot .NET 版必需）：https://dotnet.microsoft.com/download |
 | git | 任意近期版本 | 版本控制与 hook |
+| Git LFS | >= 3.0 | 管理 `.glb`、`.png`、`.ogg` 等二进制美术与音频资产（首次克隆后执行 `git lfs install`） |
 
 Godot 引擎**不用手动安装**，下一步脚本会自动下载。
 
@@ -83,9 +84,10 @@ dotnet test tests/Fafagame.Sim.Tests
 
 ## 给 Codex 和 Cursor
 
-协作规则在根目录 `AGENTS.md`。设计文档在 `docs/design/`。流程技能在 `.agents/skills/`，Codex 和 Cursor 都会读这个目录，克隆仓库就能用。不要把同一份技能复制到 `.cursor/skills/`。
+协作规则在根目录 `AGENTS.md`。设计文档在 `docs/design/`，美术资产规范与需求清单在 `docs/art/`。流程技能在 `.agents/skills/`，Codex 和 Cursor 都会读这个目录，克隆仓库就能用。不要把同一份技能复制到 `.cursor/skills/`。
 
 ## 约定
 
 - 引擎二进制、`.godot/` 导入缓存、`bin/obj`、`node_modules/` 一律不提交（见 `.gitignore`）；
+- 模型（`.glb`）、图片（`.png` / `.webp`）、音频（`.ogg` / `.wav`）、字体（`.ttf` / `.otf`）等二进制游戏资产统一放在 `game/Assets/`，由根目录 `.gitattributes` 通过 **Git LFS** 跟踪；
 - 提交前 hook 不依赖已下载的引擎或 dotnet，缺失时只跳过对应检查，不阻塞提交。
