@@ -4,19 +4,29 @@ import {
   readInt,
   readObject,
   readString,
+  readStringArray,
   requireInt,
   requireString,
 } from "./json-guard.js";
-import type { SaveSlotDto } from "./types.js";
+import { parseReach, type ToolReach } from "./farm-rules.js";
+import type { ItemQuality, SaveSlotDto } from "./types.js";
 
 export type ItemBehavior =
-  | { readonly type: "tool"; readonly action: string }
+  | {
+      readonly type: "tool";
+      readonly action: string;
+      readonly capacity: number;
+      readonly reach: ToolReach;
+      readonly replaces: string;
+    }
   | { readonly type: "food"; readonly heal: number }
   | { readonly type: "sellable"; readonly price: number }
   | { readonly type: "buyable"; readonly price: number }
   | { readonly type: "seed"; readonly crop: string }
   | { readonly type: "weapon"; readonly damage: number }
-  | { readonly type: "backpack"; readonly slots: number };
+  | { readonly type: "backpack"; readonly slots: number }
+  | { readonly type: "placeable"; readonly kind: string; readonly home: string }
+  | { readonly type: "feed" };
 
 export type BehaviorParser = (element: Record<string, unknown>) => ItemBehavior;
 
@@ -38,7 +48,21 @@ export function parseItemBehavior(raw: unknown): ItemBehavior {
 
   switch (type) {
     case "tool":
-      return { type: "tool", action: readString(raw, "action") };
+      return {
+        type: "tool",
+        action: readString(raw, "action"),
+        capacity: readInt(raw, "capacity"),
+        reach: parseReach(readString(raw, "reach", "single")),
+        replaces: readString(raw, "replaces"),
+      };
+    case "placeable":
+      return {
+        type: "placeable",
+        kind: readString(raw, "kind"),
+        home: readString(raw, "home"),
+      };
+    case "feed":
+      return { type: "feed" };
     case "food":
       return { type: "food", heal: readInt(raw, "heal") };
     case "sellable":
@@ -100,11 +124,25 @@ export interface CropDef {
   readonly id: string;
   readonly produce: string;
   readonly growthDays: number;
+  readonly seasons: readonly string[];
+  readonly regrowDays: number;
+  readonly minYield: number;
+  readonly extraChance: number;
+  readonly greenhouseOnly: boolean;
 }
 
 export interface ItemStack {
   id: string;
   count: number;
+  quality?: ItemQuality;
+}
+
+export function stackQuality(stack: Pick<ItemStack, "quality">): ItemQuality {
+  return stack.quality ?? "normal";
+}
+
+function sameGoods(stack: ItemStack, id: string, quality: ItemQuality): boolean {
+  return stack.id === id && stackQuality(stack) === quality;
 }
 
 export class ItemCatalog {
@@ -185,10 +223,16 @@ export class ItemCatalog {
       if (!isRecord(entry)) {
         throw new Error("Crop definition must be an object.");
       }
+      const seasons = readStringArray(entry, "seasons");
       return {
         id: requireString(entry, "id", "crop"),
         produce: requireString(entry, "produce", "crop"),
         growthDays: requireInt(entry, "growthDays", "crop"),
+        seasons,
+        regrowDays: readInt(entry, "regrowDays"),
+        minYield: Math.max(1, readInt(entry, "minYield", 1)),
+        extraChance: Math.min(1, Math.max(0, readInt(entry, "extraChancePercent") / 100)),
+        greenhouseOnly: entry["greenhouseOnly"] === true,
       };
     });
 
@@ -260,13 +304,18 @@ export class Inventory {
     return total;
   }
 
-  public canAdd(id: string, count: number, maxStack: number): boolean {
+  public canAdd(
+    id: string,
+    count: number,
+    maxStack: number,
+    quality: ItemQuality = "normal",
+  ): boolean {
     if (count <= 0) {
       return false;
     }
     let remaining = count;
     for (const slot of this.slotList) {
-      if (slot?.id === id) {
+      if (slot !== null && sameGoods(slot, id, quality)) {
         remaining -= Math.max(0, maxStack - slot.count);
       }
     }
@@ -282,14 +331,19 @@ export class Inventory {
     return empty * maxStack >= remaining;
   }
 
-  public tryAdd(id: string, count: number, maxStack: number): boolean {
-    if (!this.canAdd(id, count, maxStack)) {
+  public tryAdd(
+    id: string,
+    count: number,
+    maxStack: number,
+    quality: ItemQuality = "normal",
+  ): boolean {
+    if (!this.canAdd(id, count, maxStack, quality)) {
       return false;
     }
     let remaining = count;
     for (let i = 0; i < this.slotList.length && remaining > 0; i += 1) {
       const slot = this.slotList[i] ?? null;
-      if (slot?.id !== id || slot.count >= maxStack) {
+      if (slot === null || !sameGoods(slot, id, quality) || slot.count >= maxStack) {
         continue;
       }
       const moved = Math.min(maxStack - slot.count, remaining);
@@ -302,7 +356,8 @@ export class Inventory {
         continue;
       }
       const moved = Math.min(maxStack, remaining);
-      this.slotList[i] = { id, count: moved };
+      this.slotList[i] =
+        quality === "normal" ? { id, count: moved } : { id, count: moved, quality };
       remaining -= moved;
     }
 
@@ -356,7 +411,7 @@ export class Inventory {
       return false;
     }
     const dst = this.slotList[to] ?? null;
-    if (dst?.id === src.id) {
+    if (dst !== null && sameGoods(dst, src.id, stackQuality(src))) {
       const max = Math.max(1, getMaxStack(dst.id));
       if (dst.count < max) {
         const moved = Math.min(max - dst.count, src.count);
@@ -391,7 +446,10 @@ export class Inventory {
     const dst = this.slotList[to] ?? null;
     const max = Math.max(1, getMaxStack(src.id));
     if (dst === null) {
-      this.slotList[to] = { id: src.id, count: 1 };
+      this.slotList[to] =
+        stackQuality(src) === "normal"
+          ? { id: src.id, count: 1 }
+          : { id: src.id, count: 1, quality: stackQuality(src) };
       src.count -= 1;
       if (src.count <= 0) {
         this.slotList[from] = null;
@@ -399,7 +457,7 @@ export class Inventory {
       return true;
     }
 
-    if (dst.id === src.id && dst.count < max) {
+    if (sameGoods(dst, src.id, stackQuality(src)) && dst.count < max) {
       dst.count += 1;
       src.count -= 1;
       if (src.count <= 0) {
@@ -426,7 +484,7 @@ export class Inventory {
 
     for (let i = start; i < end && src.count > 0; i += 1) {
       const dst = this.slotList[i] ?? null;
-      if (dst?.id !== src.id || dst.count >= max) {
+      if (dst === null || !sameGoods(dst, src.id, stackQuality(src)) || dst.count >= max) {
         continue;
       }
       const moved = Math.min(max - dst.count, src.count);
@@ -440,7 +498,10 @@ export class Inventory {
         continue;
       }
       const moved = Math.min(max, src.count);
-      this.slotList[i] = { id: src.id, count: moved };
+      this.slotList[i] =
+        stackQuality(src) === "normal"
+          ? { id: src.id, count: moved }
+          : { id: src.id, count: moved, quality: stackQuality(src) };
       src.count -= moved;
       changed = true;
     }
@@ -480,7 +541,7 @@ export class Inventory {
       let remaining = slot.count;
       const max = Math.max(1, getMaxStack(slot.id));
       for (const existing of merged) {
-        if (existing.id !== slot.id || existing.count >= max) {
+        if (!sameGoods(existing, slot.id, stackQuality(slot)) || existing.count >= max) {
           continue;
         }
         const moved = Math.min(max - existing.count, remaining);
@@ -492,7 +553,11 @@ export class Inventory {
       }
       while (remaining > 0) {
         const chunk = Math.min(max, remaining);
-        merged.push({ id: slot.id, count: chunk });
+        merged.push(
+          stackQuality(slot) === "normal"
+            ? { id: slot.id, count: chunk }
+            : { id: slot.id, count: chunk, quality: stackQuality(slot) },
+        );
         remaining -= chunk;
       }
     }
@@ -564,11 +629,21 @@ export class Inventory {
       if (slot === null || slot.count <= 0 || slot.id.length === 0) {
         continue;
       }
-      this.slotList[i] = { id: slot.id, count: slot.count };
+      this.slotList[i] =
+        stackQuality(slot) === "normal"
+          ? { id: slot.id, count: slot.count }
+          : { id: slot.id, count: slot.count, quality: stackQuality(slot) };
     }
   }
 
   public capture(): (SaveSlotDto | null)[] {
-    return this.slotList.map((slot) => (slot === null ? null : { id: slot.id, count: slot.count }));
+    return this.slotList.map((slot) => {
+      if (slot === null) {
+        return null;
+      }
+      return stackQuality(slot) === "normal"
+        ? { id: slot.id, count: slot.count }
+        : { id: slot.id, count: slot.count, quality: stackQuality(slot) };
+    });
   }
 }

@@ -99,16 +99,16 @@ describe("SimWorld core farming slice", () => {
 
   it("fruit returns on the morning two days later", () => {
     const world = createOpenedWorld();
-    world.syncPose({ x: 6.5, z: 8.5, yaw: 0 });
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(true);
-    expect(world.forage({ x: 6, y: 7 }).ok).toBe(true);
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(false);
+    world.syncPose({ x: 9.5, z: 12.5, yaw: 0 });
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(true);
+    expect(world.forage({ x: 9, y: 13 }).ok).toBe(true);
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(false);
     world.debug.sleepNow();
     expect(world.day).toBe(2);
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(false);
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(false);
     world.debug.sleepNow();
     expect(world.day).toBe(3);
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(true);
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(true);
   });
 
   it("save roundtrip keeps day, inventory, growth, and intro", () => {

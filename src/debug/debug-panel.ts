@@ -92,6 +92,18 @@ export class DebugPanel {
       this.makeButton("下个商人日", () => {
         this.getWorld()?.debug.jumpToNextMerchantDay();
       }),
+      this.makeButton("下一季", () => {
+        const world = this.getWorld();
+        if (world !== null) {
+          world.debug.setDay(world.day + 28);
+        }
+      }),
+      this.makeButton("灌满水壶", () => {
+        this.getWorld()?.debug.fillCan();
+      }),
+      this.makeButton("鸡舍加干草", () => {
+        this.getWorld()?.debug.addHay("coop", 8);
+      }),
     );
 
     const row2 = this.makeRow();

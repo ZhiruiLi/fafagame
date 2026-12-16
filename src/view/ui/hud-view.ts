@@ -151,7 +151,12 @@ export class HudView {
     const t = world.text;
     const skyKind = world.hour >= 18 ? IconKind.Moon : IconKind.Sun;
     const dateText = world.dateVisible
-      ? formatText(t.date.length > 0 ? t.date : t.day, world.day, world.weekdayLabel)
+      ? formatText(
+          t.date.length > 0 ? t.date : t.day,
+          world.seasonLabel,
+          world.dayOfSeason,
+          world.weekdayLabel,
+        )
       : "";
     const timeText = formatText(t.time, world.hour, world.minute);
     const goldText = formatText(t.gold, world.gold);

@@ -20,7 +20,35 @@ import {
   type DialogueScript,
   type ShopOffer,
 } from "./dialogue-flow.js";
-import { Inventory, ItemCatalog, findBehavior, type ItemDef, type ItemStack } from "./items.js";
+import {
+  BUILDING_CAPACITY,
+  HAY_CAPACITY,
+  advanceAnimals,
+  canPlantCrop,
+  cropSurvives,
+  dayOfSeason,
+  findAnimalKind,
+  parseQuality,
+  parseSprinklerTier,
+  qualityPrice,
+  seasonOf,
+  seasonsOrAll,
+  sprinklerOffsets,
+  stepDir,
+  toolFootprint,
+  type BarnAnimal,
+  type CropRules,
+  type HayStock,
+} from "./farm-rules.js";
+import {
+  Inventory,
+  ItemCatalog,
+  findBehavior,
+  stackQuality,
+  type CropDef,
+  type ItemDef,
+  type ItemStack,
+} from "./items.js";
 import {
   isRecord,
   readArray,
@@ -40,6 +68,7 @@ import {
   sameCell,
   type Cell,
   type Pose,
+  type ItemQuality,
   type SaveDto,
   type SaveSlotDto,
   type SaveStorage,
@@ -81,10 +110,14 @@ export class SimWorld {
   public static readonly boatCell: Cell = { x: 12, y: 3 };
   public static readonly tentCell: Cell = { x: 4, y: 6 };
   public static readonly bushes: readonly Cell[] = [
-    { x: 6, y: 7 },
+    { x: 9, y: 13 },
     { x: 14, y: 7 },
     { x: 10, y: 13 },
   ];
+
+  public static readonly coopCell: Cell = { x: 5, y: 12 };
+  public static readonly barnCell: Cell = { x: 7, y: 12 };
+  public static readonly shippingCell: Cell = { x: 5, y: 6 };
 
   public static readonly openingDialogueId = OPENING_DIALOGUE_ID;
   public static readonly rodDialogueId = ROD_DIALOGUE_ID;
@@ -113,6 +146,12 @@ export class SimWorld {
   private poseValue: Pose = { x: 10.5, z: 5.5, yaw: 0 };
   private revisionValue = 0;
   private lastRejectValue: RejectReason = RejectReason.None;
+  private wateringCharges = 40;
+  private hay: HayStock = { coop: 0, barn: 0 };
+  private animals: BarnAnimal[] = [];
+  private shipping: { id: string; count: number; quality: ItemQuality }[] = [];
+  private animalSeq = 1;
+  private random01: () => number = Math.random;
 
   private replayOpeningValue = false;
   private questTillValue = false;
@@ -148,6 +187,8 @@ export class SimWorld {
           cropId: "",
           fruit: false,
           fruitReadyDay: 1,
+          regrowLeft: 0,
+          sprinkler: null,
         });
       }
       this.tiles.push(col);
@@ -178,7 +219,13 @@ export class SimWorld {
       }
       const raw: unknown = JSON.parse(text);
       const dto = parseSaveDto(raw);
-      if (dto.version !== 1 && dto.version !== 2 && dto.version !== 3 && dto.version !== 4) {
+      if (
+        dto.version !== 1 &&
+        dto.version !== 2 &&
+        dto.version !== 3 &&
+        dto.version !== 4 &&
+        dto.version !== 5
+      ) {
         throw new Error("Unsupported save version.");
       }
 
@@ -207,7 +254,15 @@ export class SimWorld {
             : (tile.cropId ?? "");
         cell.fruit = tile.fruit;
         cell.fruitReadyDay = tile.fruitReadyDay;
+        cell.regrowLeft = tile.regrowLeft ?? 0;
+        cell.sprinkler = tile.sprinkler ?? null;
       }
+      if (dto.wateringCharges !== undefined) {
+        world.wateringCharges = dto.wateringCharges;
+      }
+      world.hay = { coop: dto.hayCoop ?? 0, barn: dto.hayBarn ?? 0 };
+      world.animals = (dto.animals ?? []).map((animal) => ({ ...animal }));
+      world.shipping = (dto.shipping ?? []).map((stack) => ({ ...stack }));
       return { world, loadFailed: false };
     } catch {
       return { world: SimWorld.createNew(content, storage), loadFailed: true };
@@ -352,6 +407,36 @@ export class SimWorld {
     return this.textData.weekdays.length === 7 ? (this.textData.weekdays[this.weekday] ?? "") : "";
   }
 
+  public get seasonId(): string {
+    return seasonOf(this.dayValue);
+  }
+
+  public get seasonLabel(): string {
+    const labels = this.textData.seasons;
+    const index = ["spring", "summer", "fall", "winter"].indexOf(this.seasonId);
+    return labels[index] ?? this.seasonId;
+  }
+
+  public get dayOfSeason(): number {
+    return dayOfSeason(this.dayValue);
+  }
+
+  public get wateringLeft(): number {
+    return this.wateringCharges;
+  }
+
+  public get wateringCapacity(): number {
+    const held = this.heldDef;
+    const tool = held === null ? null : findBehavior(held, "tool");
+    if (tool === null) {
+      return 40;
+    }
+    if (tool.action !== "water" || tool.capacity <= 0) {
+      return 40;
+    }
+    return tool.capacity;
+  }
+
   public get axeOffered(): boolean {
     return this.merchantPresent && this.dayValue >= 8 && this.goldValue >= 100;
   }
@@ -430,6 +515,7 @@ export class SimWorld {
       tile.terrain === Terrain.Sand ||
       tile.terrain === Terrain.Clearing ||
       tile.terrain === Terrain.Soil ||
+      tile.terrain === Terrain.Greenhouse ||
       tile.terrain === Terrain.Tent
     );
   }
@@ -508,6 +594,20 @@ export class SimWorld {
       if (def.id === "axe" && !this.axeOffered) {
         continue;
       }
+      const tool = findBehavior(def, "tool");
+      if (tool !== null && tool.replaces.length > 0 && this.count(tool.replaces) < 1) {
+        continue;
+      }
+      const seed = findBehavior(def, "seed");
+      if (seed !== null) {
+        const crop = this.catalogData.findCrop(seed.crop);
+        if (
+          crop !== null &&
+          !canPlantCrop(this.cropRules(crop), this.dayValue, crop.greenhouseOnly)
+        ) {
+          continue;
+        }
+      }
       offers.push({ itemId: def.id, price: buy.price });
     }
     return offers;
@@ -577,16 +677,28 @@ export class SimWorld {
     if (!this.holdingTool("till")) {
       return this.reject(RejectReason.BadCell);
     }
+    const tool = this.heldDef !== null ? findBehavior(this.heldDef, "tool") : null;
+    const reach = tool?.reach ?? "single";
+    const tiles =
+      reach === "single" ? [cell] : toolFootprint(cell, stepDir(this.playerCell, cell), reach);
     return this.work(
       cell,
       Terrain.Soil,
       this.balance.staminaCost.till,
       this.balance.minuteCost.till,
-      (tile) => {
-        if (tile.tilled) {
+      () => {
+        let tilled = 0;
+        for (const spot of tiles) {
+          const tile = this.rawTile(spot.x, spot.y);
+          if (tile === null || !this.isFarmSoil(tile) || tile.tilled || tile.sprinkler !== null) {
+            continue;
+          }
+          tile.tilled = true;
+          tilled += 1;
+        }
+        if (tilled === 0) {
           return false;
         }
-        tile.tilled = true;
         this.noteFarm(FarmStep.Till);
         return true;
       },
@@ -604,7 +716,15 @@ export class SimWorld {
       this.balance.staminaCost.plant,
       this.balance.minuteCost.plant,
       (tile) => {
-        if (!tile.tilled || tile.hasCrop) {
+        if (!tile.tilled || tile.hasCrop || tile.sprinkler !== null) {
+          return false;
+        }
+        const rules = this.catalogData.findCrop(crop);
+        if (
+          rules === null ||
+          !canPlantCrop(this.cropRules(rules), this.dayValue, this.isGreenhouse(tile))
+        ) {
+          this.lastRejectValue = RejectReason.OutOfSeason;
           return false;
         }
         if (!this.inventory.tryRemoveFromSlot(this.selectedSlotValue, 1)) {
@@ -614,6 +734,7 @@ export class SimWorld {
         tile.hasCrop = true;
         tile.cropId = crop;
         tile.growth = 0;
+        tile.regrowLeft = 0;
         this.noteFarm(FarmStep.Plant);
         return true;
       },
@@ -624,16 +745,35 @@ export class SimWorld {
     if (!this.holdingTool("water")) {
       return this.reject(RejectReason.BadCell);
     }
+    if (this.wateringCharges <= 0) {
+      return this.reject(RejectReason.EmptyCan);
+    }
+    const tool = this.heldDef !== null ? findBehavior(this.heldDef, "tool") : null;
+    const reach = tool?.reach ?? "single";
+    const tiles =
+      reach === "single" ? [cell] : toolFootprint(cell, stepDir(this.playerCell, cell), reach);
     return this.work(
       cell,
       Terrain.Soil,
       this.balance.staminaCost.water,
       this.balance.minuteCost.water,
-      (tile) => {
-        if (!tile.tilled || tile.watered) {
+      () => {
+        let watered = 0;
+        for (const spot of tiles) {
+          if (this.wateringCharges <= 0) {
+            break;
+          }
+          const tile = this.rawTile(spot.x, spot.y);
+          if (tile === null || !this.isFarmSoil(tile) || !tile.tilled || tile.watered) {
+            continue;
+          }
+          tile.watered = true;
+          this.wateringCharges -= 1;
+          watered += 1;
+        }
+        if (watered === 0) {
           return false;
         }
-        tile.watered = true;
         this.noteFarm(FarmStep.Water);
         return true;
       },
@@ -656,19 +796,26 @@ export class SimWorld {
           this.lastRejectValue = RejectReason.NoCrop;
           return false;
         }
-        if (tile.growth < crop.growthDays) {
+        if (tile.growth < crop.growthDays || tile.regrowLeft > 0) {
           this.lastRejectValue = RejectReason.NotMature;
           return false;
         }
-        if (!this.canGive(crop.produce, 1)) {
+        const amount = this.harvestAmount(crop);
+        if (!this.canGive(crop.produce, amount)) {
           this.lastRejectValue = RejectReason.InventoryFull;
           return false;
         }
-        tile.hasCrop = false;
-        tile.growth = 0;
-        tile.cropId = "";
-        tile.watered = false;
-        this.give(crop.produce, 1);
+        if (crop.regrowDays > 0) {
+          tile.regrowLeft = crop.regrowDays;
+          tile.watered = false;
+        } else {
+          tile.hasCrop = false;
+          tile.growth = 0;
+          tile.cropId = "";
+          tile.regrowLeft = 0;
+          tile.watered = false;
+        }
+        this.give(crop.produce, amount);
         return true;
       },
     );
@@ -694,6 +841,150 @@ export class SimWorld {
         return true;
       },
     );
+  }
+
+  public refillCan(cell: Cell): CommandResult {
+    if (!this.holdingTool("water")) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (this.terrainAt(cell) !== Terrain.Pond || !this.inReach(cell)) {
+      return this.reject(RejectReason.BadCell);
+    }
+    this.wateringCharges = this.wateringCapacity;
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public placeSprinkler(cell: Cell): CommandResult {
+    const held = this.heldDef;
+    const place = held === null ? null : findBehavior(held, "placeable");
+    if (held === null || place === null) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (place.kind !== "sprinkler") {
+      return this.reject(RejectReason.BadCell);
+    }
+    const itemId = held.id;
+    return this.work(cell, Terrain.Soil, 0, 0, (tile) => {
+      if (!tile.tilled || tile.hasCrop || tile.sprinkler !== null) {
+        return false;
+      }
+      if (!this.inventory.tryRemoveFromSlot(this.selectedSlotValue, 1)) {
+        return false;
+      }
+      tile.sprinkler = itemId;
+      return true;
+    });
+  }
+
+  public useBuilding(cell: Cell): CommandResult {
+    const terrain = this.terrainAt(cell);
+    const home = terrain === Terrain.Coop ? "coop" : terrain === Terrain.Barn ? "barn" : null;
+    if (home === null || !this.inReach(cell)) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const held = this.heldDef;
+    const place = held === null ? null : findBehavior(held, "placeable");
+    if (place?.kind === "animal") {
+      return this.placeAnimal(home, place.home);
+    }
+    if (held !== null && findBehavior(held, "feed") !== null) {
+      return this.depositHay(home);
+    }
+    let changed = false;
+    for (const animal of this.animals) {
+      if (animal.home !== home || animal.pettedToday) {
+        continue;
+      }
+      animal.friendship = Math.min(1000, animal.friendship + 15);
+      animal.mood = Math.min(255, animal.mood + 32);
+      animal.pettedToday = true;
+      changed = true;
+    }
+    for (const animal of this.animals) {
+      if (animal.home !== home || animal.productId === null) {
+        continue;
+      }
+      if (!this.give(animal.productId, 1, animal.productQuality)) {
+        if (changed) {
+          this.touch();
+        }
+        return this.reject(RejectReason.InventoryFull);
+      }
+      animal.productId = null;
+      animal.productQuality = "normal";
+      changed = true;
+    }
+    if (!changed) {
+      return this.reject(RejectReason.BadCell);
+    }
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public shipHeld(cell: Cell): CommandResult {
+    if (this.terrainAt(cell) !== Terrain.Shipping || !this.inReach(cell)) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const slot = this.inventory.slot(this.selectedSlotValue);
+    if (slot === null || this.sellPrice(slot.id) <= 0) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    const quality = stackQuality(slot);
+    const existing = this.shipping.find(
+      (stack) => stack.id === slot.id && stack.quality === quality,
+    );
+    if (existing !== undefined) {
+      existing.count += slot.count;
+    } else {
+      this.shipping.push({ id: slot.id, count: slot.count, quality });
+    }
+    this.inventory.tryRemoveFromSlot(this.selectedSlotValue, slot.count);
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  public animalCount(home: string): number {
+    return this.animals.filter((animal) => animal.home === home).length;
+  }
+
+  public hayCount(home: string): number {
+    return home === "barn" ? this.hay.barn : this.hay.coop;
+  }
+
+  public cropIdAt(cell: Cell): string {
+    return this.tileAt(cell).cropId;
+  }
+
+  public sprinklerAt(cell: Cell): string | null {
+    return this.tileAt(cell).sprinkler;
+  }
+
+  public isMature(cell: Cell): boolean {
+    const tile = this.tileAt(cell);
+    if (!tile.hasCrop || tile.regrowLeft > 0) {
+      return false;
+    }
+    return tile.growth >= this.growthLimit(tile.cropId);
+  }
+
+  public debugSetRandom(rng: () => number): void {
+    this.random01 = rng;
+  }
+
+  public debugSetDay(day: number): void {
+    this.dayValue = Math.max(1, Math.trunc(day));
+    this.touch();
+  }
+
+  public debugSetWatering(charges: number): void {
+    this.wateringCharges = Math.max(0, Math.trunc(charges));
+    this.touch();
+  }
+
+  public debugAddHay(home: "coop" | "barn", count: number): void {
+    this.hay[home] = Math.min(HAY_CAPACITY, Math.max(0, this.hay[home] + count));
+    this.touch();
   }
 
   public beginFishing(cell: Cell): CommandResult {
@@ -806,9 +1097,22 @@ export class SimWorld {
     if (itemId === "axe" && !this.axeOffered) {
       return this.reject(RejectReason.BadCell);
     }
+    const tool = findBehavior(def, "tool");
     const cost = buy.price * count;
     if (this.goldValue < cost) {
       return this.reject(RejectReason.NotEnoughGold);
+    }
+    if (tool !== null && tool.replaces.length > 0) {
+      if (count !== 1 || !this.inventory.tryRemove(tool.replaces, 1)) {
+        return this.reject(RejectReason.MissingItem);
+      }
+      this.goldValue -= cost;
+      this.give(itemId, 1);
+      if (tool.action === "water" && tool.capacity > 0) {
+        this.wateringCharges = tool.capacity;
+      }
+      this.touch();
+      return this.done(RejectReason.None, true);
     }
     if (!this.canGive(itemId, count)) {
       return this.reject(RejectReason.InventoryFull);
@@ -830,8 +1134,22 @@ export class SimWorld {
     if (price === 0 || count < 1 || this.count(itemId) < count) {
       return this.reject(RejectReason.MissingItem);
     }
-    this.inventory.tryRemove(itemId, count);
-    this.goldValue += price * count;
+    let remaining = count;
+    let payout = 0;
+    for (let i = this.inventory.capacity - 1; i >= 0 && remaining > 0; i -= 1) {
+      const slot = this.inventory.slot(i);
+      if (slot === null) {
+        continue;
+      }
+      if (slot.id !== itemId) {
+        continue;
+      }
+      const moved = Math.min(slot.count, remaining);
+      payout += qualityPrice(price, stackQuality(slot)) * moved;
+      this.inventory.tryRemoveFromSlot(i, moved);
+      remaining -= moved;
+    }
+    this.goldValue += payout;
     this.touch();
     return this.done(RejectReason.None, true);
   }
@@ -1140,7 +1458,7 @@ export class SimWorld {
       return this.reject(RejectReason.DayEnded);
     }
     const tile = this.rawTile(cell.x, cell.y);
-    if (tile === null || !this.inReach(cell) || tile.terrain !== terrain) {
+    if (tile === null || !this.inReach(cell) || !this.terrainMatches(tile.terrain, terrain)) {
       return this.reject(RejectReason.BadCell);
     }
     return null;
@@ -1170,35 +1488,15 @@ export class SimWorld {
 
   private commitMorning(): boolean {
     const captured = this.capture();
-    const nextCells: SaveTileDto[] = captured.cells.map((tile) => {
-      const terrain = this.rawTile(tile.x, tile.y)?.terrain ?? Terrain.Tree;
-      let growth = tile.growth;
-      if (
-        terrain === Terrain.Soil &&
-        tile.hasCrop &&
-        tile.watered &&
-        growth < this.growthLimit(tile.cropId)
-      ) {
-        growth += 1;
-      }
-      let fruit = tile.fruit;
-      if (terrain === Terrain.Bush && !fruit && captured.day + 1 >= tile.fruitReadyDay) {
-        fruit = true;
-      }
-      return {
-        x: tile.x,
-        y: tile.y,
-        tilled: tile.tilled,
-        watered: false,
-        hasCrop: tile.hasCrop,
-        growth,
-        cropId: tile.cropId,
-        fruit,
-        fruitReadyDay: tile.fruitReadyDay,
-      };
-    });
-
     const nextDay = captured.day + 1;
+    const seasonChanged = seasonOf(nextDay) !== seasonOf(captured.day);
+    const grown = captured.cells.map((tile) => this.growOvernight(tile, nextDay, seasonChanged));
+    const nextCells = this.sprinkle(grown);
+    const animalStep = advanceAnimals(this.animals, this.hay, this.random01);
+    let shippedGold = 0;
+    for (const stack of this.shipping) {
+      shippedGold += qualityPrice(this.sellPrice(stack.id), stack.quality) * stack.count;
+    }
     const next: SaveDto = {
       ...captured,
       openingStay: this.restToldValue ? false : captured.openingStay,
@@ -1208,7 +1506,13 @@ export class SimWorld {
         captured.rodGift === "ready" && (nextDay - 1) % 7 !== 0 ? "waitMerchant" : captured.rodGift,
       timeMinutes: 0,
       stamina: this.balance.staminaMax,
+      gold: captured.gold + shippedGold,
       cells: nextCells,
+      wateringCharges: this.wateringCharges,
+      hayCoop: animalStep.hay.coop,
+      hayBarn: animalStep.hay.barn,
+      animals: animalStep.animals,
+      shipping: [],
     };
 
     if (this.saveStorage !== null) {
@@ -1228,7 +1532,12 @@ export class SimWorld {
     for (let x = 0; x < SimWorld.width; x += 1) {
       for (let y = 0; y < SimWorld.height; y += 1) {
         const tile = this.rawTile(x, y);
-        if (tile === null || (tile.terrain !== Terrain.Soil && tile.terrain !== Terrain.Bush)) {
+        if (
+          tile === null ||
+          (tile.terrain !== Terrain.Soil &&
+            tile.terrain !== Terrain.Greenhouse &&
+            tile.terrain !== Terrain.Bush)
+        ) {
           continue;
         }
         cells.push({
@@ -1241,12 +1550,14 @@ export class SimWorld {
           cropId: tile.cropId,
           fruit: tile.fruit,
           fruitReadyDay: tile.fruitReadyDay,
+          regrowLeft: tile.regrowLeft,
+          sprinkler: tile.sprinkler,
         });
       }
     }
 
     return {
-      version: 4,
+      version: 5,
       day: this.dayValue,
       timeMinutes: this.timeMinutesValue,
       stamina: this.staminaValue,
@@ -1270,6 +1581,11 @@ export class SimWorld {
       inventory: new Map(),
       slots: this.inventory.capture(),
       cells,
+      wateringCharges: this.wateringCharges,
+      hayCoop: this.hay.coop,
+      hayBarn: this.hay.barn,
+      animals: this.animals.map((animal) => ({ ...animal })),
+      shipping: this.shipping.map((stack) => ({ ...stack })),
     };
   }
 
@@ -1296,7 +1612,19 @@ export class SimWorld {
           : (tile.cropId ?? "");
       cell.fruit = tile.fruit;
       cell.fruitReadyDay = tile.fruitReadyDay;
+      cell.regrowLeft = tile.regrowLeft ?? 0;
+      cell.sprinkler = tile.sprinkler ?? null;
     }
+    if (dto.wateringCharges !== undefined) {
+      this.wateringCharges = dto.wateringCharges;
+    }
+    this.hay = { coop: dto.hayCoop ?? 0, barn: dto.hayBarn ?? 0 };
+    this.animals = (dto.animals ?? []).map((animal) => ({ ...animal }));
+    this.shipping = (dto.shipping ?? []).map((stack) => ({ ...stack }));
+    this.animalSeq = this.animals.reduce((max, animal) => {
+      const parsed = Number.parseInt(animal.id.replace("animal-", ""), 10);
+      return Number.isFinite(parsed) ? Math.max(max, parsed + 1) : max;
+    }, 1);
   }
 
   private buildMap(): void {
@@ -1307,6 +1635,12 @@ export class SimWorld {
         if (x >= 1 && x <= 18 && y >= 3 && y <= 4) terrain = Terrain.Sand;
         if (x >= 4 && x <= 14 && y >= 5 && y <= 13) terrain = Terrain.Clearing;
         if (x >= 8 && x <= 11 && y >= 8 && y <= 11) terrain = Terrain.Soil;
+        if (x >= 12 && x <= 14 && y >= 10 && y <= 12) terrain = Terrain.Greenhouse;
+        if ((x === 6 || x === 7) && (y === 6 || y === 7)) terrain = Terrain.Pond;
+        if (x === SimWorld.coopCell.x && y === SimWorld.coopCell.y) terrain = Terrain.Coop;
+        if (x === SimWorld.barnCell.x && y === SimWorld.barnCell.y) terrain = Terrain.Barn;
+        if (x === SimWorld.shippingCell.x && y === SimWorld.shippingCell.y)
+          terrain = Terrain.Shipping;
         const tile = this.rawTile(x, y);
         if (tile !== null) {
           tile.terrain = terrain;
@@ -1492,9 +1826,9 @@ export class SimWorld {
     return crop !== null ? crop.growthDays : this.taroGrowthDays;
   }
 
-  private canGive(itemId: string, count: number): boolean {
+  private canGive(itemId: string, count: number, quality: ItemQuality = "normal"): boolean {
     const def = this.catalogData.find(itemId);
-    if (def === null || !this.inventory.canAdd(itemId, count, def.maxStack)) {
+    if (def === null || !this.inventory.canAdd(itemId, count, def.maxStack, quality)) {
       return false;
     }
     return !this.wouldUseReservedRodSlot(itemId, count, def.maxStack);
@@ -1525,12 +1859,170 @@ export class SimWorld {
     return empty - slotsNeeded < 1;
   }
 
-  private give(itemId: string, count: number): boolean {
+  private give(itemId: string, count: number, quality: ItemQuality = "normal"): boolean {
     const def = this.catalogData.require(itemId);
-    if (!this.canGive(itemId, count)) {
+    if (!this.canGive(itemId, count, quality)) {
       return false;
     }
-    return this.inventory.tryAdd(itemId, count, def.maxStack);
+    return this.inventory.tryAdd(itemId, count, def.maxStack, quality);
+  }
+
+  private placeAnimal(building: "coop" | "barn", requiredHome: string): CommandResult {
+    const held = this.heldDef;
+    if (held === null) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const kind = findAnimalKind(held.id);
+    if (kind === null) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (kind.home !== building || requiredHome !== building) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (this.animalCount(building) >= BUILDING_CAPACITY) {
+      return this.reject(RejectReason.BuildingFull);
+    }
+    if (!this.inventory.tryRemoveFromSlot(this.selectedSlotValue, 1)) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    this.animals.push({
+      id: `animal-${this.animalSeq}`,
+      kind: kind.id,
+      home: building,
+      friendship: 0,
+      mood: 128,
+      ageDays: 0,
+      daysSinceProduce: 0,
+      pettedToday: false,
+      productId: null,
+      productQuality: "normal",
+    });
+    this.animalSeq += 1;
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  private depositHay(home: "coop" | "barn"): CommandResult {
+    const slot = this.inventory.slot(this.selectedSlotValue);
+    if (slot === null) {
+      return this.reject(RejectReason.MissingItem);
+    }
+    const room = HAY_CAPACITY - this.hay[home];
+    if (room <= 0) {
+      return this.reject(RejectReason.BuildingFull);
+    }
+    const moved = Math.min(room, slot.count);
+    this.inventory.tryRemoveFromSlot(this.selectedSlotValue, moved);
+    this.hay[home] += moved;
+    this.touch();
+    return this.done(RejectReason.None, true);
+  }
+
+  private cropRules(crop: CropDef): CropRules {
+    return {
+      seasons: seasonsOrAll(crop.seasons),
+      growthDays: crop.growthDays,
+      regrowDays: crop.regrowDays,
+      minYield: crop.minYield,
+      extraChance: crop.extraChance,
+      greenhouseOnly: crop.greenhouseOnly,
+    };
+  }
+
+  private harvestAmount(crop: CropDef): number {
+    return crop.extraChance > 0 && this.random01() < crop.extraChance
+      ? crop.minYield + 1
+      : crop.minYield;
+  }
+
+  private isGreenhouse(tile: Tile): boolean {
+    return tile.terrain === Terrain.Greenhouse;
+  }
+
+  private isFarmSoil(tile: Tile): boolean {
+    return tile.terrain === Terrain.Soil || tile.terrain === Terrain.Greenhouse;
+  }
+
+  private terrainMatches(actual: Terrain, expected: Terrain): boolean {
+    if (expected === Terrain.Soil) {
+      return actual === Terrain.Soil || actual === Terrain.Greenhouse;
+    }
+    return actual === expected;
+  }
+
+  private growOvernight(tile: SaveTileDto, nextDay: number, seasonChanged: boolean): SaveTileDto {
+    const terrain = this.rawTile(tile.x, tile.y)?.terrain ?? Terrain.Tree;
+    const greenhouse = terrain === Terrain.Greenhouse;
+    const farm = terrain === Terrain.Soil || greenhouse;
+    let growth = tile.growth;
+    let hasCrop = tile.hasCrop;
+    let cropId = tile.cropId ?? "";
+    let regrowLeft = tile.regrowLeft ?? 0;
+    if (hasCrop && cropId.length === 0) {
+      cropId = "taro";
+    }
+    const crop = hasCrop ? this.catalogData.findCrop(cropId) : null;
+    if (farm && crop !== null && tile.watered) {
+      if (growth < crop.growthDays) {
+        growth += 1;
+      } else if (regrowLeft > 0) {
+        regrowLeft -= 1;
+      }
+    }
+    if (
+      farm &&
+      crop !== null &&
+      seasonChanged &&
+      !cropSurvives(this.cropRules(crop), nextDay, greenhouse)
+    ) {
+      hasCrop = false;
+      growth = 0;
+      cropId = "";
+      regrowLeft = 0;
+    }
+    let fruit = tile.fruit;
+    if (terrain === Terrain.Bush && !fruit && nextDay >= tile.fruitReadyDay) {
+      fruit = true;
+    }
+    return {
+      x: tile.x,
+      y: tile.y,
+      tilled: tile.tilled,
+      watered: false,
+      hasCrop,
+      growth,
+      cropId: cropId.length === 0 ? null : cropId,
+      fruit,
+      fruitReadyDay: tile.fruitReadyDay,
+      regrowLeft,
+      sprinkler: tile.sprinkler ?? null,
+    };
+  }
+
+  private sprinkle(cells: readonly SaveTileDto[]): SaveTileDto[] {
+    const watered = new Set<string>();
+    for (const tile of cells) {
+      if (tile.sprinkler === undefined || tile.sprinkler === null || tile.sprinkler.length === 0) {
+        continue;
+      }
+      const def = this.catalogData.find(tile.sprinkler);
+      const place = def !== null ? findBehavior(def, "placeable") : null;
+      const tier = parseSprinklerTier(place?.home ?? "");
+      if (tier === null) {
+        continue;
+      }
+      for (const offset of sprinklerOffsets(tier)) {
+        watered.add(`${tile.x + offset.x},${tile.y + offset.y}`);
+      }
+    }
+    return cells.map((tile) => {
+      const terrain = this.rawTile(tile.x, tile.y)?.terrain;
+      const farm = terrain === Terrain.Soil || terrain === Terrain.Greenhouse;
+      if (!farm || !tile.tilled || !watered.has(`${tile.x},${tile.y}`)) {
+        return tile;
+      }
+      return { ...tile, watered: true };
+    });
   }
 
   private restoreInventory(dto: SaveDto): void {
@@ -1594,6 +2086,8 @@ export class SimWorld {
         cropId: "",
         fruit: false,
         fruitReadyDay: 1,
+        regrowLeft: 0,
+        sprinkler: null,
       }
     );
   }
@@ -1645,6 +2139,18 @@ export class SimDebug {
 
   public waterAll(): void {
     this.world.debugWaterAll();
+  }
+
+  public setDay(day: number): void {
+    this.world.debugSetDay(day);
+  }
+
+  public fillCan(): void {
+    this.world.debugSetWatering(this.world.wateringCapacity);
+  }
+
+  public addHay(home: "coop" | "barn", count: number): void {
+    this.world.debugAddHay(home, count);
   }
 
   public growAllCrops(): void {
@@ -1738,6 +2244,12 @@ function reasonKey(reason: RejectReason): string {
       return "dayEnded";
     case RejectReason.SaveFailed:
       return "saveFailed";
+    case RejectReason.EmptyCan:
+      return "emptyCan";
+    case RejectReason.OutOfSeason:
+      return "outOfSeason";
+    case RejectReason.BuildingFull:
+      return "buildingFull";
     case RejectReason.None:
       return "";
   }
@@ -1756,10 +2268,10 @@ function parseSaveDto(raw: unknown): SaveDto {
     if (!isRecord(entry)) {
       throw new Error("Invalid save slot.");
     }
-    return {
-      id: readString(entry, "id"),
-      count: readInt(entry, "count"),
-    };
+    const quality = parseQuality(readString(entry, "quality"));
+    return quality === "normal"
+      ? { id: readString(entry, "id"), count: readInt(entry, "count") }
+      : { id: readString(entry, "id"), count: readInt(entry, "count"), quality };
   });
 
   const rawCells = raw["cells"] !== undefined ? readArray(raw, "cells", "save") : [];
@@ -1777,10 +2289,12 @@ function parseSaveDto(raw: unknown): SaveDto {
       cropId: readOptionalString(entry, "cropId"),
       fruit: readBoolean(entry, "fruit"),
       fruitReadyDay: readInt(entry, "fruitReadyDay", 1),
+      regrowLeft: readInt(entry, "regrowLeft"),
+      sprinkler: readOptionalString(entry, "sprinkler"),
     };
   });
 
-  return {
+  const dto: SaveDto = {
     version,
     day: readInt(raw, "day", 1),
     timeMinutes: readInt(raw, "timeMinutes"),
@@ -1806,6 +2320,71 @@ function parseSaveDto(raw: unknown): SaveDto {
     slots,
     cells,
   };
+  if (raw["wateringCharges"] !== undefined) {
+    dto.wateringCharges = readInt(raw, "wateringCharges");
+  }
+  if (raw["hayCoop"] !== undefined) {
+    dto.hayCoop = readInt(raw, "hayCoop");
+  }
+  if (raw["hayBarn"] !== undefined) {
+    dto.hayBarn = readInt(raw, "hayBarn");
+  }
+  const animals = parseAnimals(raw["animals"]);
+  if (animals !== undefined) {
+    dto.animals = animals;
+  }
+  const shipping = parseGoods(raw["shipping"]);
+  if (shipping !== undefined) {
+    dto.shipping = shipping;
+  }
+  return dto;
+}
+
+function parseAnimals(raw: unknown): SaveDto["animals"] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const animals: NonNullable<SaveDto["animals"]>[number][] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const home = readString(entry, "home");
+    if (home !== "coop" && home !== "barn") {
+      continue;
+    }
+    animals.push({
+      id: readString(entry, "id"),
+      kind: readString(entry, "kind"),
+      home,
+      friendship: readInt(entry, "friendship"),
+      mood: readInt(entry, "mood", 128),
+      ageDays: readInt(entry, "ageDays"),
+      daysSinceProduce: readInt(entry, "daysSinceProduce"),
+      pettedToday: readBoolean(entry, "pettedToday"),
+      productId: readOptionalString(entry, "productId"),
+      productQuality: parseQuality(readString(entry, "productQuality")),
+    });
+  }
+  return animals;
+}
+
+function parseGoods(raw: unknown): SaveDto["shipping"] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const goods: NonNullable<SaveDto["shipping"]>[number][] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    goods.push({
+      id: readString(entry, "id"),
+      count: readInt(entry, "count"),
+      quality: parseQuality(readString(entry, "quality")),
+    });
+  }
+  return goods;
 }
 
 function serializeSaveDto(dto: SaveDto): string {
@@ -1839,6 +2418,11 @@ function serializeSaveDto(dto: SaveDto): string {
       inventory: inventoryRecord,
       slots: dto.slots,
       cells: dto.cells,
+      wateringCharges: dto.wateringCharges ?? 0,
+      hayCoop: dto.hayCoop ?? 0,
+      hayBarn: dto.hayBarn ?? 0,
+      animals: dto.animals ?? [],
+      shipping: dto.shipping ?? [],
     },
     null,
     2,
