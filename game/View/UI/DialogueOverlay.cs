@@ -92,7 +92,7 @@ public partial class DialogueOverlay : Control
 
         var bottomRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End };
         bottomRow.AddThemeConstantOverride("separation", 8);
-        bottomRow.AddChild(UiTheme.MakeKeycap("E", dark: true, fontSize: 13));
+        bottomRow.AddChild(UiTheme.MakeKeycap("空格", dark: true, fontSize: 13));
         _continueButton = UiTheme.MakeButton("", primary: true, fontSize: 16);
         _continueButton.CustomMinimumSize = new Vector2(128, 36);
         _continueButton.Pressed += () => ContinueRequested?.Invoke();
