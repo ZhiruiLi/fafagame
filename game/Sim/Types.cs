@@ -1,13 +1,5 @@
 namespace Fafagame.Sim;
 
-public enum ItemId
-{
-    Fruit,
-    Fish,
-    TaroSeed,
-    Taro,
-}
-
 public enum RejectReason
 {
     None,
@@ -19,6 +11,7 @@ public enum RejectReason
     MerchantAbsent,
     NotEnoughGold,
     MissingItem,
+    InventoryFull,
     AlreadyFishing,
     DayEnded,
     SaveFailed,

@@ -12,6 +12,7 @@ public enum IconKind
     Fruit,
     Fish,
     Taro,
+    Bag,
     Coin,
     Stamina,
     Sun,
@@ -19,6 +20,26 @@ public enum IconKind
     Merchant,
     Tent,
     Alert,
+}
+
+public static class ItemIcons
+{
+    private static readonly Dictionary<string, IconKind> Map = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["hoe"] = IconKind.Hoe,
+        ["can"] = IconKind.Can,
+        ["rod"] = IconKind.Rod,
+        ["hand"] = IconKind.Hand,
+        ["seed"] = IconKind.Seed,
+        ["fruit"] = IconKind.Fruit,
+        ["fish"] = IconKind.Fish,
+        ["taro"] = IconKind.Taro,
+        ["bag"] = IconKind.Bag,
+        ["coin"] = IconKind.Coin,
+    };
+
+    public static IconKind Resolve(string icon) =>
+        Map.TryGetValue(icon ?? "", out var kind) ? kind : IconKind.Alert;
 }
 
 public partial class UiIcon : Control
@@ -119,6 +140,12 @@ public partial class UiIcon : Control
                 DrawLine(c + new Vector2(-r * 0.35f, r * 0.2f), c + new Vector2(r * 0.35f, r * 0.2f), UiTheme.TerracottaDeep, s * 0.08f, true);
                 DrawCircle(c + new Vector2(-r * 0.22f, -r * 0.42f), r * 0.3f, UiTheme.Leaf);
                 DrawCircle(c + new Vector2(r * 0.22f, -r * 0.42f), r * 0.28f, UiTheme.LeafBright);
+                break;
+
+            case IconKind.Bag:
+                DrawRect(new Rect2(c.X - r * 0.55f, c.Y - r * 0.15f, r * 1.1f, r * 0.85f), new Color("#8A5A3A"));
+                DrawArc(c + new Vector2(0, -r * 0.15f), r * 0.42f, Mathf.Pi, Mathf.Tau, 16, UiTheme.Terracotta, s * 0.12f, true);
+                DrawLine(c + new Vector2(-r * 0.22f, -r * 0.15f), c + new Vector2(r * 0.22f, -r * 0.15f), new Color("#F4E2C4"), s * 0.08f, true);
                 break;
 
             case IconKind.Coin:

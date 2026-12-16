@@ -41,12 +41,13 @@ public static class Props
         return root;
     }
 
-    public static void ShowTool(Node3D farmer, int tool)
+    public static void ShowTool(Node3D farmer, string? action)
     {
         var socket = farmer.FindChild("Tool", recursive: true, owned: false);
         if (socket == null) return;
-        for (var i = 0; i < socket.GetChildCount(); i++)
-            socket.GetChild<Node3D>(i).Visible = i == tool;
+        string[] visuals = { "till", "water", "fish" };
+        for (var i = 0; i < socket.GetChildCount() && i < visuals.Length; i++)
+            socket.GetChild<Node3D>(i).Visible = visuals[i] == action;
     }
 
     public static void AnimateSwing(Node3D farmer, float swingProgress)

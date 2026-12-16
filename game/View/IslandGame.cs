@@ -21,7 +21,7 @@ public partial class IslandGame : Node3D
     private Node3D _biteAlert = null!;
     private readonly List<ClayParticle> _particles = new();
     private readonly List<WorldBadgeSpec> _badgeBuffer = new(4);
-    private int _tool;
+    private int _selectedSlot;
     private int _seenRevision = -1;
     private bool _merchantShown;
     private FishPhase _fish = FishPhase.None;
@@ -104,20 +104,21 @@ public partial class IslandGame : Node3D
 
         _ui = new UiRoot();
         AddChild(_ui);
-        _ui.Hud.ToolSelected += SelectTool;
+        _ui.Hud.SlotSelected += SelectSlot;
         _ui.Hud.BagRequested += () => _ui.ToggleBag(_world);
         _ui.DialogueFinished += () =>
         {
             if (_world.MerchantPresent)
                 _ui.OpenShop(_world);
         };
-        _ui.Modals.BuySeedRequested += OnBuySeed;
+        _ui.Modals.BuyRequested += OnBuyItem;
         _ui.Modals.SellRequested += OnSellItem;
-        _ui.Modals.EatRequested += OnEatItem;
+        _ui.Modals.EatSlotRequested += OnEatSlot;
+        _ui.Modals.SlotActivated += ActivateBagSlot;
         if (failed) _ui.Toasts.Push(_world.Text.LoadFailed, IconKind.Alert, UiTheme.Berry);
 
         RefreshDynamic();
-        Props.ShowTool(_farmer, _tool);
+        ShowHeldTool();
     }
 
     public override void _Process(double delta)
@@ -137,7 +138,7 @@ public partial class IslandGame : Node3D
             var dayBefore = _world.Day;
             var tick = _world.AdvanceClock(delta);
             if (!tick.Ok)
-                _ui.Toasts.Push(_world.Describe(tick.Reason), IconKind.Alert, UiTheme.Berry);
+                ShowFailure(tick.Reason);
             else if (_world.Day > dayBefore)
                 OnDayAdvanced(forcedByNight: true);
         }
@@ -151,9 +152,9 @@ public partial class IslandGame : Node3D
             RefreshDynamic();
             _ui.Modals.RefreshActive(_world);
         }
-        _ui.Hud.Refresh(_world, _tool, ComputeGuideText(), blocking, _ui.IsDialogueOpen);
+        _ui.Hud.Refresh(_world, ComputeGuideText(), blocking, _ui.IsDialogueOpen);
         Bob((float)delta);
-        Props.ShowTool(_farmer, _tool);
+        ShowHeldTool();
 
         if (_shotPath != null && _frames == 24)
         {
@@ -191,10 +192,8 @@ public partial class IslandGame : Node3D
             }
             if (!_ui.IsBlockingWorld)
             {
-                if (key.Keycode == Key.Key1) SelectTool(0);
-                if (key.Keycode == Key.Key2) SelectTool(1);
-                if (key.Keycode == Key.Key3) SelectTool(2);
-                if (key.Keycode == Key.Key4) SelectTool(3);
+                if (key.Keycode >= Key.Key1 && key.Keycode <= Key.Key9)
+                    SelectSlot((int)(key.Keycode - Key.Key1));
             }
         }
         if (@event is InputEventMouseButton mouse && mouse.Pressed)
@@ -203,16 +202,50 @@ public partial class IslandGame : Node3D
             if (mouse.ButtonIndex == MouseButton.Left && !_ui.IsBlockingWorld)
                 Use(fromKeyboard: false);
             else if (!_ui.IsBlockingWorld && mouse.ButtonIndex == MouseButton.WheelUp)
-                SelectTool((_tool + 3) % 4);
+                SelectSlot(_world.SelectedSlot - 1);
             else if (!_ui.IsBlockingWorld && mouse.ButtonIndex == MouseButton.WheelDown)
-                SelectTool((_tool + 1) % 4);
+                SelectSlot(_world.SelectedSlot + 1);
         }
     }
 
-    private void SelectTool(int tool)
+    private void SelectSlot(int slot)
     {
-        _tool = Math.Clamp(tool, 0, 3);
-        Props.ShowTool(_farmer, _tool);
+        var count = Math.Max(1, _world.HotbarSlots);
+        var index = ((slot % count) + count) % count;
+        _world.SelectSlot(index);
+        _selectedSlot = index;
+        ShowHeldTool();
+    }
+
+    private void ActivateBagSlot(int slot)
+    {
+        _world.ActivateBagSlot(slot);
+        _selectedSlot = _world.SelectedSlot;
+        ShowHeldTool();
+        _ui.Modals.RefreshActive(_world);
+    }
+
+    private void ShowHeldTool()
+    {
+        var stack = _world.Bag.Slot(_world.SelectedSlot);
+        string? action = null;
+        if (stack != null && _world.Catalog.Find(stack.Id) is { } def && def.TryGet<ToolBehavior>(out var tool))
+            action = tool.Action;
+        Props.ShowTool(_farmer, action);
+    }
+
+    private string HeldAction()
+    {
+        var stack = _world.Bag.Slot(_world.SelectedSlot);
+        if (stack != null && _world.Catalog.Find(stack.Id) is { } def && def.TryGet<ToolBehavior>(out var tool))
+            return tool.Action;
+        return "";
+    }
+
+    private bool HoldingSeed()
+    {
+        var stack = _world.Bag.Slot(_world.SelectedSlot);
+        return stack != null && _world.Catalog.Find(stack.Id) is { } def && def.TryGet<SeedBehavior>(out _);
     }
 
     private void Move(float delta)
@@ -247,10 +280,7 @@ public partial class IslandGame : Node3D
             return;
         }
         if (_fish != FishPhase.None)
-        {
-            PopupAtWorld(_bobber.GlobalPosition, _world.Describe(RejectReason.AlreadyFishing), Colors.White, IconKind.Rod);
             return;
-        }
 
         var playerCell = PlayerCell();
         if (fromKeyboard && playerCell == SimWorld.TentCell)
@@ -271,7 +301,6 @@ public partial class IslandGame : Node3D
             if (!InReach(playerCell, mouseCell))
             {
                 FaceCell(mouseCell);
-                PopupAtCell(mouseCell, _world.Text.Feedback.OutOfRange, new Color("#FFD2B8"), IconKind.Alert);
                 return;
             }
             target = mouseCell;
@@ -282,8 +311,6 @@ public partial class IslandGame : Node3D
 
     private void PerformOnCell(Cell playerCell, Cell cell)
     {
-        var fb = _world.Text.Feedback;
-        var prevStamina = _world.Stamina;
         var prevDay = _world.Day;
 
         if (cell != playerCell) FaceCell(cell);
@@ -292,8 +319,6 @@ public partial class IslandGame : Node3D
         {
             if (playerCell == SimWorld.TentCell)
                 TrySleepAtTent();
-            else
-                PopupAtCell(cell, fb.EnterTentToSleep, UiTheme.CreamText, IconKind.Tent);
             return;
         }
 
@@ -304,7 +329,7 @@ public partial class IslandGame : Node3D
             if (talk.Ok && talk.Lines.Count > 0)
                 _ui.StartDialogue(_world.Text.Prompts.MerchantName, talk.Lines, _world.Text.Continue);
             else if (!talk.Ok)
-                ShowFailure(cell, talk.Reason);
+                ShowFailure(talk.Reason);
             return;
         }
 
@@ -313,20 +338,16 @@ public partial class IslandGame : Node3D
         {
             TriggerSwing();
             if (!_world.FruitReady(cell))
-            {
-                PopupAtCell(cell, fb.BushEmpty, new Color("#FFE4B5"), IconKind.Fruit);
                 return;
-            }
             var forage = _world.Forage(cell);
             if (forage.Ok)
             {
                 SpawnBurst(Center(cell) + new Vector3(0, 0.35f, 0), Palette.Berry, 6);
-                PopupAtCell(cell, fb.Foraged, new Color("#C8F7B5"), IconKind.Fruit);
                 CheckRollover(prevDay);
             }
             else
             {
-                ShowFailure(cell, forage.Reason);
+                ShowFailure(forage.Reason);
             }
             return;
         }
@@ -338,40 +359,32 @@ public partial class IslandGame : Node3D
             if (harvest.Ok)
             {
                 SpawnBurst(Center(cell) + new Vector3(0, 0.25f, 0), Palette.Clay, 8);
-                PopupAtCell(cell, fb.Harvested, new Color("#FFE89E"), IconKind.Taro);
-                _ui.Toasts.Push(fb.Harvested, IconKind.Taro, UiTheme.Terracotta);
                 CheckRollover(prevDay);
             }
             else
             {
-                ShowFailure(cell, harvest.Reason);
+                ShowFailure(harvest.Reason);
             }
             return;
         }
 
         if (terrain == Terrain.Soil)
         {
-            HandleSoilAction(cell, prevStamina, prevDay);
+            HandleSoilAction(cell, prevDay);
             return;
         }
 
         if (terrain is Terrain.Fishing or Terrain.Water)
         {
-            if (_tool != 2)
-            {
-                PopupAtCell(cell, fb.UseRodToFish, new Color("#CBE8EE"), IconKind.Rod);
+            if (HeldAction() != "fish")
                 return;
-            }
             var fishTarget = cell;
             if (terrain == Terrain.Water)
             {
                 if (InReach(playerCell, SimWorld.FishingCell))
                     fishTarget = SimWorld.FishingCell;
                 else
-                {
-                    PopupAtCell(cell, fb.FishAtPier, new Color("#CBE8EE"), IconKind.Rod);
                     return;
-                }
             }
             FaceCell(fishTarget);
             TriggerSwing();
@@ -380,7 +393,6 @@ public partial class IslandGame : Node3D
             {
                 StartFish();
                 SpawnBurst(FishBobberHome(), Palette.Sea, 6);
-                PopupAtWorld(FishBobberHome(), string.Format(fb.CastRod, prevStamina - _world.Stamina), new Color("#CBE8EE"), IconKind.Rod);
             }
             else if (_world.Day > prevDay)
             {
@@ -388,89 +400,55 @@ public partial class IslandGame : Node3D
             }
             else if (!cast.Ok)
             {
-                ShowFailure(fishTarget, cast.Reason);
+                ShowFailure(cast.Reason);
             }
             return;
         }
 
         TriggerSwing();
-        PopupAtCell(cell, _world.Describe(RejectReason.BadCell), new Color("#FFD2B8"));
     }
 
-    private void HandleSoilAction(Cell cell, int prevStamina, int prevDay)
+    private void HandleSoilAction(Cell cell, int prevDay)
     {
-        var fb = _world.Text.Feedback;
-        if (_tool == 0)
+        var action = HeldAction();
+        if (action == "till" && !_world.IsTilled(cell))
         {
-            if (!_world.IsTilled(cell))
+            TriggerSwing();
+            var till = _world.Till(cell);
+            if (till.Ok)
             {
-                TriggerSwing();
-                var till = _world.Till(cell);
-                if (till.Ok)
-                {
-                    SpawnBurst(Center(cell) + new Vector3(0, 0.12f, 0), Palette.Dirt, 7);
-                    PopupAtCell(cell, string.Format(fb.Tilled, prevStamina - _world.Stamina), new Color("#FFE89E"), IconKind.Hoe);
-                    CheckRollover(prevDay);
-                }
-                else
-                {
-                    ShowFailure(cell, till.Reason);
-                }
-                return;
+                SpawnBurst(Center(cell) + new Vector3(0, 0.12f, 0), Palette.Dirt, 7);
+                CheckRollover(prevDay);
             }
-            if (!_world.HasCrop(cell))
+            else
             {
-                PlantSeedOnCell(cell, prevDay);
-                return;
+                ShowFailure(till.Reason);
             }
-            ShowCropProgressHint(cell);
             return;
         }
 
-        if (_tool == 1)
+        if (HoldingSeed() && _world.IsTilled(cell) && !_world.HasCrop(cell))
         {
-            if (!_world.IsTilled(cell))
-            {
-                PopupAtCell(cell, fb.TillFirst, new Color("#FFE4B5"), IconKind.Hoe);
+            PlantSeedOnCell(cell, prevDay);
+            return;
+        }
+
+        if (action == "water")
+        {
+            if (!_world.IsTilled(cell) || _world.IsWatered(cell))
                 return;
-            }
-            if (_world.IsWatered(cell))
-            {
-                PopupAtCell(cell, fb.AlreadyWatered, new Color("#CBE8EE"), IconKind.Can);
-                return;
-            }
             TriggerSwing();
             var water = _world.Water(cell);
             if (water.Ok)
             {
                 SpawnBurst(Center(cell) + new Vector3(0, 0.16f, 0), Palette.Sea, 8);
-                PopupAtCell(cell, string.Format(fb.Watered, prevStamina - _world.Stamina), new Color("#B5EAFF"), IconKind.Can);
                 CheckRollover(prevDay);
             }
             else
             {
-                ShowFailure(cell, water.Reason);
+                ShowFailure(water.Reason);
             }
-            return;
         }
-
-        if (_tool == 3)
-        {
-            if (!_world.IsTilled(cell))
-            {
-                PopupAtCell(cell, fb.TillFirst, new Color("#FFE4B5"), IconKind.Hoe);
-                return;
-            }
-            if (!_world.HasCrop(cell))
-            {
-                PlantSeedOnCell(cell, prevDay);
-                return;
-            }
-            ShowCropProgressHint(cell);
-            return;
-        }
-
-        PopupAtCell(cell, fb.FishAtPier, new Color("#CBE8EE"), IconKind.Rod);
     }
 
     private void PlantSeedOnCell(Cell cell, int prevDay)
@@ -480,23 +458,12 @@ public partial class IslandGame : Node3D
         if (plant.Ok)
         {
             SpawnBurst(Center(cell) + new Vector3(0, 0.16f, 0), Palette.LeafLight, 6);
-            PopupAtCell(cell, string.Format(_world.Text.Feedback.Planted, _world.Count(ItemId.TaroSeed)), new Color("#C8F7B5"), IconKind.Seed);
             CheckRollover(prevDay);
         }
         else
         {
-            ShowFailure(cell, plant.Reason);
+            ShowFailure(plant.Reason);
         }
-    }
-
-    private void ShowCropProgressHint(Cell cell)
-    {
-        var fb = _world.Text.Feedback;
-        var growth = _world.GrowthAt(cell);
-        var msg = _world.IsWatered(cell)
-            ? string.Format(fb.CropWatered, growth, _world.TaroGrowthDays)
-            : string.Format(fb.CropNeedsWater, growth, _world.TaroGrowthDays);
-        PopupAtCell(cell, msg, new Color("#FFE89E"), IconKind.Taro);
     }
 
     private void TrySleepAtTent()
@@ -506,7 +473,7 @@ public partial class IslandGame : Node3D
         if (sleep.Ok)
             OnDayAdvanced(forcedByNight: false);
         else
-            ShowFailure(SimWorld.TentCell, sleep.Reason);
+            ShowFailure(sleep.Reason);
     }
 
     private void CheckRollover(int prevDay)
@@ -521,58 +488,54 @@ public partial class IslandGame : Node3D
         _body.Rotation = Vector3.Zero;
         SyncPoseToSim();
         SpawnBurst(_body.Position + new Vector3(0, 0.7f, 0), new Color("#FFF1C9"), 8);
-        var message = forcedByNight
-            ? string.Format(_world.Text.Reasons.GetValueOrDefault("dayEnded", _world.Text.Feedback.Slept), _world.Day)
-            : string.Format(_world.Text.Feedback.Slept, _world.Day);
-        _ui.Toasts.Push(message, IconKind.Sun, UiTheme.Leaf);
+        _ = forcedByNight;
     }
 
-    private void OnBuySeed()
+    private void OnBuyItem(string itemId)
     {
-        var prevGold = _world.Gold;
-        var res = _world.BuySeed(1);
-        if (res.Ok)
-            _ui.Toasts.Push(string.Format(_world.Text.Feedback.BoughtSeed, prevGold - _world.Gold), IconKind.Seed, UiTheme.Leaf);
-        else
-            _ui.Toasts.Push(_world.Describe(res.Reason), IconKind.Alert, UiTheme.Berry);
+        var res = _world.Buy(itemId, 1);
+        if (!res.Ok)
+            ShowFailure(res.Reason);
         _ui.Modals.RefreshActive(_world);
     }
 
-    private void OnSellItem(ItemId item, int count)
+    private void OnSellItem(string itemId, int count)
     {
-        var prevGold = _world.Gold;
-        var res = _world.Sell(item, count);
-        if (res.Ok)
-            _ui.Toasts.Push(string.Format(_world.Text.Feedback.Sold, _world.Gold - prevGold), IconKind.Coin, UiTheme.Gold);
-        else
-            _ui.Toasts.Push(_world.Describe(res.Reason), IconKind.Alert, UiTheme.Berry);
+        var res = _world.Sell(itemId, count);
+        if (!res.Ok)
+            ShowFailure(res.Reason);
         _ui.Modals.RefreshActive(_world);
     }
 
-    private void OnEatItem(ItemId item)
+    private void OnEatSlot(int slot)
     {
-        var prevStamina = _world.Stamina;
-        var res = _world.Eat(item);
+        var res = _world.EatSlot(slot);
         if (res.Ok)
-        {
-            var gained = _world.Stamina - prevStamina;
-            var msg = string.Format(_world.Text.Feedback.Ate, gained);
-            _ui.Toasts.Push(msg, IconKind.Stamina, UiTheme.Leaf);
-            PopupAtWorld(_body.GlobalPosition + new Vector3(0, 1.25f, 0), msg, new Color("#C8F7B5"), IconKind.Stamina);
             SpawnBurst(_body.GlobalPosition + new Vector3(0, 0.8f, 0), Palette.LeafLight, 6);
-        }
         else
-        {
-            _ui.Toasts.Push(_world.Describe(res.Reason), IconKind.Alert, UiTheme.Berry);
-        }
+            ShowFailure(res.Reason);
         _ui.Modals.RefreshActive(_world);
     }
 
-    private void ShowFailure(Cell cell, RejectReason reason)
+    private void ShowFailure(RejectReason reason)
     {
-        var text = _world.Describe(reason);
-        PopupAtCell(cell, text, new Color("#FFB89E"), IconKind.Alert);
-        _ui.Toasts.Push(text, IconKind.Alert, UiTheme.Berry);
+        switch (reason)
+        {
+            case RejectReason.NotEnoughStamina:
+                _ui.Hud.Cue(HudCue.Stamina, denied: true);
+                break;
+            case RejectReason.NotEnoughGold:
+                _ui.Hud.Cue(HudCue.Gold, denied: true);
+                break;
+            case RejectReason.MissingSeed:
+            case RejectReason.MissingItem:
+            case RejectReason.InventoryFull:
+                _ui.Hud.Cue(HudCue.Hotbar, denied: true);
+                break;
+            case RejectReason.SaveFailed:
+                _ui.Toasts.Push(_world.Text.SaveFailed, IconKind.Alert, UiTheme.Berry);
+                break;
+        }
     }
 
     private void StartFish()
@@ -645,19 +608,9 @@ public partial class IslandGame : Node3D
         _biteAlert.Visible = false;
         TriggerSwing();
         if (result.Ok && hooked)
-        {
             SpawnBurst(spot + new Vector3(0, 0.15f, 0), Palette.Sea, 9);
-            PopupAtWorld(spot + new Vector3(0, 0.3f, 0), _world.Text.Feedback.FishCaught, new Color("#C8F7B5"), IconKind.Fish);
-            _ui.Toasts.Push(_world.Text.Feedback.FishCaught, IconKind.Fish, UiTheme.Sea);
-        }
-        else if (result.Ok)
-        {
-            PopupAtWorld(spot + new Vector3(0, 0.2f, 0), _world.Text.Feedback.FishMissed, new Color("#FFD2B8"), IconKind.Alert);
-        }
-        else
-        {
-            _ui.Toasts.Push(_world.Describe(result.Reason), IconKind.Alert, UiTheme.Berry);
-        }
+        else if (!result.Ok)
+            ShowFailure(result.Reason);
     }
 
     private void UpdateWorldIndicators()
@@ -803,7 +756,6 @@ public partial class IslandGame : Node3D
     private string DescribeCellAction(Cell player, Cell cell, out bool actionable, out IconKind? icon)
     {
         var p = _world.Text.Prompts;
-        var costs = _world.Costs;
         actionable = true;
         icon = null;
 
@@ -824,69 +776,55 @@ public partial class IslandGame : Node3D
         if (terrain == Terrain.Bush)
         {
             icon = IconKind.Fruit;
-            if (_world.FruitReady(cell)) return string.Format(p.Forage, costs.Forage);
+            if (_world.FruitReady(cell)) return p.Forage;
             actionable = false;
             return p.BushRegrow;
         }
         if (_world.HasCrop(cell) && _world.GrowthAt(cell) >= _world.TaroGrowthDays)
         {
             icon = IconKind.Taro;
-            return string.Format(p.Harvest, costs.Harvest);
+            return p.Harvest;
         }
 
         if (terrain == Terrain.Soil)
         {
-            if (_tool == 0)
+            var action = HeldAction();
+            if (action == "till" && !_world.IsTilled(cell))
             {
-                if (!_world.IsTilled(cell))
-                {
-                    icon = IconKind.Hoe;
-                    return string.Format(p.Till, costs.Till);
-                }
-                if (!_world.HasCrop(cell))
-                {
-                    icon = IconKind.Seed;
-                    return string.Format(p.Plant, _world.Count(ItemId.TaroSeed), costs.Plant);
-                }
+                icon = IconKind.Hoe;
+                return p.Till;
             }
-            else if (_tool == 1)
-            {
-                if (_world.IsTilled(cell) && !_world.IsWatered(cell))
-                {
-                    icon = IconKind.Can;
-                    return string.Format(p.Water, costs.Water);
-                }
-                if (!_world.IsTilled(cell))
-                {
-                    actionable = false;
-                    icon = IconKind.Hoe;
-                    return _world.Text.Feedback.TillFirst;
-                }
-            }
-            else if (_tool == 3 && _world.IsTilled(cell) && !_world.HasCrop(cell))
+            if (HoldingSeed() && _world.IsTilled(cell) && !_world.HasCrop(cell))
             {
                 icon = IconKind.Seed;
-                return string.Format(p.Plant, _world.Count(ItemId.TaroSeed), costs.Plant);
+                return p.Plant;
             }
-
+            if (action == "water" && _world.IsTilled(cell) && !_world.IsWatered(cell))
+            {
+                icon = IconKind.Can;
+                return p.Water;
+            }
+            if (action == "water" && !_world.IsTilled(cell))
+            {
+                actionable = false;
+                icon = IconKind.Hoe;
+                return _world.Text.Feedback.TillFirst;
+            }
             if (_world.HasCrop(cell))
             {
                 actionable = false;
                 icon = IconKind.Taro;
-                var state = _world.IsWatered(cell)
-                    ? _world.Text.Feedback.AlreadyWatered
-                    : string.Format(p.Water, costs.Water);
-                return string.Format(p.CropGrowing, _world.GrowthAt(cell), _world.TaroGrowthDays, state);
+                return "";
             }
         }
 
         if (terrain is Terrain.Fishing or Terrain.Water)
         {
             icon = IconKind.Rod;
-            if (_tool == 2 && (terrain == Terrain.Fishing || InReach(player, SimWorld.FishingCell)))
-                return string.Format(p.Fish, costs.Fish);
+            if (HeldAction() == "fish" && (terrain == Terrain.Fishing || InReach(player, SimWorld.FishingCell)))
+                return p.Fish;
             actionable = false;
-            return _tool == 2 ? _world.Text.Feedback.FishAtPier : _world.Text.Feedback.UseRodToFish;
+            return HeldAction() == "fish" ? _world.Text.Feedback.FishAtPier : _world.Text.Feedback.UseRodToFish;
         }
 
         actionable = false;
@@ -917,7 +855,7 @@ public partial class IslandGame : Node3D
         if (anyMature) return p.GuideHarvestReady;
         if (_world.Stamina <= 24) return p.GuideLowStamina;
         if (anyUnwatered) return p.GuideWaterCrops;
-        if (!anyCrop && _world.Count(ItemId.TaroSeed) > 0) return p.GuideTillAndPlant;
+        if (!anyCrop && _world.Count("taro_seed") > 0) return p.GuideTillAndPlant;
         return string.Format(p.GuideExplore, _world.NextMerchantDay);
     }
 
@@ -1004,12 +942,6 @@ public partial class IslandGame : Node3D
                 _rng.RandfRange(0.32f, 0.48f)));
         }
     }
-
-    private void PopupAtCell(Cell cell, string message, Color color, IconKind? icon = null) =>
-        PopupAtWorld(Center(cell) + new Vector3(0, 0.65f, 0), message, color, icon);
-
-    private void PopupAtWorld(Vector3 worldPos, string message, Color color, IconKind? icon = null) =>
-        _ui.Indicators.SpawnFloatingAtWorld(_camera, worldPos, message, color, icon);
 
     private void FaceCell(Cell cell)
     {
@@ -1162,8 +1094,8 @@ public partial class IslandGame : Node3D
             {
                 _body.Position = Center(new Cell(12, 4));
                 SyncPoseToSim();
-                _world.Debug.GiveItem(ItemId.Fruit, 2);
-                _world.Debug.GiveItem(ItemId.Taro, 1);
+                _world.Debug.GiveItem("fruit", 2);
+                _world.Debug.GiveItem("taro", 1);
                 _world.Debug.AddGold(30);
                 PerformOnCell(new Cell(12, 4), SimWorld.BoatCell);
             }
@@ -1191,16 +1123,17 @@ public partial class IslandGame : Node3D
                 _body.Rotation = new Vector3(0, Mathf.Pi, 0);
                 SyncPoseToSim();
                 FollowCamera();
-                SelectTool(0);
+                SelectSlot(0);
                 PerformOnCell(new Cell(9, 7), new Cell(9, 8));
+                SelectSlot(SlotHolding("taro_seed"));
                 PerformOnCell(new Cell(9, 7), new Cell(9, 8));
                 PerformOnCell(new Cell(9, 7), new Cell(10, 8));
             }
             else if (_frames == 14)
             {
-                SelectTool(1);
+                SelectSlot(SlotHolding("watering_can"));
                 PerformOnCell(new Cell(9, 7), new Cell(9, 8));
-                SelectTool(0);
+                SelectSlot(0);
                 FaceCell(new Cell(10, 8));
             }
         }
@@ -1217,6 +1150,14 @@ public partial class IslandGame : Node3D
         new(Mathf.FloorToInt(wx), Mathf.FloorToInt(SimWorld.Height - wz));
     private static Vector3 FishBobberHome() => Center(SimWorld.FishingCell) + new Vector3(0, 0.14f, 0.28f);
     private static int Chebyshev(Cell a, Cell b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+    private int SlotHolding(string id)
+    {
+        for (var i = 0; i < _world.HotbarSlots; i++)
+            if (_world.Bag.Slot(i)?.Id == id)
+                return i;
+        return 0;
+    }
+
     private static bool InReach(Cell a, Cell b) => Chebyshev(a, b) <= 1;
     private static bool InMap(Cell c) => c.X is >= 0 and < SimWorld.Width && c.Y is >= 0 and < SimWorld.Height;
 

@@ -7,13 +7,8 @@ public sealed class Balance
     public int StaminaMax { get; set; }
     public double MinutesPerRealSecond { get; set; }
     public int DayMinutes { get; set; }
-    public int FruitHeal { get; set; }
-    public int FishHeal { get; set; }
-    public int SeedPrice { get; set; }
-    public int StartingSeeds { get; set; }
     public int TaroGrowthDays { get; set; }
     public int FruitRegrowDays { get; set; }
-    public PriceTable Sell { get; set; } = new();
     public CostTable StaminaCost { get; set; } = new();
     public CostTable MinuteCost { get; set; } = new();
 
@@ -22,13 +17,6 @@ public sealed class Balance
         var json = File.ReadAllText(Path.Combine(contentDir, "balance.json"));
         return JsonSerializer.Deserialize<Balance>(json, JsonOptions.File) ?? throw new InvalidDataException("balance.json");
     }
-}
-
-public sealed class PriceTable
-{
-    public int Fruit { get; set; }
-    public int Fish { get; set; }
-    public int Taro { get; set; }
 }
 
 public sealed class NamedText
@@ -96,6 +84,12 @@ public sealed class PromptText
     public string GuideHeader { get; set; } = "";
     public string GuideTalkMerchant { get; set; } = "";
     public string GuideTillAndPlant { get; set; } = "";
+    public string BehaviorFood { get; set; } = "";
+    public string BehaviorSell { get; set; } = "";
+    public string BehaviorSeed { get; set; } = "";
+    public string BehaviorTool { get; set; } = "";
+    public string BehaviorWeapon { get; set; } = "";
+    public string BehaviorPack { get; set; } = "";
     public string GuideWaterCrops { get; set; } = "";
     public string GuideHarvestReady { get; set; } = "";
     public string GuideLowStamina { get; set; } = "";

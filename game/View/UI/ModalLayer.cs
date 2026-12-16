@@ -13,9 +13,10 @@ public enum ModalKind
 public partial class ModalLayer : Control
 {
     public ModalKind Active { get; private set; } = ModalKind.None;
-    public event Action? BuySeedRequested;
-    public event Action<ItemId, int>? SellRequested;
-    public event Action<ItemId>? EatRequested;
+    public event Action<string>? BuyRequested;
+    public event Action<string, int>? SellRequested;
+    public event Action<int>? EatSlotRequested;
+    public event Action<int>? SlotActivated;
 
     private ColorRect _backdrop = null!;
     private PanelContainer _bagWindow = null!;
@@ -96,7 +97,7 @@ public partial class ModalLayer : Control
 
     private void BuildBagWindow()
     {
-        _bagWindow = MakeCenteredWindow(480, 380);
+        _bagWindow = MakeCenteredWindow(520, 560);
         AddChild(_bagWindow);
 
         var col = new VBoxContainer();
@@ -105,7 +106,7 @@ public partial class ModalLayer : Control
 
         var header = new HBoxContainer();
         header.AddThemeConstantOverride("separation", 8);
-        header.AddChild(new UiIcon(IconKind.Seed, 24));
+        header.AddChild(new UiIcon(IconKind.Bag, 24));
         _bagTitle = UiTheme.MakeLabel("", 21, UiTheme.Ink);
         _bagTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         header.AddChild(_bagTitle);
@@ -118,12 +119,14 @@ public partial class ModalLayer : Control
 
         _bagList = new VBoxContainer();
         _bagList.AddThemeConstantOverride("separation", 8);
-        col.AddChild(_bagList);
+        var bagScroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 420) };
+        bagScroll.AddChild(_bagList);
+        col.AddChild(bagScroll);
     }
 
     private void BuildShopWindow()
     {
-        _shopWindow = MakeCenteredWindow(540, 430);
+        _shopWindow = MakeCenteredWindow(560, 560);
         AddChild(_shopWindow);
 
         var col = new VBoxContainer();
@@ -156,7 +159,9 @@ public partial class ModalLayer : Control
 
         _shopBody = new VBoxContainer();
         _shopBody.AddThemeConstantOverride("separation", 8);
-        col.AddChild(_shopBody);
+        var shopScroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, 420) };
+        shopScroll.AddChild(_shopBody);
+        col.AddChild(shopScroll);
     }
 
     private void PopulateBag(SimWorld world)
@@ -168,39 +173,14 @@ public partial class ModalLayer : Control
 
         foreach (var child in _bagList.GetChildren()) child.QueueFree();
 
-        AddBagCard(
-            world,
-            ItemId.Fruit,
-            IconKind.Fruit,
-            t.Items.Fruit,
-            string.Format(p.FruitDesc, world.FruitHeal, world.SellPrice(ItemId.Fruit)),
-            canEat: true);
-        AddBagCard(
-            world,
-            ItemId.Fish,
-            IconKind.Fish,
-            t.Items.Fish,
-            string.Format(p.FishDesc, world.FishHeal, world.SellPrice(ItemId.Fish)),
-            canEat: true);
-        AddBagCard(
-            world,
-            ItemId.TaroSeed,
-            IconKind.Seed,
-            t.Items.TaroSeed,
-            string.Format(p.SeedDesc, world.TaroGrowthDays),
-            canEat: false);
-        AddBagCard(
-            world,
-            ItemId.Taro,
-            IconKind.Taro,
-            t.Items.Taro,
-            string.Format(p.TaroDesc, world.SellPrice(ItemId.Taro)),
-            canEat: false);
+        for (var i = 0; i < world.Bag.Capacity; i++)
+            AddBagSlot(world, i);
     }
 
-    private void AddBagCard(SimWorld world, ItemId item, IconKind icon, string name, string desc, bool canEat)
+    private void AddBagSlot(SimWorld world, int index)
     {
-        var count = world.Count(item);
+        var stack = world.Bag.Slot(index);
+        var def = stack == null ? null : world.Catalog.Find(stack.Id);
         var card = new PanelContainer();
         card.AddThemeStyleboxOverride("panel", UiTheme.Card(UiTheme.PaperWarm, UiTheme.WoodBorder, 1, 12, 10, shadow: false));
 
@@ -208,28 +188,58 @@ public partial class ModalLayer : Control
         row.AddThemeConstantOverride("separation", 10);
         card.AddChild(row);
 
+        var icon = def == null ? IconKind.Bag : ItemIcons.Resolve(def.Icon);
         row.AddChild(MakeIconBadge(icon));
 
         var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         info.AddThemeConstantOverride("separation", 2);
         var top = new HBoxContainer();
         top.AddThemeConstantOverride("separation", 8);
+        var name = def == null ? "空格" : def.Name;
+        if (index == world.SelectedSlot) name += " · 手持";
+        else if (index >= world.HotbarSlots) name += " · 包内";
         top.AddChild(UiTheme.MakeLabel(name, 17, UiTheme.Ink));
-        top.AddChild(MakeCountPill(string.Format(world.Text.Prompts.OwnedCount, count)));
+        if (stack != null)
+            top.AddChild(MakeCountPill(string.Format(world.Text.Prompts.OwnedCount, stack.Count)));
         info.AddChild(top);
-        info.AddChild(UiTheme.MakeLabel(desc, 13, UiTheme.InkMuted));
+        info.AddChild(UiTheme.MakeLabel(def == null ? "" : DescribeItem(world, def), 13, UiTheme.InkMuted));
         row.AddChild(info);
 
-        if (canEat)
+        var slotIndex = index;
+        var use = UiTheme.MakeButton(index < world.HotbarSlots ? "拿上" : "换到手上", primary: stack != null, fontSize: 14);
+        use.Disabled = stack == null && index >= world.HotbarSlots;
+        use.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        use.Pressed += () => SlotActivated?.Invoke(slotIndex);
+        row.AddChild(use);
+
+        if (def != null && def.TryGet<FoodBehavior>(out _))
         {
-            var eat = UiTheme.MakeButton(world.Text.Eat, primary: count > 0, fontSize: 15);
-            eat.Disabled = count < 1;
+            var eat = UiTheme.MakeButton(world.Text.Eat, primary: true, fontSize: 15);
             eat.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            eat.Pressed += () => EatRequested?.Invoke(item);
+            eat.Pressed += () => EatSlotRequested?.Invoke(slotIndex);
             row.AddChild(eat);
         }
 
         _bagList.AddChild(card);
+    }
+
+    private static string DescribeItem(SimWorld world, ItemDef def)
+    {
+        var p = world.Text.Prompts;
+        var parts = new List<string>();
+        if (def.TryGet<FoodBehavior>(out var food))
+            parts.Add(string.Format(p.BehaviorFood, food.Heal));
+        if (def.TryGet<SellableBehavior>(out var sell))
+            parts.Add(string.Format(p.BehaviorSell, sell.Price));
+        if (def.TryGet<SeedBehavior>(out var seed) && world.Catalog.FindCrop(seed.Crop) is { } crop)
+            parts.Add(string.Format(p.BehaviorSeed, crop.GrowthDays));
+        if (def.TryGet<ToolBehavior>(out _))
+            parts.Add(p.BehaviorTool);
+        if (def.TryGet<WeaponBehavior>(out var weapon))
+            parts.Add(string.Format(p.BehaviorWeapon, weapon.Damage));
+        if (def.TryGet<BackpackBehavior>(out var pack))
+            parts.Add(string.Format(p.BehaviorPack, pack.Slots));
+        return string.Join(" · ", parts);
     }
 
     private void PopulateShop(SimWorld world)
@@ -243,43 +253,55 @@ public partial class ModalLayer : Control
         foreach (var child in _shopBody.GetChildren()) child.QueueFree();
 
         _shopBody.AddChild(UiTheme.MakeLabel(p.ShopBuyHeader, 15, UiTheme.InkMuted));
-
-        var seedCard = new PanelContainer();
-        seedCard.AddThemeStyleboxOverride("panel", UiTheme.Card(UiTheme.PaperWarm, UiTheme.Terracotta, 2, 12, 10, shadow: false));
-        var seedRow = new HBoxContainer();
-        seedRow.AddThemeConstantOverride("separation", 10);
-        seedCard.AddChild(seedRow);
-        seedRow.AddChild(MakeIconBadge(IconKind.Seed));
-
-        var seedInfo = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        seedInfo.AddThemeConstantOverride("separation", 2);
-        var seedTop = new HBoxContainer();
-        seedTop.AddThemeConstantOverride("separation", 8);
-        seedTop.AddChild(UiTheme.MakeLabel(t.Items.TaroSeed, 17, UiTheme.Ink));
-        seedTop.AddChild(MakeCountPill(string.Format(p.OwnedCount, world.Count(ItemId.TaroSeed))));
-        seedInfo.AddChild(seedTop);
-        seedInfo.AddChild(UiTheme.MakeLabel(string.Format(p.SeedDesc, world.TaroGrowthDays), 13, UiTheme.InkMuted));
-        seedRow.AddChild(seedInfo);
-
-        var canAfford = world.Gold >= world.SeedPrice;
-        var buyBtn = UiTheme.MakeButton($"{t.BuySeed} · {string.Format(t.Gold, world.SeedPrice)}", primary: canAfford, fontSize: 15);
-        buyBtn.Disabled = !canAfford;
-        buyBtn.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        buyBtn.Pressed += () => BuySeedRequested?.Invoke();
-        seedRow.AddChild(buyBtn);
-        _shopBody.AddChild(seedCard);
+        foreach (var def in world.Catalog.Items)
+        {
+            if (!def.TryGet<BuyableBehavior>(out var price)) continue;
+            AddShopBuyRow(world, def, price.Price);
+        }
 
         _shopBody.AddChild(UiTheme.MakeLabel(p.ShopSellHeader, 15, UiTheme.InkMuted));
-
-        AddShopSellRow(world, ItemId.Fruit, IconKind.Fruit, t.Items.Fruit);
-        AddShopSellRow(world, ItemId.Fish, IconKind.Fish, t.Items.Fish);
-        AddShopSellRow(world, ItemId.Taro, IconKind.Taro, t.Items.Taro);
+        foreach (var def in world.Catalog.Items)
+        {
+            if (!def.TryGet<SellableBehavior>(out _)) continue;
+            AddShopSellRow(world, def);
+        }
     }
 
-    private void AddShopSellRow(SimWorld world, ItemId item, IconKind icon, string name)
+    private void AddShopBuyRow(SimWorld world, ItemDef def, int price)
     {
-        var count = world.Count(item);
-        var price = world.SellPrice(item);
+        var card = new PanelContainer();
+        card.AddThemeStyleboxOverride("panel", UiTheme.Card(UiTheme.PaperWarm, UiTheme.Terracotta, 2, 12, 10, shadow: false));
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 10);
+        card.AddChild(row);
+        row.AddChild(MakeIconBadge(ItemIcons.Resolve(def.Icon)));
+
+        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        info.AddThemeConstantOverride("separation", 2);
+        var top = new HBoxContainer();
+        top.AddThemeConstantOverride("separation", 8);
+        top.AddChild(UiTheme.MakeLabel(def.Name, 17, UiTheme.Ink));
+        top.AddChild(MakeCountPill(string.Format(world.Text.Prompts.OwnedCount, world.Count(def.Id))));
+        info.AddChild(top);
+        info.AddChild(UiTheme.MakeLabel(DescribeItem(world, def), 13, UiTheme.InkMuted));
+        row.AddChild(info);
+
+        var canAfford = world.Gold >= price;
+        var buyBtn = UiTheme.MakeButton($"{world.Text.BuySeed} · {string.Format(world.Text.Gold, price)}", primary: canAfford, fontSize: 15);
+        buyBtn.Disabled = !canAfford;
+        buyBtn.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        var itemId = def.Id;
+        buyBtn.Pressed += () => BuyRequested?.Invoke(itemId);
+        row.AddChild(buyBtn);
+        _shopBody.AddChild(card);
+    }
+
+    private void AddShopSellRow(SimWorld world, ItemDef def)
+    {
+        var count = world.Count(def.Id);
+        var price = world.SellPrice(def.Id);
+        var name = def.Name;
+        var icon = ItemIcons.Resolve(def.Icon);
         var card = new PanelContainer();
         card.AddThemeStyleboxOverride("panel", UiTheme.Card(UiTheme.PaperWarm, UiTheme.WoodBorder, 1, 12, 8, shadow: false));
 
@@ -304,8 +326,9 @@ public partial class ModalLayer : Control
         sellAll.Disabled = count < 1;
         sellOne.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         sellAll.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        sellOne.Pressed += () => SellRequested?.Invoke(item, 1);
-        sellAll.Pressed += () => SellRequested?.Invoke(item, Math.Max(1, count));
+        var itemId = def.Id;
+        sellOne.Pressed += () => SellRequested?.Invoke(itemId, 1);
+        sellAll.Pressed += () => SellRequested?.Invoke(itemId, Math.Max(1, count));
         row.AddChild(sellOne);
         row.AddChild(sellAll);
 
