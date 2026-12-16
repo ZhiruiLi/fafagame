@@ -17,6 +17,7 @@ public partial class UiRoot : CanvasLayer
     public HudView Hud { get; } = new();
     public ModalLayer Modals { get; } = new();
     public DialogueOverlay Dialogue { get; } = new();
+    public ItemTooltipOverlay Tooltips { get; } = new();
     public ToastQueue Toasts { get; } = new();
 
     public bool IsDialogueOpen => Dialogue.IsOpen;
@@ -35,8 +36,11 @@ public partial class UiRoot : CanvasLayer
         AddChild(Hud);
         AddChild(Modals);
         AddChild(Dialogue);
+        AddChild(Tooltips);
         AddChild(Toasts);
 
+        Hud.BindTooltip(Tooltips);
+        Modals.BindTooltip(Tooltips);
         Dialogue.ContinueRequested += AdvanceDialogue;
     }
 

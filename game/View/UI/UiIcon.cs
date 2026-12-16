@@ -13,6 +13,8 @@ public enum IconKind
     Fish,
     Taro,
     Bag,
+    Sword,
+    Lock,
     Coin,
     Stamina,
     Sun,
@@ -35,6 +37,8 @@ public static class ItemIcons
         ["fish"] = IconKind.Fish,
         ["taro"] = IconKind.Taro,
         ["bag"] = IconKind.Bag,
+        ["sword"] = IconKind.Sword,
+        ["lock"] = IconKind.Lock,
         ["coin"] = IconKind.Coin,
     };
 
@@ -146,6 +150,17 @@ public partial class UiIcon : Control
                 DrawRect(new Rect2(c.X - r * 0.55f, c.Y - r * 0.15f, r * 1.1f, r * 0.85f), new Color("#8A5A3A"));
                 DrawArc(c + new Vector2(0, -r * 0.15f), r * 0.42f, Mathf.Pi, Mathf.Tau, 16, UiTheme.Terracotta, s * 0.12f, true);
                 DrawLine(c + new Vector2(-r * 0.22f, -r * 0.15f), c + new Vector2(r * 0.22f, -r * 0.15f), new Color("#F4E2C4"), s * 0.08f, true);
+                break;
+
+            case IconKind.Sword:
+                DrawLine(c + new Vector2(-r * 0.55f, r * 0.55f), c + new Vector2(r * 0.65f, -r * 0.65f), new Color("#D4DCE2"), s * 0.14f, true);
+                DrawLine(c + new Vector2(-r * 0.38f, r * 0.12f), c + new Vector2(-r * 0.12f, r * 0.38f), UiTheme.Gold, s * 0.12f, true);
+                DrawLine(c + new Vector2(-r * 0.62f, r * 0.62f), c + new Vector2(-r * 0.36f, r * 0.36f), new Color("#8A5A3A"), s * 0.13f, true);
+                break;
+
+            case IconKind.Lock:
+                DrawArc(c + new Vector2(0, -r * 0.22f), r * 0.34f, Mathf.Pi, Mathf.Tau, 14, UiTheme.InkMuted, s * 0.11f, true);
+                DrawRect(new Rect2(c.X - r * 0.46f, c.Y - r * 0.12f, r * 0.92f, r * 0.68f), UiTheme.InkMuted);
                 break;
 
             case IconKind.Coin:

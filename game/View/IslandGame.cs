@@ -21,7 +21,6 @@ public partial class IslandGame : Node3D
     private Node3D _biteAlert = null!;
     private readonly List<ClayParticle> _particles = new();
     private readonly List<WorldBadgeSpec> _badgeBuffer = new(4);
-    private int _selectedSlot;
     private int _seenRevision = -1;
     private bool _merchantShown;
     private FishPhase _fish = FishPhase.None;
@@ -48,6 +47,8 @@ public partial class IslandGame : Node3D
             if (args[i] == "--smoke-demo") _smokeMode = SmokeMode.FarmActions;
             if (args[i] == "--smoke-dialogue") _smokeMode = SmokeMode.Dialogue;
             if (args[i] == "--smoke-shop") _smokeMode = SmokeMode.Shop;
+            if (args[i] == "--smoke-bag") _smokeMode = SmokeMode.Bag;
+            if (args[i] == "--smoke-bag-expanded") _smokeMode = SmokeMode.BagExpanded;
         }
 
         if (_smokeMode == SmokeMode.None && File.Exists(save))
@@ -105,16 +106,24 @@ public partial class IslandGame : Node3D
         _ui = new UiRoot();
         AddChild(_ui);
         _ui.Hud.SlotSelected += SelectSlot;
+        _ui.Hud.SlotQuickUsed += OnHotbarQuickUse;
+        _ui.Hud.HandSlotClicked += OnHandSlotClicked;
         _ui.Hud.BagRequested += () => _ui.ToggleBag(_world);
         _ui.DialogueFinished += () =>
         {
             if (_world.MerchantPresent)
                 _ui.OpenShop(_world);
         };
+        _ui.Modals.SelectSlotRequested += SelectSlot;
+        _ui.Modals.MoveSlotRequested += OnMoveSlot;
+        _ui.Modals.MoveOneRequested += OnMoveOne;
+        _ui.Modals.QuickMoveRequested += OnQuickMove;
+        _ui.Modals.SortBagRequested += OnSortBag;
+        _ui.Modals.EatSlotRequested += OnEatSlot;
+        _ui.Modals.EquipPackSlotRequested += OnEquipPackSlot;
+        _ui.Modals.UnequipPackRequested += OnUnequipPack;
         _ui.Modals.BuyRequested += OnBuyItem;
         _ui.Modals.SellRequested += OnSellItem;
-        _ui.Modals.EatSlotRequested += OnEatSlot;
-        _ui.Modals.SlotActivated += ActivateBagSlot;
         if (failed) _ui.Toasts.Push(_world.Text.LoadFailed, IconKind.Alert, UiTheme.Berry);
 
         RefreshDynamic();
@@ -213,25 +222,113 @@ public partial class IslandGame : Node3D
         var count = Math.Max(1, _world.HotbarSlots);
         var index = ((slot % count) + count) % count;
         _world.SelectSlot(index);
-        _selectedSlot = index;
         ShowHeldTool();
+        _ui.Modals.RefreshActive(_world);
     }
 
-    private void ActivateBagSlot(int slot)
+    private void OnHandSlotClicked()
     {
-        _world.ActivateBagSlot(slot);
-        _selectedSlot = _world.SelectedSlot;
+        if (_world.HeldStack != null)
+        {
+            for (var i = 0; i < _world.HotbarSlots; i++)
+            {
+                if (_world.Bag.Slot(i) == null)
+                {
+                    SelectSlot(i);
+                    return;
+                }
+            }
+            return;
+        }
+
+        for (var i = 0; i < _world.HotbarSlots; i++)
+        {
+            if (_world.Bag.Slot(i) != null)
+            {
+                SelectSlot(i);
+                return;
+            }
+        }
+    }
+
+    private void OnHotbarQuickUse(int slot)
+    {
+        SelectSlot(slot);
+        var stack = _world.Bag.Slot(slot);
+        if (stack == null) return;
+        var def = _world.Catalog.Find(stack.Id);
+        if (def == null) return;
+        if (def.TryGet<FoodBehavior>(out _))
+        {
+            if (_world.Stamina >= _world.StaminaMax)
+            {
+                _ui.Hud.Cue(HudCue.Stamina, denied: false, gain: true);
+                return;
+            }
+            OnEatSlot(slot);
+            return;
+        }
+        if (def.TryGet<BackpackBehavior>(out _))
+            OnEquipPackSlot(slot);
+    }
+
+    private void OnMoveSlot(int from, int to)
+    {
+        _world.MoveSlot(from, to);
+        ShowHeldTool();
+        _ui.Modals.RefreshActive(_world);
+    }
+
+    private void OnMoveOne(int from, int to)
+    {
+        _world.MoveOneFromSlot(from, to);
+        ShowHeldTool();
+        _ui.Modals.RefreshActive(_world);
+    }
+
+    private void OnQuickMove(int slot)
+    {
+        _world.QuickMoveSlot(slot);
+        ShowHeldTool();
+        _ui.Modals.RefreshActive(_world);
+    }
+
+    private void OnSortBag()
+    {
+        _world.SortBag();
+        ShowHeldTool();
+        _ui.Modals.RefreshActive(_world);
+    }
+
+    private void OnEquipPackSlot(int slot)
+    {
+        var res = _world.EquipPackSlot(slot);
+        if (!res.Ok)
+        {
+            ShowFailure(res.Reason);
+            _ui.Modals.CuePackSlotDenied();
+        }
+        ShowHeldTool();
+        _ui.Modals.RefreshActive(_world);
+    }
+
+    private void OnUnequipPack()
+    {
+        var res = _world.UnequipPack();
+        if (!res.Ok)
+        {
+            ShowFailure(res.Reason);
+            _ui.Modals.CuePackSlotDenied();
+            if (res.Reason == RejectReason.InventoryFull)
+                _ui.Toasts.Push(_world.Text.Prompts.PackUnequipBlocked, IconKind.Bag, UiTheme.Berry);
+        }
         ShowHeldTool();
         _ui.Modals.RefreshActive(_world);
     }
 
     private void ShowHeldTool()
     {
-        var stack = _world.Bag.Slot(_world.SelectedSlot);
-        string? action = null;
-        if (stack != null && _world.Catalog.Find(stack.Id) is { } def && def.TryGet<ToolBehavior>(out var tool))
-            action = tool.Action;
-        Props.ShowTool(_farmer, action);
+        Props.ShowHeld(_farmer, _world.HeldDef?.Icon, !string.IsNullOrEmpty(_world.EquippedPackId));
     }
 
     private string HeldAction()
@@ -370,45 +467,71 @@ public partial class IslandGame : Node3D
 
         if (terrain == Terrain.Soil)
         {
-            HandleSoilAction(cell, prevDay);
-            return;
+            if (HandleSoilAction(cell, prevDay))
+                return;
         }
 
         if (terrain is Terrain.Fishing or Terrain.Water)
         {
-            if (HeldAction() != "fish")
+            if (HeldAction() == "fish")
+            {
+                var fishTarget = cell;
+                if (terrain == Terrain.Water)
+                {
+                    if (InReach(playerCell, SimWorld.FishingCell))
+                        fishTarget = SimWorld.FishingCell;
+                    else
+                        return;
+                }
+                FaceCell(fishTarget);
+                TriggerSwing();
+                var cast = _world.BeginFishing(fishTarget);
+                if (cast.Ok && _world.IsFishing)
+                {
+                    StartFish();
+                    SpawnBurst(FishBobberHome(), Palette.Sea, 6);
+                }
+                else if (_world.Day > prevDay)
+                {
+                    OnDayAdvanced(forcedByNight: true);
+                }
+                else if (!cast.Ok)
+                {
+                    ShowFailure(cast.Reason);
+                }
                 return;
-            var fishTarget = cell;
-            if (terrain == Terrain.Water)
-            {
-                if (InReach(playerCell, SimWorld.FishingCell))
-                    fishTarget = SimWorld.FishingCell;
-                else
-                    return;
             }
-            FaceCell(fishTarget);
-            TriggerSwing();
-            var cast = _world.BeginFishing(fishTarget);
-            if (cast.Ok && _world.IsFishing)
-            {
-                StartFish();
-                SpawnBurst(FishBobberHome(), Palette.Sea, 6);
-            }
-            else if (_world.Day > prevDay)
-            {
-                OnDayAdvanced(forcedByNight: true);
-            }
-            else if (!cast.Ok)
-            {
-                ShowFailure(cast.Reason);
-            }
-            return;
         }
+
+        if (TryUseHeldItemInWorld())
+            return;
 
         TriggerSwing();
     }
 
-    private void HandleSoilAction(Cell cell, int prevDay)
+    private bool TryUseHeldItemInWorld()
+    {
+        var def = _world.HeldDef;
+        if (def == null) return false;
+        if (def.TryGet<FoodBehavior>(out _))
+        {
+            if (_world.Stamina >= _world.StaminaMax)
+            {
+                _ui.Hud.Cue(HudCue.Stamina, denied: false, gain: true);
+                return true;
+            }
+            OnEatSlot(_world.SelectedSlot);
+            return true;
+        }
+        if (def.TryGet<BackpackBehavior>(out _))
+        {
+            OnEquipPackSlot(_world.SelectedSlot);
+            return true;
+        }
+        return false;
+    }
+
+    private bool HandleSoilAction(Cell cell, int prevDay)
     {
         var action = HeldAction();
         if (action == "till" && !_world.IsTilled(cell))
@@ -424,19 +547,19 @@ public partial class IslandGame : Node3D
             {
                 ShowFailure(till.Reason);
             }
-            return;
+            return true;
         }
 
         if (HoldingSeed() && _world.IsTilled(cell) && !_world.HasCrop(cell))
         {
             PlantSeedOnCell(cell, prevDay);
-            return;
+            return true;
         }
 
         if (action == "water")
         {
             if (!_world.IsTilled(cell) || _world.IsWatered(cell))
-                return;
+                return true;
             TriggerSwing();
             var water = _world.Water(cell);
             if (water.Ok)
@@ -448,7 +571,10 @@ public partial class IslandGame : Node3D
             {
                 ShowFailure(water.Reason);
             }
+            return true;
         }
+
+        return false;
     }
 
     private void PlantSeedOnCell(Cell cell, int prevDay)
@@ -799,6 +925,12 @@ public partial class IslandGame : Node3D
                 icon = IconKind.Seed;
                 return p.Plant;
             }
+            if (HoldingSeed() && !_world.IsTilled(cell))
+            {
+                actionable = false;
+                icon = IconKind.Hoe;
+                return p.NeedHoeHint;
+            }
             if (action == "water" && _world.IsTilled(cell) && !_world.IsWatered(cell))
             {
                 icon = IconKind.Can;
@@ -810,11 +942,21 @@ public partial class IslandGame : Node3D
                 icon = IconKind.Hoe;
                 return _world.Text.Feedback.TillFirst;
             }
+            if (_world.IsTilled(cell) && !_world.HasCrop(cell) && action == "till")
+            {
+                actionable = false;
+                icon = IconKind.Seed;
+                return p.NeedSeedHint;
+            }
             if (_world.HasCrop(cell))
             {
                 actionable = false;
                 icon = IconKind.Taro;
-                return "";
+                var cropDays = _world.TaroGrowthDays;
+                var growth = _world.GrowthAt(cell);
+                return _world.IsWatered(cell)
+                    ? string.Format(_world.Text.Feedback.CropWatered, growth, cropDays)
+                    : string.Format(_world.Text.Feedback.CropNeedsWater, growth, cropDays);
             }
         }
 
@@ -825,6 +967,20 @@ public partial class IslandGame : Node3D
                 return p.Fish;
             actionable = false;
             return HeldAction() == "fish" ? _world.Text.Feedback.FishAtPier : _world.Text.Feedback.UseRodToFish;
+        }
+
+        if (_world.HeldDef is { } held)
+        {
+            if (held.TryGet<FoodBehavior>(out _) && _world.Stamina < _world.StaminaMax)
+            {
+                icon = ItemIcons.Resolve(held.Icon);
+                return string.Format(p.EatInHand, held.Name);
+            }
+            if (held.TryGet<BackpackBehavior>(out _))
+            {
+                icon = ItemIcons.Resolve(held.Icon);
+                return string.Format(p.EquipInHand, held.Name);
+            }
         }
 
         actionable = false;
@@ -1137,6 +1293,24 @@ public partial class IslandGame : Node3D
                 FaceCell(new Cell(10, 8));
             }
         }
+        else if (_smokeMode == SmokeMode.Bag && _frames == 3)
+        {
+            _world.Debug.GiveItem("fruit", 2);
+            _world.Debug.GiveItem("satchel", 1);
+            SelectSlot(SlotHolding("taro_seed"));
+            _ui.ToggleBag(_world);
+        }
+        else if (_smokeMode == SmokeMode.BagExpanded && _frames == 3)
+        {
+            _world.Debug.GiveItem("satchel", 1);
+            _world.Debug.EquipPack("satchel");
+            _world.Debug.GiveItem("fruit", 2);
+            _world.Debug.GiveItem("fish", 1);
+            _world.Debug.GiveItem("taro", 3);
+            _world.QuickMoveSlot(SlotHolding("taro_seed"));
+            SelectSlot(SlotHolding("watering_can"));
+            _ui.ToggleBag(_world);
+        }
     }
 
     private void AddMesh(Mesh mesh, Material material, Vector3 at)
@@ -1162,7 +1336,7 @@ public partial class IslandGame : Node3D
     private static bool InMap(Cell c) => c.X is >= 0 and < SimWorld.Width && c.Y is >= 0 and < SimWorld.Height;
 
     private enum FishPhase { None, Wait, Bite }
-    private enum SmokeMode { None, Dialogue, Shop, FarmActions }
+    private enum SmokeMode { None, Dialogue, Shop, FarmActions, Bag, BagExpanded }
 
     private sealed class ClayParticle
     {

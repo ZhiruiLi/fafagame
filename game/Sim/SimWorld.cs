@@ -36,6 +36,10 @@ public sealed class SimWorld
     public ItemCatalog Catalog => _catalog;
     public Inventory Bag => _inventory;
     public int HotbarSlots => _inventory.HotbarSlots;
+    public ItemStack? HeldStack => _inventory.Slot(SelectedSlot);
+    public ItemDef? HeldDef => HeldStack == null ? null : _catalog.Find(HeldStack.Id);
+    public string? EquippedPackId => _inventory.EquippedPack;
+    public ItemDef? EquippedPackDef => string.IsNullOrEmpty(_inventory.EquippedPack) ? null : _catalog.Find(_inventory.EquippedPack);
 
     private SimWorld(Balance balance, GameText text, ItemCatalog catalog)
     {
@@ -69,7 +73,7 @@ public sealed class SimWorld
             world.Stamina = dto.Stamina;
             world.Gold = dto.Gold;
             world.IntroSeen = dto.IntroSeen;
-            world.SelectedSlot = dto.SelectedSlot;
+            world.SelectedSlot = Math.Clamp(dto.SelectedSlot, 0, Math.Max(0, world.HotbarSlots - 1));
             world.Pose = new Pose(dto.PoseX, dto.PoseZ, dto.PoseYaw);
             world.RestoreInventory(dto);
             foreach (var tile in dto.Cells)
@@ -139,6 +143,40 @@ public sealed class SimWorld
         if (index < _inventory.HotbarSlots)
             return SelectSlot(index);
         _inventory.Swap(SelectedSlot, index);
+        Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult MoveSlot(int from, int to)
+    {
+        if (from < 0 || to < 0 || from >= _inventory.Capacity || to >= _inventory.Capacity)
+            return Reject(RejectReason.BadCell);
+        if (_inventory.MoveOrMerge(from, to, id => _catalog.Require(id).MaxStack))
+            Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult MoveOneFromSlot(int from, int to)
+    {
+        if (from < 0 || to < 0 || from >= _inventory.Capacity || to >= _inventory.Capacity)
+            return Reject(RejectReason.BadCell);
+        if (_inventory.MoveOne(from, to, id => _catalog.Require(id).MaxStack))
+            Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult QuickMoveSlot(int slot)
+    {
+        if (slot < 0 || slot >= _inventory.Capacity)
+            return Reject(RejectReason.BadCell);
+        if (_inventory.QuickMove(slot, id => _catalog.Require(id).MaxStack))
+            Touch();
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult SortBag()
+    {
+        _inventory.Sort(ItemSortOrder, id => _catalog.Require(id).MaxStack);
         Touch();
         return Done(RejectReason.None, true);
     }
@@ -306,16 +344,51 @@ public sealed class SimWorld
 
     public bool EquipPack(string itemId)
     {
-        var def = _catalog.Find(itemId);
-        if (def == null || !def.TryGet<BackpackBehavior>(out var pack)) return false;
-        if (Count(itemId) < 1) return false;
+        for (var i = 0; i < _inventory.Capacity; i++)
+        {
+            if (_inventory.Slot(i)?.Id == itemId)
+                return EquipPackSlot(i).Ok;
+        }
+        return false;
+    }
+
+    public CommandResult EquipPackSlot(int slot)
+    {
+        var stack = _inventory.Slot(slot);
+        if (stack == null) return Reject(RejectReason.MissingItem);
+        var def = _catalog.Find(stack.Id);
+        if (def == null || !def.TryGet<BackpackBehavior>(out var pack)) return Reject(RejectReason.BadCell);
+        var nextCapacity = Math.Max(_inventory.BaseSlots, pack.Slots);
+        if (nextCapacity < _inventory.Capacity && !_inventory.CanShrinkTo(nextCapacity))
+            return Reject(RejectReason.InventoryFull);
+
         var previous = _inventory.EquippedPack;
-        _inventory.TryRemove(itemId, 1);
+        _inventory.TryRemoveFromSlot(slot, 1);
+        _inventory.Resize(nextCapacity, def.Id);
         if (!string.IsNullOrEmpty(previous))
-            Give(previous, 1);
-        _inventory.Resize(Math.Max(_inventory.BaseSlots, pack.Slots), itemId);
+        {
+            if (_inventory.Slot(slot) == null && slot < _inventory.Capacity)
+                _inventory.TryAdd(previous, 1, _catalog.Require(previous).MaxStack);
+            else
+                Give(previous, 1);
+        }
         Touch();
-        return true;
+        return Done(RejectReason.None, true);
+    }
+
+    public CommandResult UnequipPack()
+    {
+        var previous = _inventory.EquippedPack;
+        if (string.IsNullOrEmpty(previous)) return Reject(RejectReason.MissingItem);
+        if (!_inventory.CanShrinkTo(_inventory.BaseSlots))
+            return Reject(RejectReason.InventoryFull);
+        if (!_inventory.HasEmptyInRange(0, _inventory.BaseSlots))
+            return Reject(RejectReason.InventoryFull);
+
+        _inventory.Resize(_inventory.BaseSlots, null);
+        Give(previous, 1);
+        Touch();
+        return Done(RejectReason.None, true);
     }
 
     public CommandResult Talk(Cell cell)
@@ -547,6 +620,19 @@ public sealed class SimWorld
     {
         LastReject = reason;
         return ok ? CommandResult.Success() : CommandResult.Fail(reason);
+    }
+
+    private int ItemSortOrder(string id)
+    {
+        var def = _catalog.Find(id);
+        if (def == null) return 99;
+        if (def.TryGet<ToolBehavior>(out _)) return 0;
+        if (def.TryGet<WeaponBehavior>(out _)) return 1;
+        if (def.TryGet<SeedBehavior>(out _)) return 2;
+        if (def.TryGet<FoodBehavior>(out _)) return 3;
+        if (def.TryGet<BackpackBehavior>(out _)) return 4;
+        if (def.TryGet<SellableBehavior>(out _)) return 5;
+        return 6;
     }
 
     private bool HoldingTool(string action)

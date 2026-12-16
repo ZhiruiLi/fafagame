@@ -219,6 +219,52 @@ public class SliceTests
         Assert.Equal(6, world.HotbarSlots);
         Assert.Equal(0, world.Count("satchel"));
         Assert.Equal("satchel", world.Bag.EquippedPack);
+
+        // Held item state reflects active hotbar slot, including empty-handed
+        Assert.Equal("hoe", world.HeldDef?.Id);
+        Assert.True(world.SelectSlot(3).Ok);
+        Assert.Null(world.HeldStack);
+        Assert.Null(world.HeldDef);
+
+        // Quick-move seed stack from hotbar slot 4 to expanded row [6..11] and back
+        Assert.True(world.QuickMoveSlot(4).Ok);
+        Assert.Null(world.Bag.Slot(4));
+        Assert.Equal("taro_seed", world.Bag.Slot(6)?.Id);
+        Assert.Equal(5, world.Bag.Slot(6)?.Count);
+
+        // Cannot unequip backpack while extra slot 6 holds an item
+        var blockedUnequip = world.UnequipPack();
+        Assert.False(blockedUnequip.Ok);
+        Assert.Equal(RejectReason.InventoryFull, blockedUnequip.Reason);
+        Assert.Equal(12, world.Bag.Capacity);
+
+        // Split 1 seed into empty slot 7, merge back via MoveSlot, then quick-move back and unequip
+        Assert.True(world.MoveOneFromSlot(6, 7).Ok);
+        Assert.Equal(4, world.Bag.Slot(6)?.Count);
+        Assert.Equal(1, world.Bag.Slot(7)?.Count);
+        Assert.True(world.MoveSlot(7, 6).Ok);
+        Assert.Equal(5, world.Bag.Slot(6)?.Count);
+        Assert.Null(world.Bag.Slot(7));
+        Assert.True(world.QuickMoveSlot(6).Ok);
+        Assert.Equal(5, world.Bag.Slot(3)?.Count);
+
+        Assert.True(world.UnequipPack().Ok);
+        Assert.Equal(6, world.Bag.Capacity);
+        Assert.Null(world.Bag.EquippedPack);
+        Assert.Equal(1, world.Count("satchel"));
+
+        // Re-equip and save roundtrip keeps expanded capacity and pack slot
+        Assert.True(world.Debug.EquipPack("satchel"));
+        Assert.True(world.QuickMoveSlot(3).Ok);
+        var packSave = Path.Combine(Path.GetTempPath(), "fafagame-pack-" + Guid.NewGuid().ToString("N") + ".json");
+        Assert.True(world.Save(packSave).Ok);
+        var loadedPack = SimWorld.TryLoad(packSave, ContentDir, out var packFailed);
+        File.Delete(packSave);
+        Assert.False(packFailed);
+        Assert.Equal(12, loadedPack.Bag.Capacity);
+        Assert.Equal("satchel", loadedPack.Bag.EquippedPack);
+        Assert.Equal("taro_seed", loadedPack.Bag.Slot(6)?.Id);
+        Assert.Equal(5, loadedPack.Bag.Slot(6)?.Count);
     }
 
     private static int SlotOf(SimWorld world, string id)

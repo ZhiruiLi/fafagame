@@ -267,6 +267,143 @@ public sealed class Inventory
         return true;
     }
 
+    public bool MoveOrMerge(int from, int to, Func<string, int> getMaxStack)
+    {
+        if (from == to || from < 0 || to < 0 || from >= _slots.Length || to >= _slots.Length) return false;
+        var src = _slots[from];
+        if (src == null) return false;
+        var dst = _slots[to];
+        if (dst != null && dst.Id == src.Id)
+        {
+            var max = Math.Max(1, getMaxStack(dst.Id));
+            if (dst.Count < max)
+            {
+                var moved = Math.Min(max - dst.Count, src.Count);
+                dst.Count += moved;
+                src.Count -= moved;
+                if (src.Count <= 0) _slots[from] = null;
+                return true;
+            }
+        }
+
+        (_slots[from], _slots[to]) = (_slots[to], _slots[from]);
+        return true;
+    }
+
+    public bool MoveOne(int from, int to, Func<string, int> getMaxStack)
+    {
+        if (from == to || from < 0 || to < 0 || from >= _slots.Length || to >= _slots.Length) return false;
+        var src = _slots[from];
+        if (src == null || src.Count <= 0) return false;
+        var dst = _slots[to];
+        var max = Math.Max(1, getMaxStack(src.Id));
+        if (dst == null)
+        {
+            _slots[to] = new ItemStack(src.Id, 1);
+            src.Count -= 1;
+            if (src.Count <= 0) _slots[from] = null;
+            return true;
+        }
+
+        if (dst.Id == src.Id && dst.Count < max)
+        {
+            dst.Count += 1;
+            src.Count -= 1;
+            if (src.Count <= 0) _slots[from] = null;
+            return true;
+        }
+
+        return false;
+    }
+
+    public bool QuickMove(int from, Func<string, int> getMaxStack)
+    {
+        if (from < 0 || from >= _slots.Length || _slots.Length <= HotbarSlots) return false;
+        var src = _slots[from];
+        if (src == null) return false;
+        var start = from < HotbarSlots ? HotbarSlots : 0;
+        var end = from < HotbarSlots ? _slots.Length : HotbarSlots;
+        var max = Math.Max(1, getMaxStack(src.Id));
+        var changed = false;
+
+        for (var i = start; i < end && src.Count > 0; i++)
+        {
+            var dst = _slots[i];
+            if (dst == null || dst.Id != src.Id || dst.Count >= max) continue;
+            var moved = Math.Min(max - dst.Count, src.Count);
+            dst.Count += moved;
+            src.Count -= moved;
+            changed = true;
+        }
+
+        for (var i = start; i < end && src.Count > 0; i++)
+        {
+            if (_slots[i] != null) continue;
+            var moved = Math.Min(max, src.Count);
+            _slots[i] = new ItemStack(src.Id, moved);
+            src.Count -= moved;
+            changed = true;
+        }
+
+        if (src.Count <= 0) _slots[from] = null;
+        return changed;
+    }
+
+    public bool CanShrinkTo(int capacity)
+    {
+        for (var i = Math.Max(0, capacity); i < _slots.Length; i++)
+            if (_slots[i] != null)
+                return false;
+        return true;
+    }
+
+    public bool HasEmptyInRange(int start, int endExclusive)
+    {
+        var lo = Math.Max(0, start);
+        var hi = Math.Min(_slots.Length, endExclusive);
+        for (var i = lo; i < hi; i++)
+            if (_slots[i] == null)
+                return true;
+        return false;
+    }
+
+    public void Sort(Func<string, int> getOrder, Func<string, int> getMaxStack)
+    {
+        var merged = new List<ItemStack>();
+        foreach (var slot in _slots)
+        {
+            if (slot == null || slot.Count <= 0) continue;
+            var remaining = slot.Count;
+            var max = Math.Max(1, getMaxStack(slot.Id));
+            foreach (var existing in merged)
+            {
+                if (existing.Id != slot.Id || existing.Count >= max) continue;
+                var moved = Math.Min(max - existing.Count, remaining);
+                existing.Count += moved;
+                remaining -= moved;
+                if (remaining == 0) break;
+            }
+
+            while (remaining > 0)
+            {
+                var chunk = Math.Min(max, remaining);
+                merged.Add(new ItemStack(slot.Id, chunk));
+                remaining -= chunk;
+            }
+        }
+
+        merged.Sort((a, b) =>
+        {
+            var order = getOrder(a.Id).CompareTo(getOrder(b.Id));
+            if (order != 0) return order;
+            var id = string.CompareOrdinal(a.Id, b.Id);
+            return id != 0 ? id : b.Count.CompareTo(a.Count);
+        });
+
+        for (var i = 0; i < _slots.Length; i++)
+            _slots[i] = i < merged.Count ? merged[i] : null;
+    }
+
     public void Swap(int a, int b)
     {
         if (a == b || a < 0 || b < 0 || a >= _slots.Length || b >= _slots.Length) return;
