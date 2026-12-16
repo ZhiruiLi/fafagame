@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.cs text diff=csharp
+*.tscn text
+*.godot text
+*.tres text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ogg binary
+*.wav binary
+*.mp3 binary
+*.zip binary
+*.exe binary
+*.dll binary

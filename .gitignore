@@ -1,0 +1,36 @@
+# --- Node tooling (root only manages scripts/hooks, not the game) ---
+node_modules/
+
+# --- Godot engine binaries: downloaded by `npm run setup`, never commit ---
+tools/godot/*
+!tools/godot/.gitkeep
+
+# --- Godot generated ---
+.godot/
+game/.godot/
+android/
+
+# --- .NET / C# ---
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# --- Godot exports ---
+build/
+exports/
+export_presets.cfg.bak
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*~
+
+# --- Logs / temp ---
+*.log
+.tmp/

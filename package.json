@@ -1,0 +1,23 @@
+{
+  "name": "fafagame",
+  "version": "0.1.0",
+  "private": true,
+  "description": "fafagame - Godot 4 + C# game. Node.js (npm) only manages tooling scripts and git hooks, not the game itself.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup": "node tools/scripts/setup-godot.mjs",
+    "setup:force": "node tools/scripts/setup-godot.mjs --force",
+    "editor": "node tools/scripts/godot.mjs --editor --path game",
+    "run": "node tools/scripts/godot.mjs --path game",
+    "godot": "node tools/scripts/godot.mjs",
+    "build": "dotnet build game/Fafagame.csproj",
+    "check": "node tools/scripts/check.mjs",
+    "precommit": "node tools/scripts/pre-commit.mjs",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7"
+  }
+}
