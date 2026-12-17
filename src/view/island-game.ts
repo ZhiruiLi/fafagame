@@ -172,6 +172,15 @@ export class IslandGame {
   private lastTickMs = 0;
   private lastClockSec = 0;
   private unsubscribeInput: (() => void) | null = null;
+  private unsubscribePageHide: (() => void) | null = null;
+  private persistedRevision = -1;
+  private persistedMinute = -1;
+  private persistedPoseX = 0;
+  private persistedPoseZ = 0;
+  private persistedPoseYaw = 0;
+  private hasPersistedSnapshot = false;
+  private lastPosePersistMs = 0;
+  private autosaveNoticeShown = false;
 
   constructor(platform: PlatformApi, assets: AssetCache, content: ContentBundle) {
     this.platform = platform;
@@ -274,6 +283,9 @@ export class IslandGame {
     this.smokeMode = launch.smokeMode;
     this.handleResize();
 
+    this.unsubscribePageHide = this.platform.subscribePageHide(() => {
+      this.persistProgress(true);
+    });
     this.unsubscribeInput = this.platform.subscribeInput({
       onKeyDown: (code, repeat) => {
         this.onKeyDown(code, repeat);
@@ -352,9 +364,12 @@ export class IslandGame {
   }
 
   public dispose(): void {
+    this.persistProgress(true);
     this.platform.cancelFrame(this.rafHandle);
     this.unsubscribeInput?.();
     this.unsubscribeInput = null;
+    this.unsubscribePageHide?.();
+    this.unsubscribePageHide = null;
     this.renderer.dispose();
   }
 
@@ -477,6 +492,8 @@ export class IslandGame {
       this.refreshDynamic();
       this.ui.modals.refreshActive(world);
     }
+
+    this.persistProgress(false);
 
     this.farmer.updateMotion(deltaSec, this.fishPhase !== "None", moving);
     if (this.merchantClip !== null) {
@@ -1690,6 +1707,53 @@ export class IslandGame {
       z: SimWorld.height - this.playerNode.position.z,
       yaw: this.playerNode.rotation.y,
     });
+  }
+
+  private persistProgress(forcePose: boolean): void {
+    const world = this.simWorld;
+    if (!this.playing || world === null || this.smokeMode !== "none") {
+      return;
+    }
+
+    const pose = world.pose;
+    const stateDirty =
+      !this.hasPersistedSnapshot ||
+      world.revision !== this.persistedRevision ||
+      world.timeMinutes !== this.persistedMinute;
+    const poseDirty =
+      this.hasPersistedSnapshot &&
+      (Math.abs(pose.x - this.persistedPoseX) > 0.05 ||
+        Math.abs(pose.z - this.persistedPoseZ) > 0.05 ||
+        Math.abs(pose.yaw - this.persistedPoseYaw) > 0.05);
+    if (!stateDirty && !poseDirty) {
+      return;
+    }
+    if (
+      !stateDirty &&
+      poseDirty &&
+      !forcePose &&
+      this.platform.nowMs() - this.lastPosePersistMs < 1000
+    ) {
+      return;
+    }
+
+    const saved = world.save();
+    if (!saved.ok) {
+      if (!this.autosaveNoticeShown) {
+        this.autosaveNoticeShown = true;
+        this.ui.toasts.push(world.text.saveFailed, IconKind.Alert, UI_COLORS.berry);
+      }
+      return;
+    }
+
+    this.autosaveNoticeShown = false;
+    this.hasPersistedSnapshot = true;
+    this.persistedRevision = world.revision;
+    this.persistedMinute = world.timeMinutes;
+    this.persistedPoseX = pose.x;
+    this.persistedPoseZ = pose.z;
+    this.persistedPoseYaw = pose.yaw;
+    this.lastPosePersistMs = this.platform.nowMs();
   }
 
   private refreshDynamic(): void {

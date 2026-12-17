@@ -287,6 +287,20 @@ export class WebPlatform implements PlatformApi {
     };
   }
 
+  public subscribePageHide(listener: () => void): () => void {
+    const onVisibility = (): void => {
+      if (document.visibilityState === "hidden") {
+        listener();
+      }
+    };
+    window.addEventListener("pagehide", listener);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", listener);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }
+
   public requestFrame(callback: (timeMs: number) => void): number {
     return window.requestAnimationFrame(callback);
   }
