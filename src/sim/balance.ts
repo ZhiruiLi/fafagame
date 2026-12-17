@@ -1,12 +1,17 @@
 import {
   isRecord,
+  readArray,
   readInt,
   readNumber,
   readObject,
   readString,
   readStringArray,
   readStringMap,
+  requireInt,
+  requireNumber,
+  requireString,
 } from "./json-guard.js";
+import type { ShellRules } from "./shells.js";
 
 export interface CostTable {
   readonly till: number;
@@ -15,6 +20,8 @@ export interface CostTable {
   readonly harvest: number;
   readonly forage: number;
   readonly fish: number;
+  readonly smash: number;
+  readonly pickShell: number;
 }
 
 export interface Balance {
@@ -25,6 +32,7 @@ export interface Balance {
   readonly fruitRegrowDays: number;
   readonly staminaCost: CostTable;
   readonly minuteCost: CostTable;
+  readonly shells: ShellRules;
 }
 
 export interface NamedText {
@@ -129,6 +137,8 @@ export interface PromptText {
   readonly tend: string;
   readonly ship: string;
   readonly place: string;
+  readonly smash: string;
+  readonly pickShell: string;
 }
 
 export interface WelcomeText {
@@ -179,6 +189,32 @@ function parseCostTable(obj: Record<string, unknown>): CostTable {
     harvest: readInt(obj, "harvest"),
     forage: readInt(obj, "forage"),
     fish: readInt(obj, "fish"),
+    smash: requireInt(obj, "smash", "balance cost"),
+    pickShell: requireInt(obj, "pickShell", "balance cost"),
+  };
+}
+
+function parseShellRules(raw: Record<string, unknown>): ShellRules {
+  const table = readObject(raw, "shells", "balance.json");
+  const weights = readArray(table, "weights", "balance.json shells").map((entry) => {
+    if (!isRecord(entry)) {
+      throw new Error("Shell weight must be an object.");
+    }
+    const weight = requireInt(entry, "weight", "shell weight");
+    if (weight <= 0) {
+      throw new Error("Shell weight must be positive.");
+    }
+    return { itemId: requireString(entry, "itemId", "shell weight"), weight };
+  });
+  if (weights.length === 0) {
+    throw new Error("Shell weights are missing.");
+  }
+  return {
+    cap: requireInt(table, "cap", "balance.json shells"),
+    spacing: requireInt(table, "spacing", "balance.json shells"),
+    despawnChance: requireNumber(table, "despawnChance", "balance.json shells"),
+    spawnChance: requireNumber(table, "spawnChance", "balance.json shells"),
+    weights,
   };
 }
 
@@ -194,6 +230,7 @@ export function parseBalance(raw: unknown): Balance {
     fruitRegrowDays: readInt(raw, "fruitRegrowDays"),
     staminaCost: parseCostTable(readObject(raw, "staminaCost", "balance.json")),
     minuteCost: parseCostTable(readObject(raw, "minuteCost", "balance.json")),
+    shells: parseShellRules(raw),
   };
 }
 
@@ -361,6 +398,8 @@ export function parseGameText(raw: unknown): GameText {
       tend: readString(promptsRaw, "tend"),
       ship: readString(promptsRaw, "ship"),
       place: readString(promptsRaw, "place"),
+      smash: readString(promptsRaw, "smash"),
+      pickShell: readString(promptsRaw, "pickShell"),
     },
     reasons: readStringMap(raw, "reasons"),
   };

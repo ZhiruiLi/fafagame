@@ -4,6 +4,35 @@
   "dayMinutes": 1080,
   "taroGrowthDays": 4,
   "fruitRegrowDays": 2,
-  "staminaCost": { "till": 8, "plant": 2, "water": 4, "harvest": 4, "forage": 4, "fish": 10 },
-  "minuteCost": { "till": 10, "plant": 10, "water": 10, "harvest": 10, "forage": 10, "fish": 30 }
+  "staminaCost": {
+    "till": 8,
+    "plant": 2,
+    "water": 4,
+    "harvest": 4,
+    "forage": 4,
+    "fish": 10,
+    "smash": 8,
+    "pickShell": 2
+  },
+  "minuteCost": {
+    "till": 10,
+    "plant": 10,
+    "water": 10,
+    "harvest": 10,
+    "forage": 10,
+    "fish": 30,
+    "smash": 10,
+    "pickShell": 5
+  },
+  "shells": {
+    "cap": 5,
+    "spacing": 3,
+    "despawnChance": 0.4,
+    "spawnChance": 0.08,
+    "weights": [
+      { "itemId": "shell_scallop", "weight": 70 },
+      { "itemId": "shell_spiral", "weight": 25 },
+      { "itemId": "shell_pearl", "weight": 5 }
+    ]
+  }
 }

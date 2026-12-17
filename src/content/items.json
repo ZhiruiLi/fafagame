@@ -177,6 +177,37 @@
       "behaviors": [{ "type": "buyable", "price": 80 }]
     },
     {
+      "id": "hammer",
+      "name": "锤子",
+      "icon": "hammer",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "tool", "action": "smash", "reach": "single" },
+        { "type": "buyable", "price": 150 }
+      ]
+    },
+    {
+      "id": "shell_scallop",
+      "name": "扇贝",
+      "icon": "shell-scallop",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 12 }]
+    },
+    {
+      "id": "shell_spiral",
+      "name": "螺贝",
+      "icon": "shell-spiral",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 45 }]
+    },
+    {
+      "id": "shell_pearl",
+      "name": "珠母贝",
+      "icon": "shell-pearl",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 150 }]
+    },
+    {
       "id": "watering_can_copper",
       "name": "铜水壶",
       "icon": "item-watering-can-copper",

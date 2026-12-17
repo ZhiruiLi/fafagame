@@ -957,10 +957,16 @@ export class IslandGame {
     const mouseCell = this.tryMouseCell();
     let target: Cell;
     if (fromKeyboard) {
-      target =
+      const aimed =
         mouseCell !== null && inReach(playerCell, mouseCell)
           ? mouseCell
           : this.facingCell(playerCell);
+      target =
+        this.simWorld.shellAt(playerCell) !== null &&
+        this.simWorld.shellAt(aimed) === null &&
+        mouseCell === null
+          ? playerCell
+          : aimed;
     } else {
       if (mouseCell === null) return;
       if (!inReach(playerCell, mouseCell)) {
@@ -997,6 +1003,30 @@ export class IslandGame {
     }
 
     const terrain = world.terrainAt(cell);
+    if (world.shellAt(cell) !== null) {
+      this.triggerSwing();
+      const picked = world.pickShell(cell);
+      if (picked.ok) {
+        this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sand, 6);
+        this.checkRollover(prevDay, picked);
+      } else {
+        this.showFailure(picked.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Rock) {
+      this.triggerSwing();
+      const smashed = world.smashRock(cell);
+      if (smashed.ok) {
+        this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.35, 0)), PALETTE.dirt, 8);
+        this.checkRollover(prevDay, smashed);
+      } else {
+        this.showFailure(smashed.reason);
+      }
+      return;
+    }
+
     if (terrain === Terrain.Bush) {
       this.triggerSwing();
       if (!world.fruitReady(cell)) {
@@ -2186,6 +2216,9 @@ export class IslandGame {
     if (sameCell(cell, SimWorld.tentCell) || sameCell(cell, SimWorld.fishingCell)) {
       return true;
     }
+    if (this.simWorld.shellAt(cell) !== null || this.simWorld.terrainAt(cell) === Terrain.Rock) {
+      return true;
+    }
     const t = this.simWorld.terrainAt(cell);
     return (
       t === Terrain.Soil ||
@@ -2223,7 +2256,24 @@ export class IslandGame {
       return { text: p.talkMerchant, actionable: true, icon: IconKind.Merchant };
     }
 
+    const shellId = world.shellAt(cell);
+    if (shellId !== null) {
+      return {
+        text: p.pickShell,
+        actionable: true,
+        icon: resolveItemIcon(world.catalog.find(shellId)?.icon),
+      };
+    }
+
     const terrain = world.terrainAt(cell);
+    if (terrain === Terrain.Rock) {
+      const heldIcon = resolveItemIcon(world.heldDef?.icon);
+      if (this.heldAction() === "smash") {
+        return { text: p.smash, actionable: true, icon: heldIcon };
+      }
+      return { text: p.smash, actionable: false, icon: heldIcon };
+    }
+
     if (terrain === Terrain.Bush) {
       if (world.fruitReady(cell)) {
         return { text: p.forage, actionable: true, icon: IconKind.Fruit };
@@ -2534,6 +2584,43 @@ export class IslandGame {
     this.merchantShown = world.merchantPresent;
 
     this.dynamicGroup.clear();
+    this.buildBlockers();
+
+    for (const rock of world.rockCells()) {
+      const center = cellCenter(rock);
+      const pile = new Group();
+      addClayBall(pile, 0.28, "#8C5A3C", { x: -0.05, y: 0.26, z: 0.02 });
+      addClayBall(pile, 0.18, "#6FA86A", { x: 0.16, y: 0.4, z: -0.04 });
+      pile.position.copy(center);
+      this.dynamicGroup.add(pile);
+    }
+
+    for (const shell of world.beachShells) {
+      const center = cellCenter(shell);
+      if (shell.itemId === "shell_pearl") {
+        addClayBall(this.dynamicGroup, 0.12, "#F2D2B6", {
+          x: center.x,
+          y: 0.14,
+          z: center.z,
+        });
+      } else if (shell.itemId === "shell_spiral") {
+        addClayBall(
+          this.dynamicGroup,
+          0.12,
+          "#D4845A",
+          { x: center.x, y: 0.16, z: center.z },
+          { x: 0.7, y: 1.5, z: 0.7 },
+        );
+      } else {
+        addClayBall(
+          this.dynamicGroup,
+          0.14,
+          "#F4E2C4",
+          { x: center.x, y: 0.08, z: center.z },
+          { x: 1.35, y: 0.35, z: 1 },
+        );
+      }
+    }
 
     for (let x = 0; x < SimWorld.width; x += 1) {
       for (let y = 0; y < SimWorld.height; y += 1) {
