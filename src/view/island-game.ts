@@ -2612,10 +2612,14 @@ export class IslandGame {
   }
 
   private buildGround(): void {
-    const waterGeo = new PlaneGeometry(70, 48);
+    // Sea rows are sim y 0..2. World z grows south, so those cells occupy z >= height - 3.
+    const shoreZ = SimWorld.height - 3;
+    const oceanDepth = 24;
+    const oceanWidth = SimWorld.width + 24;
+    const waterGeo = new PlaneGeometry(oceanWidth, oceanDepth);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMesh = new Mesh(waterGeo, this.waterMat);
-    waterMesh.position.set(14, 0.025, 28);
+    waterMesh.position.set(SimWorld.width / 2, 0.025, shoreZ + oceanDepth / 2);
     this.outdoors.add(waterMesh);
 
     const meadowGeo = new PlaneGeometry(36, 28);
@@ -2644,7 +2648,7 @@ export class IslandGame {
 
     for (let i = 0; i < 7; i += 1) {
       const shell = this.props.model("envBeachDeco");
-      shell.position.set(3.2 + i * 1.8, 0.02, 11.6 + (i % 2) * 0.55);
+      shell.position.copy(cellCenter({ x: 3 + i * 2, y: i % 2 === 0 ? 3 : 4 }));
       shell.rotation.set(0, i * 2.4, 0);
       const scale = 0.7 + (i % 3) * 0.15;
       shell.scale.set(scale, scale, scale);
