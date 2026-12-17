@@ -40,16 +40,30 @@ export {
 export {
   advanceOvernight,
   canPlace,
+  cellKey,
   doorCell,
   doorFrontCell,
   footprintCells,
+  homeSiteLegal,
   isUnlocked,
   parseBuildings,
+  shippingCellFor,
   type BuildingDef,
+  type BuildingJob,
   type BuildingKind,
   type BuildingProgress,
   type BuildingStage,
+  type PlacedBuilding,
 } from "./buildings.js";
+export {
+  floorExists,
+  parseInteriors,
+  retargetFurniture,
+  wallSide,
+  type FurniturePlane,
+  type InteriorGrid,
+  type PlacedFurniture,
+} from "./interiors.js";
 export { SimDebug, SimWorld, createContentBundle, type ContentBundle } from "./sim-world.js";
 export {
   CommandResult,

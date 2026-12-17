@@ -1,4 +1,13 @@
-import { Box3, Color, Group, Mesh, MeshStandardMaterial, Vector3, type Object3D } from "three";
+import {
+  Box3,
+  BoxGeometry,
+  Color,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  Vector3,
+  type Object3D,
+} from "three";
 import { doorCell, type BuildingDef, type BuildingKind } from "../sim/buildings.js";
 import { SimWorld, type Cell } from "../sim/index.js";
 import { boxFromCenter, type BoxCollider2D } from "./collision.js";
@@ -8,16 +17,75 @@ const LEGAL = new Color("#3DAEF0");
 const ILLEGAL = new Color("#E06A5A");
 
 export function shellKey(kind: BuildingKind): ModelKey {
+  if (kind === "tent") return "propTent";
+  if (kind === "house" || kind === "barn") return "propBarn";
   if (kind === "coop") return "propCoop";
-  if (kind === "barn") return "propBarn";
   return "propGreenhouse";
 }
 
 export function interiorKey(kind: BuildingKind | "tent"): ModelKey {
   if (kind === "tent") return "tentInterior";
+  if (kind === "house") return "tentInterior";
   if (kind === "coop") return "interiorCoop";
   if (kind === "barn") return "interiorBarn";
   return "interiorGreenhouse";
+}
+
+export function clayBuilding(width: number, depth: number, color: string): Group {
+  const group = new Group();
+  const body = new Mesh(
+    new BoxGeometry(width * 0.92, 1.5, depth * 0.92),
+    new MeshStandardMaterial({ color, roughness: 1 }),
+  );
+  body.position.set(0, 0.75, 0);
+  group.add(body);
+  const roof = new Mesh(
+    new BoxGeometry(width, 0.28, depth),
+    new MeshStandardMaterial({ color: "#8C4E32", roughness: 1 }),
+  );
+  roof.position.set(0, 1.55, 0);
+  group.add(roof);
+  return group;
+}
+
+export function clayFurniture(plane: "floor" | "wall"): Mesh {
+  const floorPiece = plane === "floor";
+  return new Mesh(
+    new BoxGeometry(floorPiece ? 0.42 : 0.28, floorPiece ? 0.42 : 0.55, floorPiece ? 0.42 : 0.08),
+    new MeshStandardMaterial({ color: floorPiece ? "#A56B3C" : "#E7C56A", roughness: 1 }),
+  );
+}
+
+export function clayInterior(width: number, depth: number): Group {
+  const group = new Group();
+  const plaster = new MeshStandardMaterial({ color: "#E7D3B0", roughness: 1 });
+  const floor = new Mesh(
+    new BoxGeometry(width, 0.08, depth),
+    new MeshStandardMaterial({ color: "#C4A574", roughness: 1 }),
+  );
+  floor.position.set(width / 2, 0.04, depth / 2);
+  group.add(floor);
+  const north = new Mesh(new BoxGeometry(width, 1.5, 0.12), plaster);
+  north.position.set(width / 2, 0.75, 0.06);
+  group.add(north);
+  const west = new Mesh(new BoxGeometry(0.12, 1.5, depth), plaster);
+  west.position.set(0.06, 0.75, depth / 2);
+  group.add(west);
+  const east = new Mesh(new BoxGeometry(0.12, 1.5, depth), plaster);
+  east.position.set(width - 0.06, 0.75, depth / 2);
+  group.add(east);
+  const exit = new Mesh(new BoxGeometry(0.9, 1.2, 0.12), plaster);
+  exit.name = "Exit";
+  exit.position.set(width / 2, 0.6, depth - 0.06);
+  group.add(exit);
+  const bed = new Mesh(
+    new BoxGeometry(1.6, 0.32, 0.9),
+    new MeshStandardMaterial({ color: "#8C4A3A", roughness: 1 }),
+  );
+  bed.name = "Bed";
+  bed.position.set(width / 2, 0.24, 0.7);
+  group.add(bed);
+  return group;
 }
 
 export function animalKey(kind: string): ModelKey {

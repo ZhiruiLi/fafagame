@@ -318,6 +318,46 @@
       "behaviors": [{ "type": "feed" }, { "type": "buyable", "price": 50 }]
     },
     {
+      "id": "wood_chair",
+      "name": "木椅",
+      "icon": "item-hay",
+      "maxStack": 20,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "buyable", "price": 50 }
+      ]
+    },
+    {
+      "id": "wood_table",
+      "name": "木桌",
+      "icon": "item-hay",
+      "maxStack": 20,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "buyable", "price": 120 }
+      ]
+    },
+    {
+      "id": "wall_lamp",
+      "name": "壁灯",
+      "icon": "item-hay",
+      "maxStack": 20,
+      "behaviors": [
+        { "type": "furniture", "plane": "wall" },
+        { "type": "buyable", "price": 40 }
+      ]
+    },
+    {
+      "id": "wall_painting",
+      "name": "挂画",
+      "icon": "item-hay",
+      "maxStack": 20,
+      "behaviors": [
+        { "type": "furniture", "plane": "wall" },
+        { "type": "buyable", "price": 80 }
+      ]
+    },
+    {
       "id": "chicken",
       "name": "鸡",
       "icon": "item-chicken",

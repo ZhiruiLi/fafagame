@@ -26,7 +26,8 @@ export type ItemBehavior =
   | { readonly type: "weapon"; readonly damage: number }
   | { readonly type: "backpack"; readonly slots: number }
   | { readonly type: "placeable"; readonly kind: string; readonly home: string }
-  | { readonly type: "feed" };
+  | { readonly type: "feed" }
+  | { readonly type: "furniture"; readonly plane: "floor" | "wall" };
 
 export type BehaviorParser = (element: Record<string, unknown>) => ItemBehavior;
 
@@ -63,6 +64,13 @@ export function parseItemBehavior(raw: unknown): ItemBehavior {
       };
     case "feed":
       return { type: "feed" };
+    case "furniture": {
+      const plane = readString(raw, "plane");
+      if (plane !== "floor" && plane !== "wall") {
+        throw new Error("Furniture plane must be floor or wall.");
+      }
+      return { type: "furniture", plane };
+    }
     case "food":
       return { type: "food", heal: readInt(raw, "heal") };
     case "sellable":
