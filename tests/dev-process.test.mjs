@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  linuxProcessState,
   linuxStartTime,
   parseDevArgs,
   pidsListeningOnPort,
@@ -267,6 +268,11 @@ describe("lock helpers", () => {
     ].join("\n");
 
     expect(pidsListeningOnPort(output, 5184)).toEqual([218316]);
+  });
+
+  it("reads a zombie state from the field after the process name", () => {
+    expect(linuxProcessState("1 (node) Z 0 1")).toBe("Z");
+    expect(linuxProcessState("1 (node name) S 0 1")).toBe("S");
   });
 
   it("builds the same linux start token Vite stores in the lock", () => {

@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  linuxProcessState,
   linuxStartTime,
   parseDevArgs,
   pidsListeningOnPort,
@@ -16,9 +17,14 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 function isAlive(pid) {
   try {
     process.kill(pid, 0);
-    return true;
   } catch (error) {
     return !(error instanceof Error && "code" in error && error.code === "ESRCH");
+  }
+  if (process.platform !== "linux") return true;
+  try {
+    return linuxProcessState(readFileSync(`/proc/${pid}/stat`, "utf8")) !== "Z";
+  } catch {
+    return false;
   }
 }
 
@@ -162,8 +168,17 @@ function killPid(pid) {
 
 async function waitUntilDead(pid) {
   const started = Date.now();
+  let escalated = false;
   while (Date.now() - started < 3000) {
     if (!isAlive(pid)) return true;
+    if (!escalated && process.platform !== "win32" && Date.now() - started >= 400) {
+      escalated = true;
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // The process can exit between the liveness check and this signal.
+      }
+    }
     await delay(100);
   }
   return !isAlive(pid);

@@ -8,6 +8,14 @@ export function parseDevArgs(argv) {
   };
 }
 
+export function linuxProcessState(stat) {
+  const fields = stat
+    .slice(stat.lastIndexOf(")") + 1)
+    .trim()
+    .split(/\s+/);
+  return fields[0];
+}
+
 export function linuxStartTime(stat, systemStat) {
   const fields = stat
     .slice(stat.lastIndexOf(")") + 1)
