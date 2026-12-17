@@ -5,6 +5,7 @@ import {
   type CostTable,
   type GameText,
 } from "./balance.js";
+import { parseBuildings, type BuildingDef } from "./buildings.js";
 import {
   DialogueBook,
   HINT_PLANT_DIALOGUE_ID,
@@ -83,6 +84,7 @@ export interface ContentBundle {
   readonly text: GameText;
   readonly catalog: ItemCatalog;
   readonly dialogues: DialogueBook;
+  readonly buildings: readonly BuildingDef[];
 }
 
 export function createContentBundle(raw: {
@@ -90,12 +92,14 @@ export function createContentBundle(raw: {
   readonly strings: unknown;
   readonly items: unknown;
   readonly dialogues: unknown;
+  readonly buildings: unknown;
 }): ContentBundle {
   return {
     balance: parseBalance(raw.balance),
     text: parseGameText(raw.strings),
     catalog: ItemCatalog.parse(raw.items),
     dialogues: DialogueBook.parse(raw.dialogues),
+    buildings: parseBuildings(raw.buildings),
   };
 }
 

@@ -8,7 +8,7 @@
 - `src/platform/`：运行平台抽象（`PlatformApi`、`WebPlatform`），封装存储、输入、资源加载、2D 离屏画布与帧循环，为后续扩展微信小游戏等宿主预留适配层。
 - `src/view/`：走路、固定斜视角、Canvas 2D HUD/弹窗（`src/view/ui/`，绘制到单 WebGL `<canvas>` 的 HUD quad 上）、粘土模型与着色的 Three.js 表现层。只发命令，不直接改体力、金币、背包或作物；不依赖 `src/debug/`，不直接访问 `window`/`document`/`localStorage`。
 - `src/debug/`：`F1` 悬浮调试面板（仅开发模式挂载）。玩法改动要带上对应调试项。`src/view/` 不引用这里。
-- `src/content/`：物品、价格、生长天数、玩家看得见的中文（`balance.json`、`dialogues.json`、`items.json`、`strings.zh.json`）。同一轮不要有两个任务同时改同一个文件。
+- `src/content/`：物品、价格、生长天数、建筑工期和玩家看得见的中文（`balance.json`、`buildings.json`、`dialogues.json`、`items.json`、`strings.zh.json`）。同一轮不要有两个任务同时改同一个文件。
 - 物品在 `src/content/items.json` 注册，不写物品枚举。功能是可组合的行为（工具、食物、可售、可购、种子、武器、背包）。背包是格子，开局 6 格，物品栏只显示前 `hotbarSlots` 格。HUD 的常驻数字只有天数、时刻、金币和体力。
 - 目录、文件均使用小写 `kebab-case`；代码采用严格 TypeScript（禁止 `any`、`@ts-ignore`、非空断言 `!`，以及 C# 风格下划线私有字段前缀）与 ESLint 严格类型检查。
 

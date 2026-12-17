@@ -37,6 +37,19 @@ export {
   type ItemDef,
   type ItemStack,
 } from "./items.js";
+export {
+  advanceOvernight,
+  canPlace,
+  doorCell,
+  doorFrontCell,
+  footprintCells,
+  isUnlocked,
+  parseBuildings,
+  type BuildingDef,
+  type BuildingKind,
+  type BuildingProgress,
+  type BuildingStage,
+} from "./buildings.js";
 export { SimDebug, SimWorld, createContentBundle, type ContentBundle } from "./sim-world.js";
 export {
   CommandResult,
