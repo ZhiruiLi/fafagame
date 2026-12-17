@@ -14,8 +14,10 @@ Web 3D 岛屿种田休闲游戏（TypeScript + Vite + Three.js）。核心模拟
 
 ```bash
 npm install     # 安装依赖并启用 husky git hook
-npm run dev     # 启动 Vite 开发服务器
-npm run welcome # 以欢迎界面启动（/?welcome=1）
+npm run dev       # 启动 Vite 开发服务器
+npm run dev:force # 先结束本项目已有的开发服务器，再启动
+npm run kill-dev  # 只结束本项目已有的开发服务器
+npm run welcome   # 以欢迎界面启动（/?welcome=1）
 npm test        # 运行 Vitest 模拟层单元测试
 npm run check   # 命名规范 + tsc + eslint + prettier + vitest + vite build 全量检查
 npm run build   # 生产构建（输出到 dist/）
@@ -46,7 +48,7 @@ npm run preview # 本地预览生产构建包
 │   ├── view/                   # Three.js 场景、着色器、模型与 Canvas 2D UI 层
 │   └── debug/                  # 开发模式 F1 调试面板
 ├── tests/                      # Vitest 单元测试
-└── scripts/                    # 工程检查与 pre-commit 脚本
+└── scripts/                    # 开发服务器、工程检查与 pre-commit 脚本
 ```
 
 ## npm 脚本
@@ -54,6 +56,9 @@ npm run preview # 本地预览生产构建包
 | 命令                                      | 说明                                                                               |
 | ----------------------------------------- | ---------------------------------------------------------------------------------- |
 | `npm run dev`                             | 启动 Vite 开发服务器                                                               |
+| `npm run dev:force`                       | 结束本项目仍在运行的 Vite 后再启动                                                 |
+| `npm run dev -- --force`                  | 先结束占用中的开发服务器，再把 Vite 原来的 `--force`（重建依赖缓存）传下去         |
+| `npm run kill-dev`                        | 结束本项目的 Vite 开发进程，并清掉已经退出的进程留下的锁                           |
 | `npm run welcome`                         | 打开欢迎界面（`/?welcome=1`）                                                      |
 | `npm run typecheck`                       | 运行 `tsc --noEmit` 严格类型检查                                                   |
 | `npm run lint`                            | 运行 ESLint 严格规则检查                                                           |
