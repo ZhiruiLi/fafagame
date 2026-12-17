@@ -10,7 +10,8 @@ const ROD_STATES: readonly { readonly value: RodGiftState; readonly label: strin
 
 export class DebugPanel {
   private readonly getWorld: () => SimWorld | null;
-  private readonly onPlaceBuilding: ((kind: "coop" | "barn" | "greenhouse") => void) | null;
+  private readonly onPlaceBuilding:
+    ((kind: "coop" | "barn" | "greenhouse" | "house") => void) | null;
   private readonly root: HTMLDivElement;
   private open = false;
   private timerHandle = 0;
@@ -37,7 +38,7 @@ export class DebugPanel {
   constructor(
     container: HTMLElement,
     getWorld: () => SimWorld | null,
-    onPlaceBuilding: ((kind: "coop" | "barn" | "greenhouse") => void) | null = null,
+    onPlaceBuilding: ((kind: "coop" | "barn" | "greenhouse" | "house") => void) | null = null,
   ) {
     this.getWorld = getWorld;
     this.onPlaceBuilding = onPlaceBuilding;
@@ -116,6 +117,9 @@ export class DebugPanel {
       }),
       this.makeButton("放温室", () => {
         this.onPlaceBuilding?.("greenhouse");
+      }),
+      this.makeButton("放木屋", () => {
+        this.onPlaceBuilding?.("house");
       }),
     );
     this.livestockButtonsHost = this.makeRow();
@@ -325,7 +329,21 @@ export class DebugPanel {
             .join(" | ");
     this.statusLine.textContent = `${date}  ${time} | 体力 ${world.stamina}/${world.staminaMax} | 金币 ${world.gold} | ${sites}`;
     this.livestockButtonsHost.replaceChildren();
+    if (world.home.job !== "none") {
+      this.livestockButtonsHost.appendChild(
+        this.makeButton(`完成住宅${world.home.job}`, () => {
+          this.getWorld()?.debug.finishBuildingJob(world.home.id);
+        }),
+      );
+    }
     for (const site of world.buildings) {
+      if (site.job !== "none") {
+        this.livestockButtonsHost.appendChild(
+          this.makeButton(`完成 ${site.kind} ${site.job}`, () => {
+            this.getWorld()?.debug.finishBuildingJob(site.id);
+          }),
+        );
+      }
       if (site.stage !== "built" || (site.kind !== "coop" && site.kind !== "barn")) {
         continue;
       }

@@ -1,6 +1,6 @@
 # fafagame 协作规则
 
-当前实现 `docs/design/specs/2026-12-17-building-door-and-construction-design.md`。没被它改写的种植、灌溉、工具、洒水器和养殖数值仍以 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md` 为准。没被这两份改写的开局、星期和对话仍以 `docs/design/specs/2026-12-16-opening-pacing-and-tent-design.md` 和 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 为准。不要加砍树、地洞、第二座住宅或剧情分支。
+当前实现 `docs/design/specs/2026-12-17-house-upgrade-edit-and-furniture-design.md`。没被它改写的门洞、下单工期和养殖仍以 `docs/design/specs/2026-12-17-building-door-and-construction-design.md` 为准。没被这两份改写的种植、灌溉、工具和洒水器仍以 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md` 为准。没被这两份改写的开局、星期和对话仍以 `docs/design/specs/2026-12-16-opening-pacing-and-tent-design.md` 和 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 为准。还没有写进规格的功能先不要写进玩法代码。同时仍然只能有一座住宅。
 
 ## 目录
 
@@ -45,3 +45,5 @@
 - 计划：`docs/design/plans/<date>-<topic>.md`。只写文件、接口、顺序和检查命令。
 
 `STATUS: discussion` 的文档禁止改 `src/sim/`、`src/view/`、`src/content/`，也禁止据此开玩法改动的 PR。未决问题不能写成已经决定。人类在该文档的「结论」里写明选项之后，才可以另写规格。规格批准、计划经过审阅、并且本文件改成指向那份规格之后，才可以写玩法代码。缺任何一条就停下来，列出还没定的问题。
+
+规格里「本文件不规定」只表示这份文档没有写这些功能。后续规格可以写。不要把「这份文档没写」理解成以后也不能做。

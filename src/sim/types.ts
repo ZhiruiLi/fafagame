@@ -141,6 +141,16 @@ export interface SaveDto {
   animals?: readonly SaveAnimalDto[];
   shipping?: readonly SaveGoodsDto[];
   buildings?: readonly SaveBuildingDto[];
+  home?: SaveBuildingDto;
+  furniture?: readonly SaveFurnitureDto[];
+}
+
+export interface SaveFurnitureDto {
+  readonly buildingId: string;
+  readonly plane: string;
+  readonly x: number;
+  readonly y: number;
+  readonly itemId: string;
 }
 
 export interface SavePlotDto {
@@ -166,6 +176,10 @@ export interface SaveBuildingDto {
   readonly buildDays: number;
   readonly hay: number;
   readonly plots: readonly SavePlotDto[];
+  readonly job: string;
+  readonly jobAnchorX: number | null;
+  readonly jobAnchorY: number | null;
+  readonly jobPrice: number;
 }
 
 export interface SaveStorage {

@@ -40,6 +40,10 @@ export interface ModalCallbacks {
   onBuild(kind: BuildingKind): void;
   onCancelBuild(id: string): void;
   onMoveBuild(id: string): void;
+  onUpgradeHouse(): void;
+  onEditBuildings(): void;
+  onDemolish(id: string): void;
+  onRelocate(id: string): void;
 }
 
 export class ModalLayer {
@@ -49,6 +53,7 @@ export class ModalLayer {
   private shopScrollY = 0;
   private shopScrollMax = 0;
   private shopScrollRect: Rect | null = null;
+  private editChrome: { id: string; name: string; canDemolish: boolean } | null = null;
   private readonly callbacks: ModalCallbacks;
 
   constructor(callbacks: ModalCallbacks) {
@@ -77,6 +82,10 @@ export class ModalLayer {
       return;
     }
     this.sanitizeHeldSlot(world);
+  }
+
+  public setEditChrome(target: { id: string; name: string; canDemolish: boolean } | null): void {
+    this.editChrome = target;
   }
 
   public close(): boolean {
@@ -123,6 +132,17 @@ export class ModalLayer {
     if (this.activeKind === ModalKind.None) {
       tooltip.setCursorStack(null, 0);
       tooltip.clearIfOwner("modal");
+      if (this.editChrome !== null) {
+        this.drawEditBar(
+          ctx,
+          hits,
+          options.logicalW,
+          options.logicalH,
+          options.pointerX,
+          options.pointerY,
+          options.pressedRegionId,
+        );
+      }
       return;
     }
 
@@ -601,6 +621,7 @@ export class ModalLayer {
 
     const buildOffers = world.buildingOffers();
     const pending = world.buildings.filter((site) => site.stage !== "built");
+    const showUpgrade = world.home.kind === "tent" && world.home.job === "none";
     const offers = world.shopListings();
     const sellItems: ItemDef[] = [];
     for (const def of world.catalog.items) {
@@ -611,7 +632,7 @@ export class ModalLayer {
 
     const rowHeightBuy = 66;
     const rowHeightSell = 62;
-    const buildRows = buildOffers.length + pending.length;
+    const buildRows = buildOffers.length + pending.length + (showUpgrade ? 1 : 0) + 1;
     const totalContentH =
       (buildRows > 0 ? 26 + buildRows * (54 + 8) : 0) +
       26 +
@@ -634,6 +655,58 @@ export class ModalLayer {
       ctx.textBaseline = "top";
       ctx.fillText("建造", scrollRect.x, rowY);
       rowY += 26;
+      if (showUpgrade) {
+        const cardRect: Rect = {
+          x: scrollRect.x,
+          y: rowY,
+          width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
+          height: 54,
+        };
+        this.drawBuildRow(
+          ctx,
+          skins,
+          hits,
+          cardRect,
+          scrollRect,
+          pointerX,
+          pointerY,
+          pressedRegionId,
+          "upgrade-house",
+          "升级木屋",
+          "1000 金 · 第二天早上",
+          assets.getImage("iconBuild"),
+          () => {
+            this.callbacks.onUpgradeHouse();
+          },
+        );
+        rowY += 62;
+      }
+      {
+        const cardRect: Rect = {
+          x: scrollRect.x,
+          y: rowY,
+          width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
+          height: 54,
+        };
+        this.drawBuildRow(
+          ctx,
+          skins,
+          hits,
+          cardRect,
+          scrollRect,
+          pointerX,
+          pointerY,
+          pressedRegionId,
+          "edit-buildings",
+          "整理建筑",
+          "点一座建成的建筑",
+          assets.getImage("iconBuild"),
+          () => {
+            this.callbacks.onEditBuildings();
+          },
+        );
+        rowY += 62;
+      }
       for (const offer of buildOffers) {
         const cardRect: Rect = {
           x: scrollRect.x,
@@ -1153,5 +1226,91 @@ export class ModalLayer {
     if (world.equippedPackDef !== null) {
       this.callbacks.onUnequipPack();
     }
+  }
+
+  private drawEditBar(
+    ctx: CanvasRenderingContext2D,
+    hits: HitRegionRegistry,
+    logicalW: number,
+    logicalH: number,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+  ): void {
+    const chrome = this.editChrome;
+    if (chrome === null) {
+      return;
+    }
+    const width = chrome.canDemolish ? 280 : 180;
+    const rect: Rect = {
+      x: (logicalW - width) / 2,
+      y: logicalH - 78,
+      width,
+      height: 58,
+    };
+    drawCard(ctx, rect, { bg: "#F6EFE3", border: "#6F5A4B", radius: 12, shadow: false });
+    ctx.font = uiFont(14, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(chrome.name, rect.x + 12, rect.y + 29);
+    const moveRect: Rect = {
+      x: rect.x + rect.width - (chrome.canDemolish ? 148 : 76),
+      y: rect.y + 12,
+      width: 64,
+      height: 34,
+    };
+    this.paintEditButton(
+      ctx,
+      hits,
+      moveRect,
+      pointerX,
+      pointerY,
+      pressedRegionId,
+      "edit-move",
+      "搬迁",
+      () => {
+        this.callbacks.onRelocate(chrome.id);
+      },
+    );
+    if (!chrome.canDemolish) {
+      return;
+    }
+    const demoRect: Rect = { x: rect.x + rect.width - 76, y: rect.y + 12, width: 64, height: 34 };
+    this.paintEditButton(
+      ctx,
+      hits,
+      demoRect,
+      pointerX,
+      pointerY,
+      pressedRegionId,
+      "edit-demolish",
+      "拆除",
+      () => {
+        this.callbacks.onDemolish(chrome.id);
+      },
+    );
+  }
+
+  private paintEditButton(
+    ctx: CanvasRenderingContext2D,
+    hits: HitRegionRegistry,
+    rect: Rect,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+    id: string,
+    label: string,
+    onClick: () => void,
+  ): void {
+    const hot = pointInRect(pointerX, pointerY, rect);
+    const fill = pressedRegionId === id ? "#E7C56A" : hot ? "#F3D48A" : "#FFF1CF";
+    drawCard(ctx, rect, { bg: fill, border: "#C4A574", radius: 8, shadow: false });
+    ctx.font = uiFont(14, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, rect.x + rect.width / 2, rect.y + rect.height / 2);
+    hits.add({ id, rect, cursor: "pointer", onLeftClick: onClick });
   }
 }

@@ -1,7 +1,9 @@
 import { isRecord, requireInt, requireString } from "./json-guard.js";
-import type { Cell } from "./types.js";
+import { sameCell, type Cell } from "./types.js";
 
-export type BuildingKind = "coop" | "barn" | "greenhouse";
+export type BuildingKind = "tent" | "house" | "coop" | "barn" | "greenhouse";
+
+export type BuildingJob = "none" | "upgrade" | "demolish" | "relocate";
 
 export type BuildingStage = "ordered" | "construction" | "built";
 
@@ -22,10 +24,16 @@ export interface BuildingProgress {
   readonly daysRemaining: number;
 }
 
-const KINDS: readonly BuildingKind[] = ["coop", "barn", "greenhouse"];
+const KINDS: readonly BuildingKind[] = ["tent", "house", "coop", "barn", "greenhouse"];
 
 function isKind(value: string): value is BuildingKind {
-  return value === "coop" || value === "barn" || value === "greenhouse";
+  return (
+    value === "tent" ||
+    value === "house" ||
+    value === "coop" ||
+    value === "barn" ||
+    value === "greenhouse"
+  );
 }
 
 export function parseBuildings(raw: unknown): readonly BuildingDef[] {
@@ -138,6 +146,76 @@ export function doorFrontCell(def: BuildingDef, anchor: Cell): Cell {
   return { x: door.x, y: door.y + 1 };
 }
 
+export function shippingCellFor(def: BuildingDef, anchor: Cell): Cell {
+  const door = doorCell(def, anchor);
+  const east = { x: door.x + 1, y: door.y };
+  const inside = footprintCells(def, anchor).some((cell) => sameCell(cell, east));
+  if (!inside) {
+    return east;
+  }
+  return { x: anchor.x + def.width, y: door.y };
+}
+
+export function cellKey(cell: Cell): string {
+  return `${String(cell.x)},${String(cell.y)}`;
+}
+
+export function homeSiteLegal(
+  next: BuildingDef,
+  anchor: Cell,
+  current: BuildingDef,
+  currentAnchor: Cell,
+  terrainOpen: (cell: Cell) => boolean,
+  othersBlocked: readonly Cell[],
+  pathOpen: (start: Cell, blocked: ReadonlySet<string>) => boolean,
+): boolean {
+  const oldFoot = footprintCells(current, currentAnchor);
+  const oldShip = shippingCellFor(current, currentAnchor);
+  const footprint = footprintCells(next, anchor);
+  const ship = shippingCellFor(next, anchor);
+  const front = doorFrontCell(next, anchor);
+  const forgiven = (cell: Cell): boolean =>
+    oldFoot.some((spot) => sameCell(spot, cell)) || sameCell(cell, oldShip);
+  const taken = (cell: Cell): boolean => othersBlocked.some((spot) => sameCell(spot, cell));
+  for (const cell of footprint) {
+    if (forgiven(cell)) {
+      continue;
+    }
+    if (!terrainOpen(cell) || taken(cell)) {
+      return false;
+    }
+  }
+  if (
+    footprint.some((cell) => sameCell(cell, ship)) ||
+    footprint.some((cell) => sameCell(cell, front)) ||
+    sameCell(ship, front)
+  ) {
+    return false;
+  }
+  if (!forgiven(ship) && (!terrainOpen(ship) || taken(ship))) {
+    return false;
+  }
+  if (!forgiven(front) && (!terrainOpen(front) || taken(front))) {
+    return false;
+  }
+  const blocked = new Set<string>();
+  for (const cell of footprint) {
+    if (current.id === "tent" && oldFoot.some((spot) => sameCell(spot, cell))) {
+      continue;
+    }
+    blocked.add(cellKey(cell));
+  }
+  blocked.add(cellKey(ship));
+  blocked.add(cellKey(oldShip));
+  for (const cell of othersBlocked) {
+    blocked.add(cellKey(cell));
+  }
+  if (blocked.has(cellKey(front))) {
+    return false;
+  }
+  return pathOpen(front, blocked);
+}
+
 export function canPlace(
   def: BuildingDef,
   anchor: Cell,
@@ -173,6 +251,9 @@ export interface PlacedBuilding {
   buildDays: number;
   hay: number;
   plots: InteriorPlot[];
+  job: BuildingJob;
+  jobAnchor: Cell | null;
+  jobPrice: number;
 }
 
 export function emptyPlots(kind: BuildingKind): InteriorPlot[] {

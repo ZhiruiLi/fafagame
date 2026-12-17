@@ -1,5 +1,6 @@
 import {
   ACESFilmicToneMapping,
+  Box3,
   AmbientLight,
   Color,
   DirectionalLight,
@@ -25,11 +26,17 @@ import {
   RodGiftState,
   SimWorld,
   Terrain,
+  doorFrontCell,
   findBehavior,
+  floorExists,
+  footprintCells,
   formatText,
   sameCell,
+  wallSide,
   type Cell,
   type BuildingKind,
+  type FurniturePlane,
+  type InteriorGrid,
   type CommandResult,
   type ContentBundle,
 } from "../sim/index.js";
@@ -48,6 +55,9 @@ import {
 import {
   RoomInterior,
   animalKey,
+  clayBuilding,
+  clayFurniture,
+  clayInterior,
   crossedIntoDoor,
   doorWorld,
   footprintBlockers,
@@ -157,7 +167,10 @@ export class IslandGame {
     readonly kind: BuildingKind;
     readonly relocateId: string | null;
     readonly debug: boolean;
+    readonly intent: "order" | "upgrade" | "edit";
   } | null = null;
+  private editMode = false;
+  private houseRoom: RoomInterior | null = null;
   private ghost: Object3D | null = null;
   private ghostKind: BuildingKind | null = null;
   private ghostCell: Cell | null = null;
@@ -296,7 +309,9 @@ export class IslandGame {
         },
         onBuild: (kind) => {
           this.ui.modals.close();
-          this.placement = { kind, relocateId: null, debug: false };
+          this.editMode = false;
+          this.ui.modals.setEditChrome(null);
+          this.placement = { kind, relocateId: null, debug: false, intent: "order" };
         },
         onCancelBuild: (id) => {
           const result = this.simWorld?.cancelBuilding(id);
@@ -310,7 +325,43 @@ export class IslandGame {
             return;
           }
           this.ui.modals.close();
-          this.placement = { kind: site.kind, relocateId: id, debug: false };
+          this.placement = { kind: site.kind, relocateId: id, debug: false, intent: "order" };
+        },
+        onUpgradeHouse: () => {
+          this.ui.modals.close();
+          this.editMode = false;
+          this.ui.modals.setEditChrome(null);
+          this.placement = { kind: "house", relocateId: null, debug: false, intent: "upgrade" };
+        },
+        onEditBuildings: () => {
+          this.ui.modals.close();
+          this.placement = null;
+          this.editMode = true;
+          this.ui.modals.setEditChrome(null);
+        },
+        onDemolish: (id) => {
+          const result = this.simWorld?.beginDemolish(id);
+          if (result !== undefined && !result.ok) {
+            this.showFailure(result.reason);
+            return;
+          }
+          this.ui.modals.setEditChrome(null);
+        },
+        onRelocate: (id) => {
+          const world = this.simWorld;
+          if (world === null) {
+            return;
+          }
+          const kind =
+            id === world.home.id
+              ? world.home.kind
+              : world.buildings.find((site) => site.id === id)?.kind;
+          if (kind === undefined) {
+            return;
+          }
+          this.ui.modals.setEditChrome(null);
+          this.editMode = false;
+          this.placement = { kind, relocateId: id, debug: false, intent: "edit" };
         },
       },
     );
@@ -354,6 +405,13 @@ export class IslandGame {
             this.placement = null;
           } else if (button === 0) {
             this.confirmPlacement();
+          }
+        } else if (!consumed && this.playing && !this.ui.isBlockingWorld && this.editMode) {
+          if (button === 2) {
+            this.editMode = false;
+            this.ui.modals.setEditChrome(null);
+          } else if (button === 0) {
+            this.pickEditTarget();
           }
         } else if (!consumed && button === 0 && this.playing && !this.ui.isBlockingWorld) {
           this.use(false);
@@ -474,8 +532,10 @@ export class IslandGame {
     this.scene.add(this.interior.root);
     this.seenLocation = world.location;
     this.seenIndoors = world.indoors;
-    if (world.indoors) {
-      this.playerNode.position.copy(this.interior.bedStand);
+    if (world.indoors && world.location === "tent") {
+      this.playerNode.position.copy(this.homeView().bed);
+      this.applyIndoorVisibility();
+    } else if (world.indoors) {
       this.applyIndoorVisibility();
     }
 
@@ -683,7 +743,7 @@ export class IslandGame {
   private activeColliders(): readonly BoxCollider2D[] {
     const location = this.simWorld?.location ?? "outdoors";
     if (location === "tent") {
-      return this.interior.colliders;
+      return this.homeView().colliders;
     }
     if (location !== "outdoors") {
       return this.rooms.get(location)?.colliders ?? [];
@@ -975,7 +1035,17 @@ export class IslandGame {
       return;
     }
 
-    if (terrain === Terrain.Shipping) {
+    const signId = world.signAt(cell);
+    if (signId !== null) {
+      this.triggerSwing();
+      const cancelled = world.cancelJob(signId);
+      if (!cancelled.ok) {
+        this.showFailure(cancelled.reason);
+      }
+      return;
+    }
+
+    if (world.isShippingCell(cell)) {
       this.triggerSwing();
       const shipped = world.shipHeld(cell);
       if (shipped.ok) {
@@ -1125,7 +1195,7 @@ export class IslandGame {
 
   private placeForLocation(location: string): void {
     if (location === "tent") {
-      this.playerNode.position.copy(this.interior.bedStand);
+      this.playerNode.position.copy(this.homeView().bed);
     } else if (location === "outdoors") {
       this.playerNode.position.copy(cellCenter(SimWorld.tentDoorFront));
     } else {
@@ -1140,7 +1210,14 @@ export class IslandGame {
   }
 
   public startDebugPlacement(kind: BuildingKind): void {
-    this.placement = { kind, relocateId: null, debug: true };
+    this.editMode = false;
+    this.ui.modals.setEditChrome(null);
+    this.placement = {
+      kind,
+      relocateId: null,
+      debug: true,
+      intent: kind === "house" ? "upgrade" : "order",
+    };
   }
 
   private confirmPlacement(): void {
@@ -1150,11 +1227,18 @@ export class IslandGame {
     if (world === null || mode === null || cell === null) {
       return;
     }
-    const result = mode.debug
-      ? world.debug.placeBuilding(mode.kind, cell)
-      : mode.relocateId !== null
-        ? world.relocateBuilding(mode.relocateId, cell)
-        : world.orderBuilding(mode.kind, cell);
+    const result =
+      mode.intent === "upgrade"
+        ? mode.debug
+          ? world.debug.placeHouse(cell)
+          : world.orderHouseUpgrade(cell)
+        : mode.intent === "edit" && mode.relocateId !== null
+          ? world.beginRelocate(mode.relocateId, cell)
+          : mode.debug
+            ? world.debug.placeBuilding(mode.kind, cell)
+            : mode.relocateId !== null
+              ? world.relocateBuilding(mode.relocateId, cell)
+              : world.orderBuilding(mode.kind, cell);
     if (result.ok) {
       this.placement = null;
     } else {
@@ -1193,8 +1277,7 @@ export class IslandGame {
     const leaving = world.location;
     const outward =
       leaving === "tent"
-        ? pos.z > this.interior.exitPoint.z + 0.22 &&
-          Math.abs(pos.x - this.interior.exitPoint.x) < 0.55
+        ? pos.z > this.homeView().exit.z + 0.22 && Math.abs(pos.x - this.homeView().exit.x) < 0.55
         : (this.rooms.get(leaving)?.crossedOut(pos) ?? false);
     if (!outward) {
       this.doorArmed = true;
@@ -1213,9 +1296,12 @@ export class IslandGame {
   }
 
   private doorUnder(world: SimWorld, pos: Vector3): { id: string; point: Vector3 } | null {
-    const tent = cellCenter(SimWorld.tentCell);
-    if (Math.abs(pos.x - tent.x) < 0.34 && pos.z > tent.z - 0.45 && pos.z < tent.z + 0.48) {
-      return { id: "tent", point: tent };
+    const homeDef = this.content.buildings.find((entry) => entry.id === world.home.kind);
+    if (homeDef !== undefined) {
+      const tent = doorWorld(homeDef, world.home.anchor);
+      if (Math.abs(pos.x - tent.x) < 0.34 && pos.z > tent.z - 0.45 && pos.z < tent.z + 0.48) {
+        return { id: "tent", point: tent };
+      }
     }
     for (const site of world.buildings) {
       if (site.stage !== "built") {
@@ -1235,7 +1321,7 @@ export class IslandGame {
 
   private placeJustInside(id: string): void {
     if (id === "tent") {
-      this.playerNode.position.copy(this.interior.spawn);
+      this.playerNode.position.copy(this.homeView().spawn);
     } else {
       const site = this.simWorld?.buildings.find((entry) => entry.id === id);
       if (site !== undefined) {
@@ -1249,7 +1335,11 @@ export class IslandGame {
 
   private placeOutside(location: string): void {
     if (location === "tent") {
-      this.playerNode.position.copy(cellCenter(SimWorld.tentDoorFront));
+      const homeDef = this.content.buildings.find((entry) => entry.id === this.simWorld?.home.kind);
+      const anchor = this.simWorld?.home.anchor;
+      if (homeDef !== undefined && anchor !== undefined) {
+        this.playerNode.position.copy(cellCenter(doorFrontCell(homeDef, anchor)));
+      }
     } else {
       const site = this.simWorld?.buildings.find((entry) => entry.id === location);
       const def = this.content.buildings.find((entry) => entry.id === site?.kind);
@@ -1278,6 +1368,279 @@ export class IslandGame {
     return room;
   }
 
+  private homeView(): {
+    root: Group;
+    bed: Vector3;
+    exit: Vector3;
+    spawn: Vector3;
+    colliders: readonly BoxCollider2D[];
+  } {
+    if (this.simWorld?.home.kind === "house") {
+      const room = this.ensureHouseRoom();
+      return {
+        root: room.root,
+        bed: room.bed ?? room.spawn,
+        exit: room.exitPoint,
+        spawn: room.spawn,
+        colliders: room.colliders,
+      };
+    }
+    return {
+      root: this.interior.root,
+      bed: this.interior.bedStand,
+      exit: this.interior.exitPoint,
+      spawn: this.interior.spawn,
+      colliders: this.interior.colliders,
+    };
+  }
+
+  private ensureHouseRoom(): RoomInterior {
+    if (this.houseRoom !== null) {
+      return this.houseRoom;
+    }
+    const room = new RoomInterior(clayInterior(6, 4), new Vector3(80, 0, 48));
+    room.root.visible = false;
+    this.scene.add(room.root);
+    this.houseRoom = room;
+    return room;
+  }
+
+  private pickEditTarget(): void {
+    const world = this.simWorld;
+    const cell = this.tryMouseCell();
+    if (world === null || cell === null) {
+      return;
+    }
+    const homeDef = this.content.buildings.find((entry) => entry.id === world.home.kind);
+    if (
+      homeDef !== undefined &&
+      world.home.stage === "built" &&
+      world.home.job === "none" &&
+      footprintCells(homeDef, world.home.anchor).some((spot) => sameCell(spot, cell))
+    ) {
+      this.ui.modals.setEditChrome({ id: world.home.id, name: homeDef.name, canDemolish: false });
+      return;
+    }
+    for (const site of world.buildings) {
+      const def = this.content.buildings.find((entry) => entry.id === site.kind);
+      if (
+        def === undefined ||
+        site.stage !== "built" ||
+        site.job !== "none" ||
+        !footprintCells(def, site.anchor).some((spot) => sameCell(spot, cell))
+      ) {
+        continue;
+      }
+      this.ui.modals.setEditChrome({ id: site.id, name: def.name, canDemolish: true });
+      return;
+    }
+  }
+
+  private drawHome(world: SimWorld): void {
+    const def = this.content.buildings.find((entry) => entry.id === world.home.kind);
+    if (def === undefined) {
+      return;
+    }
+    if (world.home.kind === "tent") {
+      const tent = this.props.model("propTent");
+      tent.position.copy(cellCenter(world.home.anchor)).add(new Vector3(0, 0.028, 0));
+      this.dynamicGroup.add(tent);
+    } else {
+      const shell = clayBuilding(def.width, def.depth, "#C4895A");
+      placeShell(shell, world.home.anchor, def.width, def.depth);
+      this.dynamicGroup.add(shell);
+    }
+    this.siteColliders.push(...footprintBlockers(def, world.home.anchor, true));
+    if (def.depth === 1) {
+      const door = doorWorld(def, world.home.anchor);
+      this.siteColliders.push(boxFromCenter(door.x, door.z + 0.5, 0.55, 0.12));
+    }
+    if (world.home.job === "upgrade" && world.home.jobAnchor !== null) {
+      const house = this.content.buildings.find((entry) => entry.id === "house");
+      if (house !== undefined) {
+        const rope = this.props.model("propSignRope");
+        placeStretch(rope, house, world.home.jobAnchor);
+        this.dynamicGroup.add(rope);
+        this.siteColliders.push(...footprintBlockers(house, world.home.jobAnchor, false));
+      }
+    }
+    if (world.home.job === "relocate" && world.home.jobAnchor !== null) {
+      const oldRope = this.props.model("propSignRope");
+      placeStretch(oldRope, def, world.home.anchor);
+      this.dynamicGroup.add(oldRope);
+      const rope = this.props.model("propSignRope");
+      placeStretch(rope, def, world.home.jobAnchor);
+      this.dynamicGroup.add(rope);
+      this.siteColliders.push(...footprintBlockers(def, world.home.jobAnchor, false));
+    }
+    const bin = this.props.model("shippingBin");
+    const binCell = world.shippingCell();
+    bin.position.copy(cellCenter(binCell)).add(new Vector3(0, 0.02, 0));
+    this.dynamicGroup.add(bin);
+    const binCenter = cellCenter(binCell);
+    this.siteColliders.push(boxFromCenter(binCenter.x, binCenter.z, 0.62, 0.62));
+  }
+
+  private refreshFurniture(world: SimWorld): void {
+    const homeKind = world.home.kind === "house" ? "house" : "tent";
+    const homeRoot = homeKind === "house" ? this.ensureHouseRoom().root : this.interior.root;
+    this.paintFurniture(homeRoot, world.home.id, homeKind, world);
+    for (const site of world.buildings) {
+      if (site.stage !== "built") {
+        continue;
+      }
+      const room = this.rooms.get(site.id);
+      if (room !== undefined) {
+        this.paintFurniture(room.root, site.id, site.kind, world);
+      }
+    }
+  }
+
+  private paintFurniture(
+    root: Object3D,
+    buildingId: string,
+    kind: BuildingKind,
+    world: SimWorld,
+  ): void {
+    const previous = root.getObjectByName("furnishings");
+    if (previous !== undefined) {
+      root.remove(previous);
+    }
+    const grid = world.interiorOf(kind);
+    const group = new Group();
+    group.name = "furnishings";
+    if (grid === null) {
+      root.add(group);
+      return;
+    }
+    root.updateWorldMatrix(true, true);
+    const bounds = new Box3().setFromObject(root);
+    if (bounds.isEmpty()) {
+      root.add(group);
+      return;
+    }
+    const here =
+      world.location === buildingId || (buildingId === world.home.id && world.location === "tent");
+    const held = here ? world.heldFurniture() : null;
+    if (held !== null) {
+      this.addFurnitureHighlights(group, root, bounds, grid, world, buildingId, held.plane);
+    }
+    for (const piece of world.furnitureIn(buildingId)) {
+      const mesh = clayFurniture(piece.plane);
+      const point = gridPoint(bounds, grid, piece.x, piece.y);
+      mesh.position.copy(root.worldToLocal(point));
+      if (piece.plane === "wall") {
+        mesh.position.y = 0.9;
+      }
+      group.add(mesh);
+    }
+    root.add(group);
+  }
+
+  private addFurnitureHighlights(
+    group: Group,
+    root: Object3D,
+    bounds: Box3,
+    grid: InteriorGrid,
+    world: SimWorld,
+    buildingId: string,
+    plane: FurniturePlane,
+  ): void {
+    for (let y = 0; y < grid.depth; y += 1) {
+      for (let x = 0; x < grid.width; x += 1) {
+        const open =
+          plane === "floor"
+            ? world
+                .furnitureIn(buildingId)
+                .every((piece) => piece.plane !== "floor" || piece.x !== x || piece.y !== y)
+            : world
+                .furnitureIn(buildingId)
+                .every((piece) => piece.plane !== "wall" || piece.x !== x || piece.y !== y);
+        const exists = plane === "floor" ? floorExists(grid, x, y) : wallSide(grid, x, y) !== null;
+        if (!exists || !open) {
+          continue;
+        }
+        const marker = new Mesh(
+          new PlaneGeometry(0.34, 0.34),
+          new MeshStandardMaterial({
+            color: "#F3D48A",
+            roughness: 1,
+            transparent: true,
+            opacity: 0.55,
+          }),
+        );
+        marker.rotation.x = -Math.PI / 2;
+        const point = gridPoint(bounds, grid, x, y);
+        marker.position.copy(root.worldToLocal(point));
+        marker.position.y = plane === "wall" ? 0.9 : 0.08;
+        group.add(marker);
+      }
+    }
+  }
+
+  private tryFurniture(world: SimWorld, pos: Vector3): boolean {
+    const held = world.heldFurniture();
+    const host =
+      world.location === "tent" ? this.homeView().root : this.rooms.get(world.location)?.root;
+    const kind =
+      world.location === "tent"
+        ? world.home.kind
+        : world.buildings.find((site) => site.id === world.location)?.kind;
+    if (host === undefined || kind === undefined) {
+      return false;
+    }
+    const grid = world.interiorOf(kind);
+    if (grid === null) {
+      return false;
+    }
+    host.updateWorldMatrix(true, true);
+    const bounds = new Box3().setFromObject(host);
+    if (bounds.isEmpty()) {
+      return false;
+    }
+    const reach = 0.75 * 0.75;
+    const best = { plane: "floor" as FurniturePlane, x: 0, y: 0, dist: reach + 1 };
+    const nearer = (plane: FurniturePlane, x: number, y: number): void => {
+      const point = gridPoint(bounds, grid, x, y);
+      const dx = pos.x - point.x;
+      const dz = pos.z - point.z;
+      const dist = dx * dx + dz * dz;
+      if (dist > reach || dist > best.dist) {
+        return;
+      }
+      best.plane = plane;
+      best.x = x;
+      best.y = y;
+      best.dist = dist;
+    };
+    if (held !== null) {
+      for (let y = 0; y < grid.depth; y += 1) {
+        for (let x = 0; x < grid.width; x += 1) {
+          const exists =
+            held.plane === "floor" ? floorExists(grid, x, y) : wallSide(grid, x, y) !== null;
+          if (exists) {
+            nearer(held.plane, x, y);
+          }
+        }
+      }
+    } else {
+      for (const piece of world.furnitureIn(
+        world.location === "tent" ? world.home.id : world.location,
+      )) {
+        nearer(piece.plane, piece.x, piece.y);
+      }
+    }
+    if (best.dist > reach) {
+      return false;
+    }
+    if (held !== null) {
+      this.finishInterior(world.placeFurniture(best.plane, best.x, best.y));
+    } else {
+      this.finishInterior(world.takeFurniture(best.plane, best.x, best.y));
+    }
+    return true;
+  }
+
   private drawSites(world: SimWorld): void {
     this.siteColliders = [];
     const live = new Set<string>();
@@ -1302,7 +1665,20 @@ export class IslandGame {
       }
       this.dynamicGroup.add(model);
       this.siteColliders.push(...footprintBlockers(def, site.anchor, site.stage === "built"));
+      if (site.stage === "built" && (site.job === "demolish" || site.job === "relocate")) {
+        const rope = this.props.model("propSignRope");
+        placeStretch(rope, def, site.anchor);
+        this.dynamicGroup.add(rope);
+      }
+      if (site.job === "relocate" && site.jobAnchor !== null) {
+        const rope = this.props.model("propSignRope");
+        placeStretch(rope, def, site.jobAnchor);
+        this.dynamicGroup.add(rope);
+        this.siteColliders.push(...footprintBlockers(def, site.jobAnchor, false));
+      }
     }
+    this.drawHome(world);
+    this.refreshFurniture(world);
     for (const id of [...this.rooms.keys()]) {
       if (live.has(id)) {
         continue;
@@ -1333,7 +1709,12 @@ export class IslandGame {
       this.ghostKind = mode.kind;
       this.ghostCell = null;
     }
-    const legal = world.canSite(def.id, cell, mode.relocateId);
+    const legal =
+      mode.intent === "upgrade"
+        ? world.canPlaceHome(cell, "house")
+        : mode.intent === "edit" && mode.relocateId === world.home.id
+          ? world.canPlaceHome(cell, world.home.kind)
+          : world.canSite(def.id, cell, mode.relocateId);
     const moved = this.ghostCell?.x !== cell.x || this.ghostCell.y !== cell.y;
     if (moved || this.ghostLegal !== legal) {
       placeStretch(this.ghost, def, cell);
@@ -1381,8 +1762,11 @@ export class IslandGame {
     const world = this.simWorld;
     if (world === null) return;
     const pos = this.playerNode.position;
+    if (this.tryFurniture(world, pos)) {
+      return;
+    }
     if (world.location === "tent") {
-      if (TentInterior.near(pos, this.interior.bedStand)) {
+      if (TentInterior.near(pos, this.homeView().bed)) {
         this.trySleepInBed();
       }
       return;
@@ -1429,7 +1813,7 @@ export class IslandGame {
     if (world === null || this.shadePhase !== "Idle") return;
     this.shadeThen(
       () => {
-        this.playerNode.position.copy(this.interior.bedStand);
+        this.playerNode.position.copy(this.homeView().bed);
         this.playerNode.rotation.set(0, 0, 0);
         this.syncPoseToSim();
         this.applyIndoorVisibility();
@@ -1446,7 +1830,11 @@ export class IslandGame {
     this.seenIndoors = inside;
     this.outdoors.visible = !inside;
     this.dynamicGroup.visible = !inside;
-    this.interior.root.visible = location === "tent";
+    const house = this.simWorld?.home.kind === "house";
+    this.interior.root.visible = location === "tent" && !house;
+    if (this.houseRoom !== null) {
+      this.houseRoom.root.visible = location === "tent" && house;
+    }
     for (const [id, room] of this.rooms) {
       room.root.visible = id === location;
     }
@@ -1633,7 +2021,10 @@ export class IslandGame {
 
     if (world.indoors) {
       this.selectionFrame.visible = false;
-      if (TentInterior.near(this.playerNode.position, this.interior.bedStand)) {
+      if (
+        world.location === "tent" &&
+        TentInterior.near(this.playerNode.position, this.homeView().bed)
+      ) {
         this.badges.push({
           id: "bed",
           worldPos: this.playerNode.position.clone().add(new Vector3(0, 1.46, 0)),
@@ -1644,7 +2035,10 @@ export class IslandGame {
           pulse: false,
           darkBg: true,
         });
-      } else if (TentInterior.near(this.playerNode.position, this.interior.exitPoint)) {
+      } else if (
+        world.location === "tent" &&
+        TentInterior.near(this.playerNode.position, this.homeView().exit)
+      ) {
         this.badges.push({
           id: "exit",
           worldPos: this.playerNode.position.clone().add(new Vector3(0, 1.46, 0)),
@@ -2177,10 +2571,6 @@ export class IslandGame {
       this.dynamicGroup.add(node);
     }
 
-    const tent = this.props.model("propTent");
-    tent.position.copy(cellCenter(SimWorld.tentCell)).add(new Vector3(0, 0.028, 0));
-    this.dynamicGroup.add(tent);
-
     this.merchantClip = null;
     this.boatCollider = null;
     if (world.merchantPresent) {
@@ -2266,10 +2656,6 @@ export class IslandGame {
     const pond = this.props.model("pond");
     pond.position.copy(cellCenter({ x: 6, y: 6 })).add(new Vector3(0.5, 0.02, -0.5));
     this.outdoors.add(pond);
-
-    const bin = this.props.model("shippingBin");
-    bin.position.copy(cellCenter(SimWorld.shippingCell)).add(new Vector3(0, 0.02, 0));
-    this.outdoors.add(bin);
   }
 
   private buildTrees(): void {
@@ -2308,10 +2694,6 @@ export class IslandGame {
         this.outdoorStaticColliders.push(boxFromCenter(center.x, center.z, 0.92, 0.92));
       }
     }
-    const tent = cellCenter(SimWorld.tentCell);
-    this.outdoorStaticColliders.push(boxFromCenter(tent.x - 0.425, tent.z, 0.15, 0.9));
-    this.outdoorStaticColliders.push(boxFromCenter(tent.x + 0.425, tent.z, 0.15, 0.9));
-    this.outdoorStaticColliders.push(boxFromCenter(tent.x, tent.z + 0.5, 0.55, 0.12));
   }
 
   private runSmokeStep(): void {
@@ -2387,4 +2769,14 @@ export class IslandGame {
     }
     return 0;
   }
+}
+
+function gridPoint(bounds: Box3, grid: InteriorGrid, x: number, y: number): Vector3 {
+  const width = Math.max(0.01, bounds.max.x - bounds.min.x);
+  const depth = Math.max(0.01, bounds.max.z - bounds.min.z);
+  return new Vector3(
+    bounds.min.x + ((x + 0.5) / grid.width) * width,
+    0,
+    bounds.max.z - ((y + 0.5) / grid.depth) * depth,
+  );
 }

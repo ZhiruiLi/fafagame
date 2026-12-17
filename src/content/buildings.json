@@ -1,5 +1,23 @@
 [
   {
+    "id": "tent",
+    "name": "帐篷",
+    "price": 0,
+    "buildDays": 1,
+    "width": 1,
+    "depth": 1,
+    "doorOffset": 0
+  },
+  {
+    "id": "house",
+    "name": "木屋",
+    "price": 1000,
+    "buildDays": 1,
+    "width": 4,
+    "depth": 3,
+    "doorOffset": 1
+  },
+  {
     "id": "coop",
     "name": "鸡舍",
     "price": 400,
