@@ -8,7 +8,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev-server.mjs",
+    "dev:force": "node scripts/dev-server.mjs --replace",
+    "kill-dev": "node scripts/dev-server.mjs --kill",
     "welcome": "vite --open /?welcome=1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
