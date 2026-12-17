@@ -324,9 +324,9 @@ describe("dev-server command", () => {
       expect(result.stdout).toContain(String(child.pid));
       expect(() => readFileSync(join(lockDir, "server.json"), "utf8")).toThrow();
       await waitForExit(child);
-      expect(child.exitCode).not.toBeNull();
+      expect(child.exitCode ?? child.signalCode).not.toBeNull();
     } finally {
-      if (child.exitCode === null && child.pid !== undefined) {
+      if (child.exitCode === null && child.signalCode === null && child.pid !== undefined) {
         if (process.platform === "win32") {
           spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
         } else {
