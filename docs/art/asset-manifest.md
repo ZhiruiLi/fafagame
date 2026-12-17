@@ -267,9 +267,18 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 
 ---
 
-## 石块、锤子与可捡贝壳（粘土占位）
+## 石块、锤子与可捡贝壳
 
-`prop-clearing-rock.glb` 与锤子、三种可捡贝壳的正式模型和图标还没有入库。玩法里石块、砸开后的未耕地、扇贝、螺贝、珠母贝和锤子先用粘土色块区分：石块是暖褐圆石加一点青苔，三种贝壳形状或颜色不同，并和沙滩上的 `env-beach-deco` 摆设分开。锤子物品栏在正式图标到位前走缺省图标，名字是「锤子」。
+户外石块和三种可捡贝壳的正式模型还没有入库，画面用粘土网格：石块是 2–3 块暖灰圆石（约 `0.72–0.80m`），扇贝、螺贝、珠母贝宽约 `0.42–0.50m`，和压低、偏沙色的沙滩摆设分开。下面四张图标已正式入库，走 `item-*` 管线：
+
+| 资产路径                                                | 用途   | 规格                     |
+| ------------------------------------------------------- | ------ | ------------------------ |
+| `public/assets/icons/items/icon-item-hammer.png`        | 锤子   | `256×256` 8-bit RGBA PNG |
+| `public/assets/icons/items/icon-item-shell-scallop.png` | 扇贝   | `256×256` 8-bit RGBA PNG |
+| `public/assets/icons/items/icon-item-shell-spiral.png`  | 螺贝   | `256×256` 8-bit RGBA PNG |
+| `public/assets/icons/items/icon-item-shell-pearl.png`   | 珠母贝 | `256×256` 8-bit RGBA PNG |
+
+斧头图标 `public/assets/icons/items/icon-item-axe.png` 仍未入库，物品栏继续用粘土占位，不回退成红感叹号。
 
 ## 单项资产交付自检清单（供生成 AI 逐项核对）
 

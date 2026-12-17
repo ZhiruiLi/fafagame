@@ -179,7 +179,7 @@
     {
       "id": "hammer",
       "name": "锤子",
-      "icon": "hammer",
+      "icon": "item-hammer",
       "maxStack": 1,
       "behaviors": [
         { "type": "tool", "action": "smash", "reach": "single" },
@@ -189,21 +189,21 @@
     {
       "id": "shell_scallop",
       "name": "扇贝",
-      "icon": "shell-scallop",
+      "icon": "item-shell-scallop",
       "maxStack": 99,
       "behaviors": [{ "type": "sellable", "price": 12 }]
     },
     {
       "id": "shell_spiral",
       "name": "螺贝",
-      "icon": "shell-spiral",
+      "icon": "item-shell-spiral",
       "maxStack": 99,
       "behaviors": [{ "type": "sellable", "price": 45 }]
     },
     {
       "id": "shell_pearl",
       "name": "珠母贝",
-      "icon": "shell-pearl",
+      "icon": "item-shell-pearl",
       "maxStack": 99,
       "behaviors": [{ "type": "sellable", "price": 150 }]
     },

@@ -2717,7 +2717,7 @@ export class IslandGame {
     pier.position.copy(cellCenter(SimWorld.fishingCell));
     this.outdoors.add(pier);
 
-    const sandTint = new Color("#D4C19F");
+    const sandTint = new Color("#EAD9BC");
     for (let i = 0; i < 7; i += 1) {
       const shell = this.props.model("envBeachDeco");
       shell.position.copy(cellCenter({ x: 3 + i * 2, y: i % 2 === 0 ? 3 : 4 }));
@@ -2727,7 +2727,7 @@ export class IslandGame {
       shell.traverse((obj) => {
         if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
           const mat = obj.material.clone();
-          mat.color.lerp(sandTint, 0.45);
+          mat.color.lerp(sandTint, 0.72);
           obj.material = mat;
         }
       });

@@ -373,21 +373,22 @@ describe("rocks, hammer, and shells", () => {
     expect(migrated.world.terrainAt({ x: 22, y: 16 })).toBe(Terrain.Rock);
   });
 
-  it("maps axe, hammer, and shell icons away from the alert fallback", () => {
+  it("maps axe through the clay fallback and the four new icons through item pngs", () => {
     const content = loadDefaultContent();
-    const expected: readonly [string, IconKind, string][] = [
-      ["axe", IconKind.Axe, "iconAxe"],
-      ["hammer", IconKind.Hammer, "iconHammer"],
-      ["shell_scallop", IconKind.ShellScallop, "iconShellScallop"],
-      ["shell_spiral", IconKind.ShellSpiral, "iconShellSpiral"],
-      ["shell_pearl", IconKind.ShellPearl, "iconShellPearl"],
-    ];
-    for (const [id, kind, imageKey] of expected) {
-      const def = content.catalog.require(id);
-      const resolved = resolveItemIcon(def.icon);
-      expect(resolved).toBe(kind);
+    const axe = resolveItemIcon(content.catalog.require("axe").icon);
+    expect(axe).toBe(IconKind.Axe);
+    expect(axe).not.toBe(IconKind.Alert);
+    expect(iconToImageKey(axe)).toBe("iconAxe");
+    for (const [id, icon] of [
+      ["hammer", "item-hammer"],
+      ["shell_scallop", "item-shell-scallop"],
+      ["shell_spiral", "item-shell-spiral"],
+      ["shell_pearl", "item-shell-pearl"],
+    ] as const) {
+      const resolved = resolveItemIcon(content.catalog.require(id).icon);
+      expect(resolved).toBe(icon);
       expect(resolved).not.toBe(IconKind.Alert);
-      expect(iconToImageKey(resolved)).toBe(imageKey);
+      expect(iconToImageKey(resolved)).toBe(icon);
     }
   });
 });

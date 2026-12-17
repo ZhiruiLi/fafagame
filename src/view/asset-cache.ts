@@ -121,10 +121,6 @@ const UI_IMAGE_FILES = {
 
 const OPTIONAL_ITEM_ICON_FILES: Record<OptionalItemIconKey, string> = {
   iconAxe: "assets/icons/items/icon-item-axe.png",
-  iconHammer: "assets/icons/items/icon-item-hammer.png",
-  iconShellScallop: "assets/icons/items/icon-item-shell-scallop.png",
-  iconShellSpiral: "assets/icons/items/icon-item-shell-spiral.png",
-  iconShellPearl: "assets/icons/items/icon-item-shell-pearl.png",
 };
 
 export type ItemImageKey = `item-${string}`;
