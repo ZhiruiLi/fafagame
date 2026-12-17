@@ -15,6 +15,9 @@ export enum RejectReason {
   EmptyCan = "EmptyCan",
   OutOfSeason = "OutOfSeason",
   BuildingFull = "BuildingFull",
+  NotUnlocked = "NotUnlocked",
+  IllegalSite = "IllegalSite",
+  UnderConstruction = "UnderConstruction",
 }
 
 export enum Terrain {
@@ -90,7 +93,7 @@ export interface SaveTileDto {
 export interface SaveAnimalDto {
   readonly id: string;
   readonly kind: string;
-  readonly home: "coop" | "barn";
+  readonly home: string;
   readonly friendship: number;
   readonly mood: number;
   readonly ageDays: number;
@@ -123,6 +126,7 @@ export interface SaveDto {
   openingStay: boolean;
   faintHintSeen: boolean;
   indoors: boolean;
+  location?: string;
   selectedSlot: number;
   equippedPack: string | null;
   poseX: number;
@@ -136,6 +140,32 @@ export interface SaveDto {
   hayBarn?: number;
   animals?: readonly SaveAnimalDto[];
   shipping?: readonly SaveGoodsDto[];
+  buildings?: readonly SaveBuildingDto[];
+}
+
+export interface SavePlotDto {
+  readonly x: number;
+  readonly y: number;
+  readonly tilled: boolean;
+  readonly watered: boolean;
+  readonly hasCrop: boolean;
+  readonly growth: number;
+  readonly cropId: string | null;
+  readonly regrowLeft?: number;
+  readonly sprinkler?: string | null;
+}
+
+export interface SaveBuildingDto {
+  readonly id: string;
+  readonly kind: string;
+  readonly anchorX: number;
+  readonly anchorY: number;
+  readonly stage: string;
+  readonly daysRemaining: number;
+  readonly price: number;
+  readonly buildDays: number;
+  readonly hay: number;
+  readonly plots: readonly SavePlotDto[];
 }
 
 export interface SaveStorage {

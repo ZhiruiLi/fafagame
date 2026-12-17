@@ -15,7 +15,15 @@ async function bootstrap(): Promise<void> {
   const assets = await AssetCache.preloadAll(platform);
 
   const game = new IslandGame(platform, assets, content);
-  const debugPanel = import.meta.env.DEV ? new DebugPanel(host, () => game.world) : null;
+  const debugPanel = import.meta.env.DEV
+    ? new DebugPanel(
+        host,
+        () => game.world,
+        (kind) => {
+          game.startDebugPlacement(kind);
+        },
+      )
+    : null;
 
   game.start();
 

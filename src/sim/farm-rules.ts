@@ -34,7 +34,7 @@ export interface AnimalKind {
 export interface BarnAnimal {
   id: string;
   kind: string;
-  home: AnimalHome;
+  home: string;
   friendship: number;
   mood: number;
   ageDays: number;
@@ -324,10 +324,10 @@ function rollQuality(friendship: number, mood: number, rng: () => number): ItemQ
 
 export function advanceAnimals(
   animals: readonly BarnAnimal[],
-  hay: HayStock,
+  hay: Readonly<Record<string, number>>,
   rng: () => number,
-): { readonly animals: BarnAnimal[]; readonly hay: HayStock } {
-  const nextHay: HayStock = { coop: hay.coop, barn: hay.barn };
+): { readonly animals: BarnAnimal[]; readonly hay: Record<string, number> } {
+  const nextHay: Record<string, number> = { ...hay };
   const next: BarnAnimal[] = [];
   for (const animal of animals) {
     const kind = findAnimalKind(animal.kind);
@@ -337,9 +337,10 @@ export function advanceAnimals(
       continue;
     }
 
-    const fed = nextHay[copy.home] > 0;
+    const stock = nextHay[copy.home] ?? 0;
+    const fed = stock > 0;
     if (fed) {
-      nextHay[copy.home] -= 1;
+      nextHay[copy.home] = stock - 1;
       copy.mood = clamp(copy.mood + 8, 0, 255);
     } else {
       copy.friendship = clamp(copy.friendship - 20, 0, 1000);

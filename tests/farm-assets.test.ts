@@ -42,5 +42,10 @@ describe("farm assets", () => {
       checkModel(`props/prop-${def.id}-tall`);
       checkModel(`props/prop-interior-${def.id}`);
     }
+    checkModel("props/prop-tent-tall");
+    checkModel("props/prop-interior-tent");
+    checkModel("props/prop-build-sign-rope");
+    checkModel("props/prop-build-site");
+    checkModel("props/prop-ghost-blueprint");
   });
 });

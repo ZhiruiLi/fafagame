@@ -25,7 +25,6 @@ export class TentInterior {
       boxFromCenter(ox + 2.15, oz + 0, 0.14, 3.6),
       boxFromCenter(ox - 1.45, oz + 1.75, 1.4, 0.14),
       boxFromCenter(ox + 1.45, oz + 1.75, 1.4, 0.14),
-      boxFromCenter(ox + 0, oz + 1.75, 1.5, 0.14),
     ];
 
     this.bedStand = TentInterior.origin.clone().add(new Vector3(0, 0, -0.7));

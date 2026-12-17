@@ -153,6 +153,92 @@ export function canPlace(
   return isWalkableFront(doorFrontCell(def, anchor));
 }
 
+export interface InteriorPlot {
+  tilled: boolean;
+  watered: boolean;
+  hasCrop: boolean;
+  growth: number;
+  cropId: string;
+  regrowLeft: number;
+  sprinkler: string | null;
+}
+
+export interface PlacedBuilding {
+  id: string;
+  kind: BuildingKind;
+  anchor: Cell;
+  stage: BuildingStage;
+  daysRemaining: number;
+  price: number;
+  buildDays: number;
+  hay: number;
+  plots: InteriorPlot[];
+}
+
+export function emptyPlots(kind: BuildingKind): InteriorPlot[] {
+  if (kind !== "greenhouse") {
+    return [];
+  }
+  const plots: InteriorPlot[] = [];
+  for (let index = 0; index < 9; index += 1) {
+    plots.push({
+      tilled: false,
+      watered: false,
+      hasCrop: false,
+      growth: 0,
+      cropId: "",
+      regrowLeft: 0,
+      sprinkler: null,
+    });
+  }
+  return plots;
+}
+
+export function plotAt(plots: readonly InteriorPlot[], cell: Cell): InteriorPlot | null {
+  if (cell.x < 0 || cell.y < 0 || cell.x > 2 || cell.y > 2) {
+    return null;
+  }
+  return plots[cell.y * 3 + cell.x] ?? null;
+}
+
+export function pathsStayOpen(
+  start: Cell,
+  goalGroups: readonly (readonly Cell[])[],
+  open: (cell: Cell) => boolean,
+): boolean {
+  if (!open(start)) {
+    return false;
+  }
+  const seen = new Set<string>([`${start.x},${start.y}`]);
+  const queue: Cell[] = [start];
+  let index = 0;
+  while (index < queue.length) {
+    const cell = queue[index];
+    index += 1;
+    if (cell === undefined) {
+      break;
+    }
+    const neighbors = [
+      { x: cell.x + 1, y: cell.y },
+      { x: cell.x - 1, y: cell.y },
+      { x: cell.x, y: cell.y + 1 },
+      { x: cell.x, y: cell.y - 1 },
+    ];
+    for (const next of neighbors) {
+      const key = `${next.x},${next.y}`;
+      if (seen.has(key) || !open(next)) {
+        continue;
+      }
+      if (seen.size > 4000) {
+        return false;
+      }
+      seen.add(key);
+      queue.push(next);
+    }
+  }
+  return goalGroups.every((group) => group.some((cell) => seen.has(`${cell.x},${cell.y}`)));
+}
+
 export function advanceOvernight(current: BuildingProgress, buildDays: number): BuildingProgress {
   if (current.stage === "ordered") {
     return { stage: "construction", daysRemaining: buildDays };

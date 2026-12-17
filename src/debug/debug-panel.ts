@@ -10,12 +10,14 @@ const ROD_STATES: readonly { readonly value: RodGiftState; readonly label: strin
 
 export class DebugPanel {
   private readonly getWorld: () => SimWorld | null;
+  private readonly onPlaceBuilding: ((kind: "coop" | "barn" | "greenhouse") => void) | null;
   private readonly root: HTMLDivElement;
   private open = false;
   private timerHandle = 0;
 
   private readonly statusLine: HTMLDivElement;
   private readonly reasonLine: HTMLDivElement;
+  private readonly livestockButtonsHost: HTMLDivElement;
   private readonly itemButtonsHost: HTMLDivElement;
   private readonly satchelButtonsHost: HTMLDivElement;
   private readonly guideMetaLine: HTMLDivElement;
@@ -32,8 +34,13 @@ export class DebugPanel {
 
   private builtItemsFor: SimWorld | null = null;
 
-  constructor(container: HTMLElement, getWorld: () => SimWorld | null) {
+  constructor(
+    container: HTMLElement,
+    getWorld: () => SimWorld | null,
+    onPlaceBuilding: ((kind: "coop" | "barn" | "greenhouse") => void) | null = null,
+  ) {
     this.getWorld = getWorld;
+    this.onPlaceBuilding = onPlaceBuilding;
 
     this.root = document.createElement("div");
     this.root.dataset["debugPanel"] = "true";
@@ -101,10 +108,17 @@ export class DebugPanel {
       this.makeButton("灌满水壶", () => {
         this.getWorld()?.debug.fillCan();
       }),
-      this.makeButton("鸡舍加干草", () => {
-        this.getWorld()?.debug.addHay("coop", 8);
+      this.makeButton("放鸡舍", () => {
+        this.onPlaceBuilding?.("coop");
+      }),
+      this.makeButton("放牛棚", () => {
+        this.onPlaceBuilding?.("barn");
+      }),
+      this.makeButton("放温室", () => {
+        this.onPlaceBuilding?.("greenhouse");
       }),
     );
+    this.livestockButtonsHost = this.makeRow();
 
     const row2 = this.makeRow();
     row2.append(
@@ -228,6 +242,7 @@ export class DebugPanel {
 
     this.root.append(
       row1,
+      this.livestockButtonsHost,
       row2,
       this.itemButtonsHost,
       this.satchelButtonsHost,
@@ -299,7 +314,28 @@ export class DebugPanel {
 
     const date = world.dateVisible ? `${world.weekdayLabel} 第 ${world.day} 天` : "日期隐藏";
     const time = formatText("{0:00}:{1:00}", world.hour, world.minute);
-    this.statusLine.textContent = `${date}  ${time} | 体力 ${world.stamina}/${world.staminaMax} | 金币 ${world.gold}`;
+    const sites =
+      world.buildings.length === 0
+        ? "无建筑"
+        : world.buildings
+            .map(
+              (site) =>
+                `${site.kind}@${String(site.anchor.x)},${String(site.anchor.y)} ${site.stage}`,
+            )
+            .join(" | ");
+    this.statusLine.textContent = `${date}  ${time} | 体力 ${world.stamina}/${world.staminaMax} | 金币 ${world.gold} | ${sites}`;
+    this.livestockButtonsHost.replaceChildren();
+    for (const site of world.buildings) {
+      if (site.stage !== "built" || (site.kind !== "coop" && site.kind !== "barn")) {
+        continue;
+      }
+      const label = site.kind === "coop" ? "鸡舍" : "牛棚";
+      this.livestockButtonsHost.appendChild(
+        this.makeButton(`${label} ${site.id} 加干草`, () => {
+          this.getWorld()?.debug.addHay(site.id, 8);
+        }),
+      );
+    }
 
     const reason = world.describe(world.lastReject);
     this.reasonLine.textContent = reason;
