@@ -1,0 +1,32 @@
+[
+  {
+    "id": "coop",
+    "name": "鸡舍",
+    "price": 400,
+    "buildDays": 2,
+    "width": 3,
+    "depth": 2,
+    "doorOffset": 1,
+    "unlockMinDay": 3
+  },
+  {
+    "id": "barn",
+    "name": "牛棚",
+    "price": 800,
+    "buildDays": 3,
+    "width": 4,
+    "depth": 2,
+    "doorOffset": 1,
+    "unlockRequiresBuilt": "coop"
+  },
+  {
+    "id": "greenhouse",
+    "name": "温室",
+    "price": 1500,
+    "buildDays": 4,
+    "width": 4,
+    "depth": 3,
+    "doorOffset": 1,
+    "unlockMinDay": 15
+  }
+]
