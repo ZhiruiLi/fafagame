@@ -1,6 +1,6 @@
 # 建筑门洞与商人建造 Implementation Plan
 
-> 本计划尚未执行。规格获准、本计划经审阅、并且根目录 `AGENTS.md` 改成指向 `docs/design/specs/2026-12-17-building-door-and-construction-design.md` 之后，才可以改玩法代码。在那之前不要改 `src/sim/`、`src/view/`、`src/content/`。
+> 规格已获准，`AGENTS.md` 已指向本规格。本计划正在执行。
 
 **Goal:** 开局只有帐篷与旁侧出货箱；鸡舍、牛棚、温室按配置解锁后向商人下单，经虚影摆放、木牌绳子、工地与工期建成；所有可进入建筑改走与人同高的黑色门洞，两段触发进出；调试用同一虚影即时建成。
 

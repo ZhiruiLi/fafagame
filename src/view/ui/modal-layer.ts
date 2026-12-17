@@ -1,4 +1,10 @@
-import { findBehavior, formatText, type ItemDef, type SimWorld } from "../../sim/index.js";
+import {
+  findBehavior,
+  formatText,
+  type BuildingKind,
+  type ItemDef,
+  type SimWorld,
+} from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { drawItemSlot } from "./item-slot-button.js";
 import { describeItemBehaviors, type ItemTooltipOverlay } from "./item-tooltip.js";
@@ -31,6 +37,9 @@ export interface ModalCallbacks {
   onUnequipPack(): void;
   onBuy(itemId: string): void;
   onSell(itemId: string, count: number): void;
+  onBuild(kind: BuildingKind): void;
+  onCancelBuild(id: string): void;
+  onMoveBuild(id: string): void;
 }
 
 export class ModalLayer {
@@ -590,6 +599,8 @@ export class ModalLayer {
     };
     this.shopScrollRect = scrollRect;
 
+    const buildOffers = world.buildingOffers();
+    const pending = world.buildings.filter((site) => site.stage !== "built");
     const offers = world.shopListings();
     const sellItems: ItemDef[] = [];
     for (const def of world.catalog.items) {
@@ -600,8 +611,13 @@ export class ModalLayer {
 
     const rowHeightBuy = 66;
     const rowHeightSell = 62;
+    const buildRows = buildOffers.length + pending.length;
     const totalContentH =
-      26 + offers.length * (rowHeightBuy + 8) + 34 + sellItems.length * (rowHeightSell + 8);
+      (buildRows > 0 ? 26 + buildRows * (54 + 8) : 0) +
+      26 +
+      offers.length * (rowHeightBuy + 8) +
+      34 +
+      sellItems.length * (rowHeightSell + 8);
     this.shopScrollMax = Math.max(0, totalContentH - scrollRect.height);
     this.shopScrollY = Math.min(this.shopScrollMax, Math.max(0, this.shopScrollY));
 
@@ -611,6 +627,75 @@ export class ModalLayer {
     ctx.clip();
 
     let rowY = scrollRect.y - this.shopScrollY;
+    if (buildRows > 0) {
+      ctx.font = uiFont(15, 600);
+      ctx.fillStyle = UI_COLORS.inkMuted;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText("建造", scrollRect.x, rowY);
+      rowY += 26;
+      for (const offer of buildOffers) {
+        const cardRect: Rect = {
+          x: scrollRect.x,
+          y: rowY,
+          width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
+          height: 54,
+        };
+        const icon = assets.getImage(
+          offer.id === "coop" ? "iconCoop" : offer.id === "barn" ? "iconBarn" : "iconGreenhouse",
+        );
+        this.drawBuildRow(
+          ctx,
+          skins,
+          hits,
+          cardRect,
+          scrollRect,
+          pointerX,
+          pointerY,
+          pressedRegionId,
+          `build-${offer.id}`,
+          offer.name,
+          `${String(offer.price)} 金 · ${String(offer.buildDays)} 天`,
+          icon,
+          () => {
+            this.callbacks.onBuild(offer.id);
+          },
+        );
+        rowY += 62;
+      }
+      for (const site of pending) {
+        const cardRect: Rect = {
+          x: scrollRect.x,
+          y: rowY,
+          width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
+          height: 54,
+        };
+        const label =
+          site.stage === "ordered" ? "木牌与绳子" : `工地还剩 ${String(site.daysRemaining)} 天`;
+        const name = site.kind === "coop" ? "鸡舍" : site.kind === "barn" ? "牛棚" : "温室";
+        this.drawBuildRow(
+          ctx,
+          skins,
+          hits,
+          cardRect,
+          scrollRect,
+          pointerX,
+          pointerY,
+          pressedRegionId,
+          `site-${site.id}`,
+          `${name} · ${label}`,
+          "商人在时可以取消或改位置",
+          assets.getImage("iconBuild"),
+          () => {
+            this.callbacks.onCancelBuild(site.id);
+          },
+          () => {
+            this.callbacks.onMoveBuild(site.id);
+          },
+        );
+        rowY += 62;
+      }
+    }
     ctx.font = uiFont(15, 600);
     ctx.fillStyle = UI_COLORS.inkMuted;
     ctx.textAlign = "left";
@@ -683,6 +768,87 @@ export class ModalLayer {
       const thumbY =
         scrollRect.y + (this.shopScrollY / this.shopScrollMax) * (scrollRect.height - thumbH);
       drawPill(ctx, { x: trackX, y: thumbY, width: 5, height: thumbH }, "rgba(122, 101, 88, 0.45)");
+    }
+  }
+
+  private drawBuildRow(
+    ctx: CanvasRenderingContext2D,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    cardRect: Rect,
+    clipRect: Rect,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+    id: string,
+    title: string,
+    detail: string,
+    image: CanvasImageSource,
+    onPrimary: () => void,
+    onSecondary?: () => void,
+  ): void {
+    if (cardRect.y + cardRect.height < clipRect.y || cardRect.y > clipRect.y + clipRect.height) {
+      return;
+    }
+    drawCard(ctx, cardRect, {
+      bg: UI_COLORS.paperWarm,
+      border: UI_COLORS.woodBorder,
+      borderWidth: 2,
+      radius: 12,
+      shadow: false,
+    });
+    ctx.drawImage(image, cardRect.x + 10, cardRect.y + 6, 42, 42);
+    ctx.font = uiFont(16, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(title, cardRect.x + 62, cardRect.y + 20);
+    ctx.font = uiFont(13, 500);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.fillText(detail, cardRect.x + 62, cardRect.y + 38);
+    const buttonW = onSecondary === undefined ? 72 : 64;
+    const primary: Rect = {
+      x: cardRect.x + cardRect.width - buttonW - 10,
+      y: cardRect.y + 12,
+      width: buttonW,
+      height: 30,
+    };
+    const primaryLabel = onSecondary === undefined ? "摆放" : "取消";
+    skins.drawButton(ctx, primary, primaryLabel, {
+      primary: true,
+      hovered: pointInRect(pointerX, pointerY, primary),
+      pressed: pressedRegionId === `${id}-primary`,
+      fontSize: 13,
+    });
+    hits.add({
+      id: `${id}-primary`,
+      rect: primary,
+      cursor: "pointer",
+      onLeftClick: () => {
+        onPrimary();
+      },
+    });
+    if (onSecondary !== undefined) {
+      const secondary: Rect = {
+        x: primary.x - buttonW - 8,
+        y: primary.y,
+        width: buttonW,
+        height: 30,
+      };
+      skins.drawButton(ctx, secondary, "改位置", {
+        primary: false,
+        hovered: pointInRect(pointerX, pointerY, secondary),
+        pressed: pressedRegionId === `${id}-secondary`,
+        fontSize: 13,
+      });
+      hits.add({
+        id: `${id}-secondary`,
+        rect: secondary,
+        cursor: "pointer",
+        onLeftClick: () => {
+          onSecondary();
+        },
+      });
     }
   }
 

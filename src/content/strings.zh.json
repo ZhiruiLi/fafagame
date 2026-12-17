@@ -142,6 +142,9 @@
     "saveFailed": "保存失败，今天还没过去。",
     "emptyCan": "水壶是空的，去池塘灌水。",
     "outOfSeason": "这个季节不能在室外种下它。",
-    "buildingFull": "这里已经满了。"
+    "buildingFull": "这里已经满了。",
+    "notUnlocked": "这座建筑还没解锁。",
+    "illegalSite": "这块地放不下。",
+    "underConstruction": "还在施工，进不去。"
   }
 }

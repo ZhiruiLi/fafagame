@@ -5,12 +5,20 @@ import { createOpenedWorld, slotOf } from "./helpers.js";
 describe("stardew farm systems", () => {
   it("blocks an out-of-season seed outdoors and allows it in the greenhouse", () => {
     const world = createOpenedWorld();
+    expect(world.debug.placeBuilding("greenhouse", { x: 18, y: 14 }).ok).toBe(true);
+    const greenhouse = world.buildings[0];
+    if (greenhouse === undefined) {
+      throw new Error("missing greenhouse");
+    }
+    world.syncPose({ x: greenhouse.anchor.x + 1.5, z: greenhouse.anchor.y + 2.5, yaw: 0 });
+    expect(world.enterBuilding(greenhouse.id).ok).toBe(true);
     world.debug.giveItem("melon_seed", 2);
-    world.syncPose({ x: 11.5, z: 10.5, yaw: 0 });
-    expect(world.till({ x: 12, y: 10 }).ok).toBe(true);
+    world.debug.giveItem("hoe", 1);
+    expect(world.selectSlot(slotOf(world, "hoe")).ok).toBe(true);
+    expect(world.useInteriorCell({ x: 1, y: 1 }).ok).toBe(true);
     expect(world.selectSlot(slotOf(world, "melon_seed")).ok).toBe(true);
-    expect(world.plant({ x: 12, y: 10 }).ok).toBe(true);
-    expect(world.hasCrop({ x: 12, y: 10 })).toBe(true);
+    expect(world.useInteriorCell({ x: 1, y: 1 }).ok).toBe(true);
+    expect(world.interiorPlot({ x: 1, y: 1 })?.hasCrop).toBe(true);
 
     world.syncPose({ x: 7.5, z: 8.5, yaw: 0 });
     expect(world.selectSlot(slotOf(world, "hoe")).ok).toBe(true);
@@ -47,15 +55,24 @@ describe("stardew farm systems", () => {
   it("collects an egg after three fed nights", () => {
     const world = createOpenedWorld();
     world.debugSetRandom(() => 0);
-    world.debug.addHay("coop", 4);
+    expect(world.debug.placeBuilding("coop", { x: 16, y: 8 }).ok).toBe(true);
+    const coop = world.buildings[0];
+    if (coop === undefined) {
+      throw new Error("missing coop");
+    }
     world.debug.giveItem("chicken", 1);
-    world.syncPose({ x: 5.5, z: 11.5, yaw: 0 });
+    world.debug.addHay(coop.id, 4);
+    world.syncPose({ x: coop.anchor.x + 1.5, z: coop.anchor.y + 1.5, yaw: 0 });
+    expect(world.enterBuilding(coop.id).ok).toBe(true);
     expect(world.selectSlot(slotOf(world, "chicken")).ok).toBe(true);
-    expect(world.useBuilding(SimWorld.coopCell).ok).toBe(true);
+    expect(world.useInteriorCell({ x: 1, y: 1 }).ok).toBe(true);
     world.debug.sleepNow();
     world.debug.sleepNow();
     world.debug.sleepNow();
-    expect(world.useBuilding(SimWorld.coopCell).ok).toBe(true);
+    world.debug.setIndoors(false);
+    world.syncPose({ x: coop.anchor.x + 1.5, z: coop.anchor.y + 1.5, yaw: 0 });
+    expect(world.enterBuilding(coop.id).ok).toBe(true);
+    expect(world.useInteriorCell({ x: 0, y: 1 }).ok).toBe(true);
     expect(world.count("egg")).toBe(1);
   });
 

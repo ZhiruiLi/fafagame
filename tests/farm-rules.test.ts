@@ -75,7 +75,7 @@ describe("stardew farm rules", () => {
     const third = advanceAnimals(second.animals, second.hay, () => 0);
     expect(third.animals[0]?.productId).toBe("egg");
     expect(third.animals[0]?.productQuality).toBe("normal");
-    expect(third.hay.coop).toBe(0);
+    expect(third.hay["coop"]).toBe(0);
   });
 
   it("gives an unfed animal nothing to collect", () => {
