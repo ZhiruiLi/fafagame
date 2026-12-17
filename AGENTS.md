@@ -24,9 +24,15 @@
 
 ## 验证
 
+宣称完成、提交或开 PR 之前，读 `.agents/skills/verifying-finished-work/SKILL.md`。完成的依据是这一轮命令的退出码，不是口头总结。
+
 - `npm run check`：一次性执行目录命名检查、`tsc --noEmit`、`eslint .`、`prettier --check .`、`vitest run` 与 `vite build`。
-- 改了模拟规则跑 `npm test`（Vitest）。
-- 改了表现层或 UI 时，构建并以无头浏览器验证 WebGL 画面与交互。
+- 改了模拟规则或 `src/content/` 跑 `npm test`（Vitest）。
+- 改了表现层、平台、脚本、配置或钩子跑 `npm run check`。改了玩家看得见的界面时，再把那条交互在浏览器里走一遍。
+- 提交时 `.husky/pre-commit` 检查暂存文件的格式、ESLint 和类型。
+- 推送时 `.husky/pre-push` 按上面的范围跑 `npm test` 或 `npm run check`。
+- GitHub Actions 的 `check` 在 pull request 和 `master` 上跑 `npm run check`，并拉取 Git LFS。
+- Cursor 的 `.cursor/hooks.json` 在回合结束时，如果工作区还有没记入 `.tmp/verification.json` 的代码改动，会要求先跑对应命令。
 
 ## 技能
 
@@ -34,7 +40,7 @@
 
 两边都会在会话开始时看到技能的 `name` 和 `description`，选中后再读完整的 `SKILL.md`。技能以仓库里的文件为准。不要依赖只装在某台机器或某个插件市场里的技能，计划、讨论和规格里也不要引用它们。
 
-写讨论稿之前读 `.agents/skills/discussing-experience-briefs/SKILL.md`。人类在讨论稿的「结论」里写明选项，并要求规格或计划时，读 `.agents/skills/specifying-approved-decisions/SKILL.md`。
+写讨论稿之前读 `.agents/skills/discussing-experience-briefs/SKILL.md`。人类在讨论稿的「结论」里写明选项，并要求规格或计划时，读 `.agents/skills/specifying-approved-decisions/SKILL.md`。宣称完成、提交或开 PR 之前，读 `.agents/skills/verifying-finished-work/SKILL.md`。
 
 ## 讨论门禁
 

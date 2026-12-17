@@ -20,6 +20,7 @@ npm run kill-dev  # 只结束本项目已有的开发服务器
 npm run welcome   # 以欢迎界面启动（/?welcome=1）
 npm test        # 运行 Vitest 模拟层单元测试
 npm run check   # 命名规范 + tsc + eslint + prettier + vitest + vite build 全量检查
+npm run prepush # 推送前的同一道门禁，git push 也会自动跑
 npm run build   # 生产构建（输出到 dist/）
 npm run preview # 本地预览生产构建包
 ```
@@ -38,7 +39,6 @@ npm run preview # 本地预览生产构建包
 ├── eslint.config.js            # 严格 ESLint 规则（禁止 any、命名与边界检查）
 ├── vite.config.ts              # Vite 8 构建与分包配置
 ├── vitest.config.ts            # Vitest 单元测试配置
-├── .husky/pre-commit           # 提交前检查（husky 管理）
 ├── public/assets/              # 静态美术资产（.glb / .png，Git LFS 跟踪，kebab-case）
 ├── src/
 │   ├── main.ts                 # 应用入口
@@ -48,7 +48,9 @@ npm run preview # 本地预览生产构建包
 │   ├── view/                   # Three.js 场景、着色器、模型与 Canvas 2D UI 层
 │   └── debug/                  # 开发模式 F1 调试面板
 ├── tests/                      # Vitest 单元测试
-└── scripts/                    # 开发服务器、工程检查与 pre-commit 脚本
+├── .github/workflows/          # CI：pull request 与 master 上运行 npm run check
+├── .husky/                     # 提交前检查，推送前按改动范围跑测试或全量检查
+└── scripts/                    # 开发服务器、验证记录、工程检查与 git hook 脚本
 ```
 
 ## npm 脚本
@@ -67,6 +69,7 @@ npm run preview # 本地预览生产构建包
 | `npm run build`                           | 类型检查并执行 Vite 生产构建                                                       |
 | `npm run check`                           | 全量门禁：kebab-case 命名、tracked 文件、tsc、eslint、prettier、vitest、vite build |
 | `npm run precommit`                       | 手动跑一次提交前检查                                                               |
+| `npm run prepush`                         | 按即将推送的改动跑 `npm test` 或 `npm run check`。`git push` 会自动跑同一脚本      |
 
 ## 约定
 
