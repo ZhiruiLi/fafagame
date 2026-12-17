@@ -1943,8 +1943,11 @@ export class IslandGame {
         break;
       case RejectReason.MissingSeed:
       case RejectReason.MissingItem:
+        this.ui.hud.cue(HudCue.Hotbar, true, false, this.lastClockSec);
+        break;
       case RejectReason.InventoryFull:
         this.ui.hud.cue(HudCue.Hotbar, true, false, this.lastClockSec);
+        this.ui.toasts.push(this.simWorld.describe(reason), IconKind.Alert, UI_COLORS.berry);
         break;
       case RejectReason.SaveFailed:
         this.ui.toasts.push(this.simWorld.text.saveFailed, IconKind.Alert, UI_COLORS.berry);
