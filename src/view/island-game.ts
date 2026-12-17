@@ -33,7 +33,7 @@ import {
   type ContentBundle,
 } from "../sim/index.js";
 import type { AssetCache } from "./asset-cache.js";
-import { addClayBall, addClayCapsule } from "./clay-kit.js";
+import { addClayBall, addClayBox, addClayCapsule } from "./clay-kit.js";
 import { boxFromCenter, resolveCircleMove, type BoxCollider2D } from "./collision.js";
 import { PALETTE } from "./palette.js";
 import { FarmerView, PropFactory, type ClipPlayer } from "./props.js";
@@ -402,6 +402,7 @@ export class IslandGame {
     this.buildGround();
     this.buildBlockers();
     this.buildTrees();
+    this.buildFarmStructures();
 
     this.dynamicGroup.name = "Dynamic";
     this.scene.add(this.dynamicGroup);
@@ -903,7 +904,7 @@ export class IslandGame {
       return;
     }
 
-    if (world.hasCrop(cell) && world.growthAt(cell) >= world.taroGrowthDays) {
+    if (world.isMature(cell)) {
       this.triggerSwing();
       const harvest = world.harvest(cell);
       if (harvest.ok) {
@@ -915,7 +916,43 @@ export class IslandGame {
       return;
     }
 
-    if (terrain === Terrain.Soil) {
+    if (terrain === Terrain.Pond && this.heldAction() === "water") {
+      this.triggerSwing();
+      const refill = world.refillCan(cell);
+      if (refill.ok) {
+        this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sea, 8);
+      } else {
+        this.showFailure(refill.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Coop || terrain === Terrain.Barn) {
+      this.triggerSwing();
+      const tended = world.useBuilding(cell);
+      if (tended.ok) {
+        this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.4, 0)), PALETTE.leafLight, 6);
+      } else {
+        this.showFailure(tended.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Shipping) {
+      this.triggerSwing();
+      const shipped = world.shipHeld(cell);
+      if (shipped.ok) {
+        this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.3, 0)), PALETTE.clay, 6);
+      } else {
+        this.showFailure(shipped.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Soil || terrain === Terrain.Greenhouse) {
+      if (this.tryPlaceSprinkler(cell, prevDay)) {
+        return;
+      }
       if (this.handleSoilAction(cell, prevDay)) {
         return;
       }
@@ -1012,6 +1049,28 @@ export class IslandGame {
     }
 
     return false;
+  }
+
+  private tryPlaceSprinkler(cell: Cell, prevDay: number): boolean {
+    const world = this.simWorld;
+    if (world === null) return false;
+    const held = world.heldDef;
+    const place = held === null ? null : findBehavior(held, "placeable");
+    if (place === null) {
+      return false;
+    }
+    if (place.kind !== "sprinkler") {
+      return false;
+    }
+    this.triggerSwing();
+    const placed = world.placeSprinkler(cell);
+    if (placed.ok) {
+      this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sea, 6);
+      this.checkRollover(prevDay, placed);
+    } else {
+      this.showFailure(placed.reason);
+    }
+    return true;
   }
 
   private plantSeedOnCell(cell: Cell, prevDay: number): void {
@@ -1195,6 +1254,11 @@ export class IslandGame {
       case RejectReason.MerchantAbsent:
       case RejectReason.AlreadyFishing:
       case RejectReason.DayEnded:
+        break;
+      case RejectReason.EmptyCan:
+      case RejectReason.OutOfSeason:
+      case RejectReason.BuildingFull:
+        this.ui.toasts.push(this.simWorld.describe(reason), IconKind.Alert, UI_COLORS.berry);
         break;
     }
   }
@@ -1442,7 +1506,15 @@ export class IslandGame {
       return true;
     }
     const t = this.simWorld.terrainAt(cell);
-    return t === Terrain.Soil || t === Terrain.Bush;
+    return (
+      t === Terrain.Soil ||
+      t === Terrain.Greenhouse ||
+      t === Terrain.Bush ||
+      t === Terrain.Pond ||
+      t === Terrain.Coop ||
+      t === Terrain.Barn ||
+      t === Terrain.Shipping
+    );
   }
 
   private describeCellAction(
@@ -1478,11 +1550,21 @@ export class IslandGame {
       return { text: p.bushRegrow, actionable: false, icon: IconKind.Fruit };
     }
 
-    if (world.hasCrop(cell) && world.growthAt(cell) >= world.taroGrowthDays) {
+    if (world.isMature(cell)) {
       return { text: p.harvest, actionable: true, icon: IconKind.Taro };
     }
 
-    if (terrain === Terrain.Soil) {
+    if (terrain === Terrain.Pond && this.heldAction() === "water") {
+      return { text: p.refill, actionable: true, icon: IconKind.Can };
+    }
+    if (terrain === Terrain.Coop || terrain === Terrain.Barn) {
+      return { text: p.tend, actionable: true, icon: IconKind.Bag };
+    }
+    if (terrain === Terrain.Shipping) {
+      return { text: p.ship, actionable: true, icon: IconKind.Coin };
+    }
+
+    if (terrain === Terrain.Soil || terrain === Terrain.Greenhouse) {
       const action = this.heldAction();
       if (action === "till" && !world.isTilled(cell)) {
         return { text: p.till, actionable: true, icon: IconKind.Hoe };
@@ -1503,7 +1585,8 @@ export class IslandGame {
         return { text: p.needSeedHint, actionable: false, icon: IconKind.Seed };
       }
       if (world.hasCrop(cell)) {
-        const cropDays = world.taroGrowthDays;
+        const crop = world.catalog.findCrop(world.cropIdAt(cell));
+        const cropDays = crop?.growthDays ?? world.taroGrowthDays;
         const growth = world.growthAt(cell);
         return {
           text: world.isWatered(cell)
@@ -1764,9 +1847,13 @@ export class IslandGame {
 
     this.dynamicGroup.clear();
 
-    for (let x = 8; x <= 11; x += 1) {
-      for (let y = 8; y <= 11; y += 1) {
+    for (let x = 0; x < SimWorld.width; x += 1) {
+      for (let y = 0; y < SimWorld.height; y += 1) {
         const cell: Cell = { x, y };
+        const terrain = world.terrainAt(cell);
+        if (terrain !== Terrain.Soil && terrain !== Terrain.Greenhouse) {
+          continue;
+        }
         const plot = this.props.plot(world.isTilled(cell), world.isWatered(cell));
         plot.position.copy(cellCenter(cell)).add(new Vector3(0, 0.032, 0));
         this.dynamicGroup.add(plot);
@@ -1774,6 +1861,16 @@ export class IslandGame {
           const crop = this.props.crop(world.growthAt(cell));
           crop.position.copy(cellCenter(cell)).add(new Vector3(0, 0.108, 0));
           this.dynamicGroup.add(crop);
+        }
+        if (world.sprinklerAt(cell) !== null) {
+          const sprinkler = new Group();
+          addClayBox(sprinkler, { x: 0.18, y: 0.28, z: 0.18 }, PALETTE.sea, {
+            x: 0,
+            y: 0.2,
+            z: 0,
+          });
+          sprinkler.position.copy(cellCenter(cell));
+          this.dynamicGroup.add(sprinkler);
         }
       }
     }
@@ -1862,6 +1959,52 @@ export class IslandGame {
       shell.scale.set(scale, scale, scale);
       this.outdoors.add(shell);
     }
+  }
+
+  private buildFarmStructures(): void {
+    const pond = new Group();
+    addClayBox(pond, { x: 1.8, y: 0.08, z: 1.8 }, PALETTE.sea, { x: 0, y: 0.06, z: 0 });
+    pond.position.copy(cellCenter({ x: 6, y: 6 })).add(new Vector3(0.5, 0, 0.5));
+    this.outdoors.add(pond);
+
+    const greenhouse = new Group();
+    addClayBox(greenhouse, { x: 2.7, y: 0.9, z: 0.08 }, PALETTE.seaShallow, {
+      x: 0,
+      y: 0.55,
+      z: -1.35,
+    });
+    addClayBox(greenhouse, { x: 2.7, y: 0.9, z: 0.08 }, PALETTE.seaShallow, {
+      x: 0,
+      y: 0.55,
+      z: 1.35,
+    });
+    addClayBox(greenhouse, { x: 0.08, y: 0.9, z: 2.7 }, PALETTE.seaShallow, {
+      x: -1.35,
+      y: 0.55,
+      z: 0,
+    });
+    addClayBox(greenhouse, { x: 0.08, y: 0.9, z: 2.7 }, PALETTE.seaShallow, {
+      x: 1.35,
+      y: 0.55,
+      z: 0,
+    });
+    greenhouse.position.copy(cellCenter({ x: 13, y: 11 }));
+    this.outdoors.add(greenhouse);
+
+    const coop = new Group();
+    addClayBox(coop, { x: 0.8, y: 0.55, z: 0.7 }, PALETTE.sail, { x: 0, y: 0.35, z: 0 });
+    coop.position.copy(cellCenter(SimWorld.coopCell));
+    this.outdoors.add(coop);
+
+    const barn = new Group();
+    addClayBox(barn, { x: 0.9, y: 0.7, z: 0.8 }, PALETTE.clay, { x: 0, y: 0.4, z: 0 });
+    barn.position.copy(cellCenter(SimWorld.barnCell));
+    this.outdoors.add(barn);
+
+    const bin = new Group();
+    addClayBox(bin, { x: 0.55, y: 0.4, z: 0.45 }, PALETTE.trunk, { x: 0, y: 0.25, z: 0 });
+    bin.position.copy(cellCenter(SimWorld.shippingCell));
+    this.outdoors.add(bin);
   }
 
   private buildTrees(): void {

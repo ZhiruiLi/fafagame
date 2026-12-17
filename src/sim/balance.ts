@@ -125,6 +125,10 @@ export interface PromptText {
   readonly fish: string;
   readonly reelIn: string;
   readonly walkCloser: string;
+  readonly refill: string;
+  readonly tend: string;
+  readonly ship: string;
+  readonly place: string;
 }
 
 export interface WelcomeText {
@@ -143,6 +147,7 @@ export interface GameText {
   readonly merchantReturn: string;
   readonly faintHint: string;
   readonly date: string;
+  readonly seasons: readonly string[];
   readonly weekdays: readonly string[];
   readonly day: string;
   readonly time: string;
@@ -238,6 +243,7 @@ export function parseGameText(raw: unknown): GameText {
     merchantReturn: readString(raw, "merchantReturn"),
     faintHint: readString(raw, "faintHint"),
     date: readString(raw, "date"),
+    seasons: readStringArray(raw, "seasons"),
     weekdays: readStringArray(raw, "weekdays"),
     day: readString(raw, "day"),
     time: readString(raw, "time"),
@@ -351,6 +357,10 @@ export function parseGameText(raw: unknown): GameText {
       fish: readString(promptsRaw, "fish"),
       reelIn: readString(promptsRaw, "reelIn"),
       walkCloser: readString(promptsRaw, "walkCloser"),
+      refill: readString(promptsRaw, "refill"),
+      tend: readString(promptsRaw, "tend"),
+      ship: readString(promptsRaw, "ship"),
+      place: readString(promptsRaw, "place"),
     },
     reasons: readStringMap(raw, "reasons"),
   };

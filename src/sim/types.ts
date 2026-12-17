@@ -12,6 +12,9 @@ export enum RejectReason {
   AlreadyFishing = "AlreadyFishing",
   DayEnded = "DayEnded",
   SaveFailed = "SaveFailed",
+  EmptyCan = "EmptyCan",
+  OutOfSeason = "OutOfSeason",
+  BuildingFull = "BuildingFull",
 }
 
 export enum Terrain {
@@ -23,7 +26,14 @@ export enum Terrain {
   Soil = "Soil",
   Tent = "Tent",
   Fishing = "Fishing",
+  Greenhouse = "Greenhouse",
+  Pond = "Pond",
+  Coop = "Coop",
+  Barn = "Barn",
+  Shipping = "Shipping",
 }
+
+export type ItemQuality = "normal" | "silver" | "gold" | "iridium";
 
 export enum RodGiftState {
   Inactive = "Inactive",
@@ -53,11 +63,14 @@ export interface Tile {
   cropId: string;
   fruit: boolean;
   fruitReadyDay: number;
+  regrowLeft: number;
+  sprinkler: string | null;
 }
 
 export interface SaveSlotDto {
   readonly id: string;
   readonly count: number;
+  readonly quality?: ItemQuality;
 }
 
 export interface SaveTileDto {
@@ -70,6 +83,27 @@ export interface SaveTileDto {
   readonly cropId: string | null;
   readonly fruit: boolean;
   readonly fruitReadyDay: number;
+  readonly regrowLeft?: number;
+  readonly sprinkler?: string | null;
+}
+
+export interface SaveAnimalDto {
+  readonly id: string;
+  readonly kind: string;
+  readonly home: "coop" | "barn";
+  readonly friendship: number;
+  readonly mood: number;
+  readonly ageDays: number;
+  readonly daysSinceProduce: number;
+  readonly pettedToday: boolean;
+  readonly productId: string | null;
+  readonly productQuality: ItemQuality;
+}
+
+export interface SaveGoodsDto {
+  readonly id: string;
+  readonly count: number;
+  readonly quality: ItemQuality;
 }
 
 export interface SaveDto {
@@ -97,6 +131,11 @@ export interface SaveDto {
   inventory: ReadonlyMap<string, number>;
   slots: readonly (SaveSlotDto | null)[];
   cells: readonly SaveTileDto[];
+  wateringCharges?: number;
+  hayCoop?: number;
+  hayBarn?: number;
+  animals?: readonly SaveAnimalDto[];
+  shipping?: readonly SaveGoodsDto[];
 }
 
 export interface SaveStorage {

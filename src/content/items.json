@@ -1,7 +1,107 @@
 {
   "backpack": { "baseSlots": 6, "hotbarSlots": 6 },
   "sources": { "bush": "fruit", "fishing": "fish" },
-  "crops": [{ "id": "taro", "produce": "taro", "growthDays": 4 }],
+  "crops": [
+    { "id": "taro", "produce": "taro", "growthDays": 4 },
+    { "id": "parsnip", "produce": "parsnip", "growthDays": 4, "seasons": ["spring"] },
+    { "id": "cauliflower", "produce": "cauliflower", "growthDays": 12, "seasons": ["spring"] },
+    {
+      "id": "potato",
+      "produce": "potato",
+      "growthDays": 6,
+      "seasons": ["spring"],
+      "extraChancePercent": 20
+    },
+    { "id": "kale", "produce": "kale", "growthDays": 6, "seasons": ["spring"] },
+    {
+      "id": "green_bean",
+      "produce": "green_bean",
+      "growthDays": 10,
+      "regrowDays": 3,
+      "seasons": ["spring"]
+    },
+    {
+      "id": "strawberry",
+      "produce": "strawberry",
+      "growthDays": 8,
+      "regrowDays": 4,
+      "seasons": ["spring"]
+    },
+    { "id": "garlic", "produce": "garlic", "growthDays": 4, "seasons": ["spring"] },
+    { "id": "tulip", "produce": "tulip", "growthDays": 6, "seasons": ["spring"] },
+    { "id": "melon", "produce": "melon", "growthDays": 12, "seasons": ["summer"] },
+    {
+      "id": "tomato",
+      "produce": "tomato",
+      "growthDays": 11,
+      "regrowDays": 4,
+      "seasons": ["summer"]
+    },
+    {
+      "id": "blueberry",
+      "produce": "blueberry",
+      "growthDays": 13,
+      "regrowDays": 4,
+      "minYield": 3,
+      "seasons": ["summer"]
+    },
+    {
+      "id": "hot_pepper",
+      "produce": "hot_pepper",
+      "growthDays": 5,
+      "regrowDays": 3,
+      "seasons": ["summer"]
+    },
+    { "id": "radish", "produce": "radish", "growthDays": 6, "seasons": ["summer"] },
+    { "id": "starfruit", "produce": "starfruit", "growthDays": 13, "seasons": ["summer"] },
+    {
+      "id": "wheat",
+      "produce": "wheat",
+      "growthDays": 4,
+      "seasons": ["summer", "fall"]
+    },
+    {
+      "id": "corn",
+      "produce": "corn",
+      "growthDays": 14,
+      "regrowDays": 4,
+      "seasons": ["summer", "fall"]
+    },
+    { "id": "pumpkin", "produce": "pumpkin", "growthDays": 13, "seasons": ["fall"] },
+    {
+      "id": "cranberry",
+      "produce": "cranberry",
+      "growthDays": 7,
+      "regrowDays": 5,
+      "minYield": 2,
+      "seasons": ["fall"]
+    },
+    {
+      "id": "eggplant",
+      "produce": "eggplant",
+      "growthDays": 5,
+      "regrowDays": 5,
+      "seasons": ["fall"]
+    },
+    { "id": "yam", "produce": "yam", "growthDays": 10, "seasons": ["fall"] },
+    { "id": "amaranth", "produce": "amaranth", "growthDays": 7, "seasons": ["fall"] },
+    {
+      "id": "grape",
+      "produce": "grape",
+      "growthDays": 10,
+      "regrowDays": 3,
+      "seasons": ["fall"]
+    },
+    { "id": "bok_choy", "produce": "bok_choy", "growthDays": 4, "seasons": ["fall"] },
+    { "id": "powdermelon", "produce": "powdermelon", "growthDays": 7, "seasons": ["winter"] },
+    {
+      "id": "cactus",
+      "produce": "cactus_fruit",
+      "growthDays": 12,
+      "regrowDays": 3,
+      "greenhouseOnly": true
+    }
+  ],
   "starting": [],
   "items": [
     {
@@ -9,14 +109,14 @@
       "name": "锄头",
       "icon": "hoe",
       "maxStack": 1,
-      "behaviors": [{ "type": "tool", "action": "till" }]
+      "behaviors": [{ "type": "tool", "action": "till", "reach": "single" }]
     },
     {
       "id": "watering_can",
       "name": "水壶",
       "icon": "can",
       "maxStack": 1,
-      "behaviors": [{ "type": "tool", "action": "water" }]
+      "behaviors": [{ "type": "tool", "action": "water", "capacity": 40, "reach": "single" }]
     },
     {
       "id": "fishing_rod",
@@ -75,6 +175,668 @@
       "icon": "axe",
       "maxStack": 1,
       "behaviors": [{ "type": "buyable", "price": 80 }]
+    },
+    {
+      "id": "watering_can_copper",
+      "name": "铜水壶",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [
+        {
+          "type": "tool",
+          "action": "water",
+          "capacity": 55,
+          "reach": "line3",
+          "replaces": "watering_can"
+        },
+        { "type": "buyable", "price": 2000 }
+      ]
+    },
+    {
+      "id": "watering_can_steel",
+      "name": "钢水壶",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [
+        {
+          "type": "tool",
+          "action": "water",
+          "capacity": 70,
+          "reach": "line5",
+          "replaces": "watering_can_copper"
+        },
+        { "type": "buyable", "price": 5000 }
+      ]
+    },
+    {
+      "id": "watering_can_gold",
+      "name": "金水壶",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [
+        {
+          "type": "tool",
+          "action": "water",
+          "capacity": 85,
+          "reach": "box3",
+          "replaces": "watering_can_steel"
+        },
+        { "type": "buyable", "price": 10000 }
+      ]
+    },
+    {
+      "id": "watering_can_iridium",
+      "name": "铱水壶",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [
+        {
+          "type": "tool",
+          "action": "water",
+          "capacity": 100,
+          "reach": "box6",
+          "replaces": "watering_can_gold"
+        },
+        { "type": "buyable", "price": 25000 }
+      ]
+    },
+    {
+      "id": "hoe_copper",
+      "name": "铜锄",
+      "icon": "hoe",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "tool", "action": "till", "reach": "line3", "replaces": "hoe" },
+        { "type": "buyable", "price": 2000 }
+      ]
+    },
+    {
+      "id": "hoe_steel",
+      "name": "钢锄",
+      "icon": "hoe",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "tool", "action": "till", "reach": "line5", "replaces": "hoe_copper" },
+        { "type": "buyable", "price": 5000 }
+      ]
+    },
+    {
+      "id": "hoe_gold",
+      "name": "金锄",
+      "icon": "hoe",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "tool", "action": "till", "reach": "box3", "replaces": "hoe_steel" },
+        { "type": "buyable", "price": 10000 }
+      ]
+    },
+    {
+      "id": "hoe_iridium",
+      "name": "铱锄",
+      "icon": "hoe",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "tool", "action": "till", "reach": "box6", "replaces": "hoe_gold" },
+        { "type": "buyable", "price": 25000 }
+      ]
+    },
+    {
+      "id": "sprinkler_basic",
+      "name": "基础洒水器",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "placeable", "kind": "sprinkler", "home": "basic" },
+        { "type": "buyable", "price": 500 }
+      ]
+    },
+    {
+      "id": "sprinkler_quality",
+      "name": "优质洒水器",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "placeable", "kind": "sprinkler", "home": "quality" },
+        { "type": "buyable", "price": 2000 }
+      ]
+    },
+    {
+      "id": "sprinkler_iridium",
+      "name": "铱洒水器",
+      "icon": "can",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "placeable", "kind": "sprinkler", "home": "iridium" },
+        { "type": "buyable", "price": 5000 }
+      ]
+    },
+    {
+      "id": "hay",
+      "name": "干草",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [{ "type": "feed" }, { "type": "buyable", "price": 50 }]
+    },
+    {
+      "id": "chicken",
+      "name": "鸡",
+      "icon": "bag",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "placeable", "kind": "animal", "home": "coop" },
+        { "type": "buyable", "price": 800 }
+      ]
+    },
+    {
+      "id": "duck",
+      "name": "鸭",
+      "icon": "bag",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "placeable", "kind": "animal", "home": "coop" },
+        { "type": "buyable", "price": 1200 }
+      ]
+    },
+    {
+      "id": "cow",
+      "name": "牛",
+      "icon": "bag",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "placeable", "kind": "animal", "home": "barn" },
+        { "type": "buyable", "price": 1500 }
+      ]
+    },
+    {
+      "id": "goat",
+      "name": "山羊",
+      "icon": "bag",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "placeable", "kind": "animal", "home": "barn" },
+        { "type": "buyable", "price": 4000 }
+      ]
+    },
+    {
+      "id": "egg",
+      "name": "鸡蛋",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 50 }]
+    },
+    {
+      "id": "large_egg",
+      "name": "大鸡蛋",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 95 }]
+    },
+    {
+      "id": "duck_egg",
+      "name": "鸭蛋",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 95 }]
+    },
+    {
+      "id": "duck_feather",
+      "name": "鸭毛",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 250 }]
+    },
+    {
+      "id": "milk",
+      "name": "牛奶",
+      "icon": "fish",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 125 }]
+    },
+    {
+      "id": "large_milk",
+      "name": "大瓶牛奶",
+      "icon": "fish",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 190 }]
+    },
+    {
+      "id": "goat_milk",
+      "name": "羊奶",
+      "icon": "fish",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 225 }]
+    },
+    {
+      "id": "large_goat_milk",
+      "name": "大瓶羊奶",
+      "icon": "fish",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 345 }]
+    },
+    {
+      "id": "parsnip_seed",
+      "name": "防风草种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "parsnip" },
+        { "type": "buyable", "price": 20 }
+      ]
+    },
+    {
+      "id": "parsnip",
+      "name": "防风草",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 35 }]
+    },
+    {
+      "id": "cauliflower_seed",
+      "name": "花椰菜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "cauliflower" },
+        { "type": "buyable", "price": 80 }
+      ]
+    },
+    {
+      "id": "cauliflower",
+      "name": "花椰菜",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 175 }]
+    },
+    {
+      "id": "potato_seed",
+      "name": "土豆种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "potato" },
+        { "type": "buyable", "price": 50 }
+      ]
+    },
+    {
+      "id": "potato",
+      "name": "土豆",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 80 }]
+    },
+    {
+      "id": "kale_seed",
+      "name": "羽衣甘蓝种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "kale" },
+        { "type": "buyable", "price": 70 }
+      ]
+    },
+    {
+      "id": "kale",
+      "name": "羽衣甘蓝",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 110 }]
+    },
+    {
+      "id": "green_bean_seed",
+      "name": "四季豆种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "green_bean" },
+        { "type": "buyable", "price": 60 }
+      ]
+    },
+    {
+      "id": "green_bean",
+      "name": "四季豆",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 40 }]
+    },
+    {
+      "id": "strawberry_seed",
+      "name": "草莓种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "strawberry" },
+        { "type": "buyable", "price": 100 }
+      ]
+    },
+    {
+      "id": "strawberry",
+      "name": "草莓",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 120 }]
+    },
+    {
+      "id": "garlic_seed",
+      "name": "蒜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "garlic" },
+        { "type": "buyable", "price": 40 }
+      ]
+    },
+    {
+      "id": "garlic",
+      "name": "蒜",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 60 }]
+    },
+    {
+      "id": "tulip_seed",
+      "name": "郁金香球茎",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "tulip" },
+        { "type": "buyable", "price": 20 }
+      ]
+    },
+    {
+      "id": "tulip",
+      "name": "郁金香",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 30 }]
+    },
+    {
+      "id": "melon_seed",
+      "name": "甜瓜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "melon" },
+        { "type": "buyable", "price": 80 }
+      ]
+    },
+    {
+      "id": "melon",
+      "name": "甜瓜",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 250 }]
+    },
+    {
+      "id": "tomato_seed",
+      "name": "番茄种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "tomato" },
+        { "type": "buyable", "price": 50 }
+      ]
+    },
+    {
+      "id": "tomato",
+      "name": "番茄",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 60 }]
+    },
+    {
+      "id": "blueberry_seed",
+      "name": "蓝莓种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "blueberry" },
+        { "type": "buyable", "price": 80 }
+      ]
+    },
+    {
+      "id": "blueberry",
+      "name": "蓝莓",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 50 }]
+    },
+    {
+      "id": "hot_pepper_seed",
+      "name": "辣椒种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "hot_pepper" },
+        { "type": "buyable", "price": 40 }
+      ]
+    },
+    {
+      "id": "hot_pepper",
+      "name": "辣椒",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 40 }]
+    },
+    {
+      "id": "radish_seed",
+      "name": "萝卜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "radish" },
+        { "type": "buyable", "price": 40 }
+      ]
+    },
+    {
+      "id": "radish",
+      "name": "萝卜",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 90 }]
+    },
+    {
+      "id": "starfruit_seed",
+      "name": "杨桃种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "starfruit" },
+        { "type": "buyable", "price": 400 }
+      ]
+    },
+    {
+      "id": "starfruit",
+      "name": "杨桃",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 750 }]
+    },
+    {
+      "id": "wheat_seed",
+      "name": "小麦种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "wheat" },
+        { "type": "buyable", "price": 10 }
+      ]
+    },
+    {
+      "id": "wheat",
+      "name": "小麦",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 25 }]
+    },
+    {
+      "id": "corn_seed",
+      "name": "玉米种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "corn" },
+        { "type": "buyable", "price": 150 }
+      ]
+    },
+    {
+      "id": "corn",
+      "name": "玉米",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 50 }]
+    },
+    {
+      "id": "pumpkin_seed",
+      "name": "南瓜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "pumpkin" },
+        { "type": "buyable", "price": 100 }
+      ]
+    },
+    {
+      "id": "pumpkin",
+      "name": "南瓜",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 320 }]
+    },
+    {
+      "id": "cranberry_seed",
+      "name": "蔓越莓种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "cranberry" },
+        { "type": "buyable", "price": 240 }
+      ]
+    },
+    {
+      "id": "cranberry",
+      "name": "蔓越莓",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 75 }]
+    },
+    {
+      "id": "eggplant_seed",
+      "name": "茄子种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "eggplant" },
+        { "type": "buyable", "price": 20 }
+      ]
+    },
+    {
+      "id": "eggplant",
+      "name": "茄子",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 60 }]
+    },
+    {
+      "id": "yam_seed",
+      "name": "山药种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "yam" },
+        { "type": "buyable", "price": 60 }
+      ]
+    },
+    {
+      "id": "yam",
+      "name": "山药",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 160 }]
+    },
+    {
+      "id": "amaranth_seed",
+      "name": "苋菜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "amaranth" },
+        { "type": "buyable", "price": 70 }
+      ]
+    },
+    {
+      "id": "amaranth",
+      "name": "苋菜",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 150 }]
+    },
+    {
+      "id": "grape_seed",
+      "name": "葡萄种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "grape" },
+        { "type": "buyable", "price": 60 }
+      ]
+    },
+    {
+      "id": "grape",
+      "name": "葡萄",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 80 }]
+    },
+    {
+      "id": "bok_choy_seed",
+      "name": "小白菜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "bok_choy" },
+        { "type": "buyable", "price": 50 }
+      ]
+    },
+    {
+      "id": "bok_choy",
+      "name": "小白菜",
+      "icon": "taro",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 80 }]
+    },
+    {
+      "id": "powdermelon_seed",
+      "name": "霜瓜种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "powdermelon" },
+        { "type": "buyable", "price": 30 }
+      ]
+    },
+    {
+      "id": "powdermelon",
+      "name": "霜瓜",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 60 }]
+    },
+    {
+      "id": "cactus_seed",
+      "name": "仙人掌种子",
+      "icon": "seed",
+      "maxStack": 99,
+      "behaviors": [
+        { "type": "seed", "crop": "cactus" },
+        { "type": "buyable", "price": 150 }
+      ]
+    },
+    {
+      "id": "cactus_fruit",
+      "name": "仙人掌果",
+      "icon": "fruit",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 75 }]
     }
   ]
 }

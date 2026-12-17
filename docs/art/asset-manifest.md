@@ -1,6 +1,6 @@
 # fafagame 资产需求总清单（当前闭环与近期开发计划）
 
-本清单与 [`asset-specification.md`](./asset-specification.md) 配套使用。P0 是第一圈种田闭环已经入库的正式资产；P1、P2 仍是讨论中的计划，对应玩法的结论栏还空着，先不要按已定规则生产。
+本清单与 [`asset-specification.md`](./asset-specification.md) 配套使用。P0 是第一圈种田闭环已经入库的正式资产。P1、P2 仍是讨论中的计划，先不要按已定规则生产。P3 是已经写进规格的季节种植、洒水器、工具升级和养殖；游戏里先用粘土方块占位，正式文件到位后再换。
 
 ## 交付状态（2026-12-16）
 
@@ -18,7 +18,8 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 | ------ | ---------------------------------------------------- | ----------------- | ------------------------- | ------------------------ | ---------------- |
 | **P0** | 当前第一圈种田/采集/钓鱼/商船/背包闭环               | 29 项             | 29 项                     | —                        | 已入库并接入     |
 | **P1** | 近期计划：对话演出、黑板任务系统、斧头商品与砍树开图 | 8 项              | 11 项                     | 10 项（核心交互音效）    | 待生产，玩法未定 |
-| **P2** | 中期路线图：自动灌溉、海岛畜牧、地洞采矿与防身武器   | 7 项              | 6 项                      | 2 项（环境/昼夜音乐）    | 预留，玩法未定   |
+| **P2** | 中期路线图：地洞采矿与防身武器                       | 见下方 P2 表      | 见下方 P2 表              | 2 项（环境/昼夜音乐）    | 预留，玩法未定   |
+| **P3** | 已定规格：季节作物、洒水器、工具升级、温室和养殖     | 见下方 P3 表      | 见下方 P3 表              | —                        | 待生产，粘土占位 |
 
 ---
 
@@ -175,27 +176,57 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 
 ---
 
-## P2：中期路线图预留资产（自动灌溉、海岛畜牧、地洞与武器）
+## P2：中期路线图预留资产（地洞与武器）
 
-> 对应 `docs/design/specs/2026-12-16-island-farm-slice-design.md` 路线图后续阶段（「自动灌溉 → 畜类 → 地洞」）及 `items.json` 已预留行为（如 `WeaponBehavior`）。首批无需立即生成，在此记录以保证后续扩充时命名与规格前后一致。
+> 灌溉、洒水器和畜舍已经改到下面的 P3。这里只留还没写进规格的地洞和武器。
 
-| 资产路径                                              | 路线图阶段              | 类别与规格                                           | 画面效果简述                                                                                              |
-| ----------------------------------------------------- | ----------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `public/assets/models/props/prop-sprinkler-basic.glb` | 自动灌溉                | 3D 单格装置（`0.45×0.42×0.45m`，`350 tris`）         | 插在耕地中央的竹筒配黄铜十字旋转喷头小洒水器，质朴手作感。                                                |
-| `public/assets/icons/items/icon-item-sprinkler.png`   | 自动灌溉                | `256 × 256 px` PNG                                   | 竹木底座加黄铜十字喷头图标，带两道浅蓝弧形水花。                                                          |
-| `public/assets/models/characters/npc-island-hen.glb`  | 畜类                    | 3D 小动物（`0.45×0.48×0.50m`，`800–1,400 tris`）     | 圆滚滚像糯米团一样的暖白/浅褐海岛小母鸡，配珊瑚红小鸡冠与橘黄短喙，含 `idle`、`peck`、`walk` 动作。       |
-| `public/assets/models/props/prop-coop.glb`            | 畜类                    | 3D 小型禽舍（`1.80×1.35×1.60m`，`1,400–2,400 tris`） | 抬高木脚的海岛风圆角小木鸡舍，陶土瓦片斜顶，正面带小木斜坡踏板与草窝窗。                                  |
-| `public/assets/icons/items/icon-item-egg.png`         | 畜类                    | `256 × 256 px` PNG                                   | 一枚温暖米褐色带浅斑点的圆润海岛鸡蛋。                                                                    |
-| `public/assets/models/props/prop-cave-entrance.glb`   | 地洞                    | 3D 场景入口（`1.90×1.65×1.40m`，`1,200–2,200 tris`） | 嵌在北侧树林岩壁间的圆拱形石洞入口，洞口支着原木矿架并挂一盏摇曳暖黄风灯。                                |
-| `public/assets/models/props/prop-ore-copper.glb`      | 地洞                    | 3D 单格矿石（`0.72×0.58×0.72m`，`300–550 tris`）     | 深灰圆角岩块中嵌着几簇暖橙铜矿结晶块。                                                                    |
-| `public/assets/models/held/held-pickaxe.glb`          | 地洞                    | 3D 手持工具（长 `0.60m`，`250–450 tris`）            | 原木手柄配双头微弯深铁十字矿镐。                                                                          |
-| `public/assets/icons/items/icon-item-pickaxe.png`     | 地洞                    | `256 × 256 px` PNG                                   | `45°` 对角木柄十字矿镐图标。                                                                              |
-| `public/assets/icons/items/icon-item-copper-ore.png`  | 地洞                    | `256 × 256 px` PNG                                   | 带暖橙金属光泽切面的原矿石图标。                                                                          |
-| `public/assets/models/held/held-short-sword.glb`      | 地洞 / `WeaponBehavior` | 3D 手持武器（长 `0.65m`，`260–480 tris`）            | 圆钝不血腥的冒险短剑：暖棕缠绳剑柄、黄铜圆护手、宽厚银灰剑身（对应现有 `IconKind.Sword`）。               |
-| `public/assets/icons/items/icon-item-sword.png`       | 地洞 / `WeaponBehavior` | `256 × 256 px` PNG                                   | `45°` 对角放置的圆角冒险短剑，黄铜护手配明亮宽剑刃（替换 `src/view/ui/ui-icon.ts` 的 `IconKind.Sword`）。 |
-| `public/assets/models/crops/crop-berry-melon-set.glb` | 第二种作物预留          | 3D 多阶段作物组                                      | 后续新增第二种海岛作物时沿用 `crop_<id>_s0..sN.glb` 命名规范。                                            |
-| `public/assets/audio/bgm/bgm-island-day.ogg`          | 氛围音乐                | `60–90s` 循环立体声 OGG                              | 阳光海风下的轻快原声吉他与马林巴琴旋律，舒缓不抢戏。                                                      |
-| `public/assets/audio/bgm/amb-sea-waves.ogg`           | 环境底噪                | `30–45s` 循环立体声 OGG                              | 柔和规律的沙滩浅浪拍岸与偶发海鸥远鸣环境音。                                                              |
+| 资产路径                                             | 路线图阶段              | 类别与规格                                           | 画面效果简述                                                                                              |
+| ---------------------------------------------------- | ----------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `public/assets/models/props/prop-cave-entrance.glb`  | 地洞                    | 3D 场景入口（`1.90×1.65×1.40m`，`1,200–2,200 tris`） | 嵌在北侧树林岩壁间的圆拱形石洞入口，洞口支着原木矿架并挂一盏摇曳暖黄风灯。                                |
+| `public/assets/models/props/prop-ore-copper.glb`     | 地洞                    | 3D 单格矿石（`0.72×0.58×0.72m`，`300–550 tris`）     | 深灰圆角岩块中嵌着几簇暖橙铜矿结晶块。                                                                    |
+| `public/assets/models/held/held-pickaxe.glb`         | 地洞                    | 3D 手持工具（长 `0.60m`，`250–450 tris`）            | 原木手柄配双头微弯深铁十字矿镐。                                                                          |
+| `public/assets/icons/items/icon-item-pickaxe.png`    | 地洞                    | `256 × 256 px` PNG                                   | `45°` 对角木柄十字矿镐图标。                                                                              |
+| `public/assets/icons/items/icon-item-copper-ore.png` | 地洞                    | `256 × 256 px` PNG                                   | 带暖橙金属光泽切面的原矿石图标。                                                                          |
+| `public/assets/models/held/held-short-sword.glb`     | 地洞 / `WeaponBehavior` | 3D 手持武器（长 `0.65m`，`260–480 tris`）            | 圆钝不血腥的冒险短剑：暖棕缠绳剑柄、黄铜圆护手、宽厚银灰剑身（对应现有 `IconKind.Sword`）。               |
+| `public/assets/icons/items/icon-item-sword.png`      | 地洞 / `WeaponBehavior` | `256 × 256 px` PNG                                   | `45°` 对角放置的圆角冒险短剑，黄铜护手配明亮宽剑刃（替换 `src/view/ui/ui-icon.ts` 的 `IconKind.Sword`）。 |
+| `public/assets/audio/bgm/bgm-island-day.ogg`         | 氛围音乐                | `60–90s` 循环立体声 OGG                              | 阳光海风下的轻快原声吉他与马林巴琴旋律，舒缓不抢戏。                                                      |
+| `public/assets/audio/bgm/amb-sea-waves.ogg`          | 环境底噪                | `30–45s` 循环立体声 OGG                              | 柔和规律的沙滩浅浪拍岸与偶发海鸥远鸣环境音。                                                              |
+
+---
+
+## P3：季节种植、洒水器、工具升级与养殖（规格已定，粘土占位）
+
+> 规则见 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md`。文件还没进 `public/assets` 之前，画面用 `src/view/island-game.ts` 的粘土方块。图标先借用现有的水壶、种子、果实和鱼，避免出现问号。作物阶段沿用 `crop-<id>-s0.glb` 起的命名，每一阶段一格高，面数 `180–400 tris`。
+
+| 资产路径                                                  | 对应逻辑                                                    | 尺寸与面数                          | 画面                                                                             |
+| --------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------- |
+| `public/assets/models/held/held-watering-can-copper.glb`  | `watering_can_copper`                                       | 长 `0.55m`；`240–420 tris`          | 和现有水壶同轮廓，壶身一圈暖铜。                                                 |
+| `public/assets/models/held/held-watering-can-steel.glb`   | `watering_can_steel`                                        | 长 `0.55m`；`240–420 tris`          | 壶身冷灰钢，壶嘴略长。                                                           |
+| `public/assets/models/held/held-watering-can-gold.glb`    | `watering_can_gold`                                         | 长 `0.58m`；`260–460 tris`          | 暖金壶身，木柄仍是 `#8A5A3A`。                                                   |
+| `public/assets/models/held/held-watering-can-iridium.glb` | `watering_can_iridium`                                      | 长 `0.60m`；`280–480 tris`          | 深灰带紫辉的宽壶，能看出比金壶更大一圈。                                         |
+| `public/assets/models/held/held-hoe-copper.glb`           | `hoe_copper`                                                | 长 `0.62m`；`220–450 tris`          | 现有锄头，刃口换成暖铜。                                                         |
+| `public/assets/models/held/held-hoe-steel.glb`            | `hoe_steel`                                                 | 长 `0.66m`；`240–480 tris`          | 刃更宽，冷灰钢。                                                                 |
+| `public/assets/models/held/held-hoe-gold.glb`             | `hoe_gold`                                                  | 长 `0.66m`；`240–480 tris`          | 暖金宽刃。                                                                       |
+| `public/assets/models/held/held-hoe-iridium.glb`          | `hoe_iridium`                                               | 长 `0.70m`；`260–500 tris`          | 深灰紫辉的最宽刃。                                                               |
+| `public/assets/models/props/prop-sprinkler-basic.glb`     | `sprinkler_basic`，上下左右 4 格                            | `0.45×0.42×0.45m`；`350 tris`       | 竹筒底座，黄铜十字喷头。                                                         |
+| `public/assets/models/props/prop-sprinkler-quality.glb`   | `sprinkler_quality`，8 格                                   | `0.48×0.46×0.48m`；`420 tris`       | 铜座，三向喷头。                                                                 |
+| `public/assets/models/props/prop-sprinkler-iridium.glb`   | `sprinkler_iridium`，24 格                                  | `0.52×0.50×0.52m`；`520 tris`       | 深紫灰金属座，四向细喷头。                                                       |
+| `public/assets/icons/items/icon-item-sprinkler.png`       | 三档洒水器图标，文件名再加 `-basic`、`-quality`、`-iridium` | `256×256` PNG                       | 俯视小喷头，颜色分别是铜、金、紫灰，带浅蓝水花。                                 |
+| `public/assets/models/props/prop-greenhouse.glb`          | 温室 x=12..14，y=10..12                                     | `3.0×1.4×3.0m`；`1,600–2,400 tris`  | 浅木框加浅青色玻璃，四面留出可走的门洞。                                         |
+| `public/assets/models/props/prop-pond.glb`                | 池塘 2×2                                                    | `2.0×0.2×2.0m`；`400–700 tris`      | 圆角浅水塘，水色 `#4C8DAB`，边缘一圈湿石。                                       |
+| `public/assets/models/props/prop-coop.glb`                | 鸡舍 `(5,12)`，容量 4                                       | `0.9×0.7×0.8m`；`1,200–2,000 tris`  | 米白木墙、陶土小斜顶、一扇草窝窗。                                               |
+| `public/assets/models/props/prop-barn.glb`                | 牛棚 `(7,12)`，容量 4                                       | `1.1×0.9×1.0m`；`1,400–2,200 tris`  | 陶土色大木棚，双开门，比鸡舍更敦实。                                             |
+| `public/assets/models/props/prop-shipping-bin.glb`        | 出货箱 `(5,6)`                                              | `0.6×0.5×0.5m`；`300–500 tris`      | 深木箱，盖子掀开一条缝，箱侧一块暖金小牌。                                       |
+| `public/assets/models/characters/animal-chicken.glb`      | `chicken`                                                   | `0.45×0.48×0.50m`；`800–1,400 tris` | 暖白圆鸡，珊瑚红鸡冠，动作 `idle`、`peck`。                                      |
+| `public/assets/models/characters/animal-duck.glb`         | `duck`                                                      | `0.48×0.42×0.55m`；`800–1,400 tris` | 浅青圆鸭，扁橘喙。                                                               |
+| `public/assets/models/characters/animal-cow.glb`          | `cow`                                                       | `0.8×0.7×1.1m`；`1,200–2,000 tris`  | 米白圆牛，浅褐斑，短角。                                                         |
+| `public/assets/models/characters/animal-goat.glb`         | `goat`                                                      | `0.7×0.7×1.0m`；`1,200–2,000 tris`  | 浅灰圆山羊，一对小弯角。                                                         |
+| `public/assets/icons/items/icon-item-egg.png`             | `egg` / `large_egg`                                         | `256×256` PNG                       | 米褐圆蛋；大蛋再加一圈浅金边。                                                   |
+| `public/assets/icons/items/icon-item-duck-egg.png`        | `duck_egg`                                                  | `256×256` PNG                       | 略青的椭圆蛋。                                                                   |
+| `public/assets/icons/items/icon-item-duck-feather.png`    | `duck_feather`                                              | `256×256` PNG                       | 一根浅青弯羽。                                                                   |
+| `public/assets/icons/items/icon-item-milk.png`            | `milk` / `large_milk` / `goat_milk` / `large_goat_milk`     | `256×256` PNG                       | 陶罐牛奶；羊奶罐改浅灰盖。大瓶加高一截。                                         |
+| `public/assets/icons/items/icon-item-hay.png`             | `hay`                                                       | `256×256` PNG                       | 一捆浅金干草，草绳勒紧。                                                         |
+| `public/assets/models/crops/crop-<id>-s0.glb`             | 规格作物表里的每个 `id`                                     | 单格；`180–400 tris`                | 从种子到成熟的粘土色阶段。成熟色跟产物图标一致。正式图到位前继续用现有作物方块。 |
 
 ---
 

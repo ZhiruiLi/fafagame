@@ -80,11 +80,11 @@ describe("SimWorld core farming slice", () => {
     expect(tooCostly.reason).toBe(RejectReason.NotEnoughGold);
 
     world.debug.jumpToNextMerchantDay();
-    expect(world.day).toBe(8);
+    expect(world.day).toBe(2);
     expect(world.merchantPresent).toBe(true);
     world.debug.setRestTold(true);
     world.debug.sleepNow();
-    expect(world.day).toBe(9);
+    expect(world.day).toBe(3);
     expect(world.merchantPresent).toBe(false);
 
     const second = createOpenedWorld();
@@ -99,16 +99,16 @@ describe("SimWorld core farming slice", () => {
 
   it("fruit returns on the morning two days later", () => {
     const world = createOpenedWorld();
-    world.syncPose({ x: 6.5, z: 8.5, yaw: 0 });
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(true);
-    expect(world.forage({ x: 6, y: 7 }).ok).toBe(true);
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(false);
+    world.syncPose({ x: 9.5, z: 12.5, yaw: 0 });
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(true);
+    expect(world.forage({ x: 9, y: 13 }).ok).toBe(true);
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(false);
     world.debug.sleepNow();
     expect(world.day).toBe(2);
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(false);
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(false);
     world.debug.sleepNow();
     expect(world.day).toBe(3);
-    expect(world.fruitReady({ x: 6, y: 7 })).toBe(true);
+    expect(world.fruitReady({ x: 9, y: 13 })).toBe(true);
   });
 
   it("save roundtrip keeps day, inventory, growth, and intro", () => {
@@ -141,7 +141,7 @@ describe("SimWorld core farming slice", () => {
     world.selectSlot(slotOf(world, "taro_seed"));
     world.plant({ x: 8, y: 8 });
     world.debug.jumpToNextMerchantDay();
-    expect(world.day).toBe(8);
+    expect(world.day).toBe(2);
     expect(world.timeMinutes).toBe(0);
     world.debug.waterAll();
     expect(world.isWatered({ x: 8, y: 8 })).toBe(true);
@@ -168,7 +168,7 @@ describe("SimWorld core farming slice", () => {
     expect(world.text.weekdays[0]).toBe("星期日");
     expect(world.text.welcome.continue).toBe("继续游戏");
     expect(world.text.welcome.newGame).toBe("新游戏");
-    expect(world.nextMerchantDay).toBe(8);
+    expect(world.nextMerchantDay).toBe(2);
     expect(formatText(world.text.time, 6, 5)).toBe("06:05");
   });
 
