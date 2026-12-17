@@ -33,7 +33,7 @@ import {
   type ContentBundle,
 } from "../sim/index.js";
 import type { AssetCache } from "./asset-cache.js";
-import { addClayBall, addClayBox, addClayCapsule } from "./clay-kit.js";
+import { addClayBall, addClayCapsule } from "./clay-kit.js";
 import { boxFromCenter, resolveCircleMove, type BoxCollider2D } from "./collision.js";
 import { PALETTE } from "./palette.js";
 import { FarmerView, PropFactory, type ClipPlayer } from "./props.js";
@@ -46,7 +46,7 @@ import {
 } from "./shaders.js";
 import { TentInterior } from "./tent-interior.js";
 import { HudCue } from "./ui/hud-view.js";
-import { IconKind, resolveItemIcon } from "./ui/ui-icon.js";
+import { IconKind, resolveItemIcon, type IconRef } from "./ui/ui-icon.js";
 import { UiRoot, type ShadeVisualState } from "./ui/ui-root.js";
 import { UI_COLORS } from "./ui/ui-theme.js";
 import type { WorldBadgeSpec } from "./ui/world-indicator-layer.js";
@@ -124,7 +124,7 @@ export class IslandGame {
   private readonly outdoors = new Group();
   private readonly dynamicGroup = new Group();
   private readonly fxRoot = new Group();
-  private readonly interior = new TentInterior();
+  private readonly interior: TentInterior;
   private readonly playerNode = new Group();
   private readonly selectionFrame: Group;
   private readonly selectionMat: ShaderMaterial;
@@ -187,6 +187,7 @@ export class IslandGame {
     this.assets = assets;
     this.content = content;
     this.props = new PropFactory(assets);
+    this.interior = new TentInterior(this.props.model("tentInterior"));
 
     this.renderer = new WebGLRenderer({
       canvas: platform.mainCanvas,
@@ -1355,7 +1356,7 @@ export class IslandGame {
       if (TentInterior.near(this.playerNode.position, this.interior.bedStand)) {
         this.badges.push({
           id: "bed",
-          worldPos: this.interior.bedStand.clone().add(new Vector3(0, 0.7, 0)),
+          worldPos: this.playerNode.position.clone().add(new Vector3(0, 1.46, 0)),
           text: p.sleep,
           accent: UI_COLORS.terracotta,
           icon: IconKind.Tent,
@@ -1366,7 +1367,7 @@ export class IslandGame {
       } else if (TentInterior.near(this.playerNode.position, this.interior.exitPoint)) {
         this.badges.push({
           id: "exit",
-          worldPos: this.interior.exitPoint.clone().add(new Vector3(0, 0.7, 0)),
+          worldPos: this.playerNode.position.clone().add(new Vector3(0, 1.46, 0)),
           text: p.leaveTent,
           accent: UI_COLORS.terracotta,
           icon: IconKind.Tent,
@@ -1398,7 +1399,7 @@ export class IslandGame {
     if (world.stamina <= 30 || world.hour >= 20) {
       this.badges.push({
         id: "tent",
-        worldPos: cellCenter(SimWorld.tentCell).add(new Vector3(0, 0.95, 0)),
+        worldPos: cellCenter(SimWorld.tentCell).add(new Vector3(0, 1.86, 0)),
         text: p.badgeTentRest,
         accent: UI_COLORS.amber,
         icon: IconKind.Tent,
@@ -1432,7 +1433,7 @@ export class IslandGame {
       this.removeBadge("tent");
       this.badges.push({
         id: "target",
-        worldPos: cellCenter(SimWorld.tentCell).add(new Vector3(0, 0.95, 0)),
+        worldPos: cellCenter(SimWorld.tentCell).add(new Vector3(0, 1.86, 0)),
         text: p.enterTent,
         accent: UI_COLORS.terracotta,
         icon: IconKind.Tent,
@@ -1476,7 +1477,13 @@ export class IslandGame {
     if (actionInfo.text.length > 0) {
       if (sameCell(cell, SimWorld.boatCell)) this.removeBadge("merchant");
       if (sameCell(cell, SimWorld.tentCell)) this.removeBadge("tent");
-      const yOffset = sameCell(cell, SimWorld.boatCell) ? 1.65 : world.hasCrop(cell) ? 0.7 : 0.48;
+      const yOffset = sameCell(cell, SimWorld.tentCell)
+        ? 1.86
+        : sameCell(cell, SimWorld.boatCell)
+          ? 1.65
+          : world.hasCrop(cell)
+            ? 0.75
+            : 0.48;
       this.badges.push({
         id: "target",
         worldPos: cellCenter(cell).add(new Vector3(0, yOffset, 0)),
@@ -1520,7 +1527,7 @@ export class IslandGame {
   private describeCellAction(
     player: Cell,
     cell: Cell,
-  ): { readonly text: string; readonly actionable: boolean; readonly icon: IconKind | null } {
+  ): { readonly text: string; readonly actionable: boolean; readonly icon: IconRef | null } {
     const world = this.simWorld;
     if (world === null) {
       return { text: "", actionable: false, icon: null };
@@ -1550,15 +1557,23 @@ export class IslandGame {
       return { text: p.bushRegrow, actionable: false, icon: IconKind.Fruit };
     }
 
+    const crop = world.catalog.findCrop(world.cropIdAt(cell));
+    const cropIcon =
+      crop === null ? IconKind.Taro : resolveItemIcon(world.catalog.find(crop.produce)?.icon);
+    const heldIcon = resolveItemIcon(world.heldDef?.icon);
     if (world.isMature(cell)) {
-      return { text: p.harvest, actionable: true, icon: IconKind.Taro };
+      return { text: p.harvest, actionable: true, icon: cropIcon };
     }
 
     if (terrain === Terrain.Pond && this.heldAction() === "water") {
-      return { text: p.refill, actionable: true, icon: IconKind.Can };
+      return { text: p.refill, actionable: true, icon: heldIcon };
     }
     if (terrain === Terrain.Coop || terrain === Terrain.Barn) {
-      return { text: p.tend, actionable: true, icon: IconKind.Bag };
+      return {
+        text: p.tend,
+        actionable: true,
+        icon: terrain === Terrain.Coop ? IconKind.Coop : IconKind.Barn,
+      };
     }
     if (terrain === Terrain.Shipping) {
       return { text: p.ship, actionable: true, icon: IconKind.Coin };
@@ -1567,16 +1582,16 @@ export class IslandGame {
     if (terrain === Terrain.Soil || terrain === Terrain.Greenhouse) {
       const action = this.heldAction();
       if (action === "till" && !world.isTilled(cell)) {
-        return { text: p.till, actionable: true, icon: IconKind.Hoe };
+        return { text: p.till, actionable: true, icon: heldIcon };
       }
       if (this.holdingSeed() && world.isTilled(cell) && !world.hasCrop(cell)) {
-        return { text: p.plant, actionable: true, icon: IconKind.Seed };
+        return { text: p.plant, actionable: true, icon: heldIcon };
       }
       if (this.holdingSeed() && !world.isTilled(cell)) {
         return { text: p.needHoeHint, actionable: false, icon: IconKind.Hoe };
       }
       if (action === "water" && world.isTilled(cell) && !world.isWatered(cell)) {
-        return { text: p.water, actionable: true, icon: IconKind.Can };
+        return { text: p.water, actionable: true, icon: heldIcon };
       }
       if (action === "water" && !world.isTilled(cell)) {
         return { text: world.text.feedback.tillFirst, actionable: false, icon: IconKind.Hoe };
@@ -1585,7 +1600,6 @@ export class IslandGame {
         return { text: p.needSeedHint, actionable: false, icon: IconKind.Seed };
       }
       if (world.hasCrop(cell)) {
-        const crop = world.catalog.findCrop(world.cropIdAt(cell));
         const cropDays = crop?.growthDays ?? world.taroGrowthDays;
         const growth = world.growthAt(cell);
         return {
@@ -1593,7 +1607,7 @@ export class IslandGame {
             ? formatText(world.text.feedback.cropWatered, growth, cropDays)
             : formatText(world.text.feedback.cropNeedsWater, growth, cropDays),
           actionable: false,
-          icon: IconKind.Taro,
+          icon: cropIcon,
         };
       }
     }
@@ -1858,18 +1872,20 @@ export class IslandGame {
         plot.position.copy(cellCenter(cell)).add(new Vector3(0, 0.032, 0));
         this.dynamicGroup.add(plot);
         if (world.hasCrop(cell)) {
-          const crop = this.props.crop(world.growthAt(cell));
+          const def =
+            world.catalog.findCrop(world.cropIdAt(cell)) ?? world.catalog.requireCrop("taro");
+          // A repeat crop retains its full growth counter while the next fruit ripens.
+          const stage = world.isMature(cell)
+            ? def.growthDays
+            : Math.max(0, Math.min(world.growthAt(cell), def.growthDays - 1));
+          const crop = this.props.crop(def.id, stage);
           crop.position.copy(cellCenter(cell)).add(new Vector3(0, 0.108, 0));
           this.dynamicGroup.add(crop);
         }
-        if (world.sprinklerAt(cell) !== null) {
-          const sprinkler = new Group();
-          addClayBox(sprinkler, { x: 0.18, y: 0.28, z: 0.18 }, PALETTE.sea, {
-            x: 0,
-            y: 0.2,
-            z: 0,
-          });
-          sprinkler.position.copy(cellCenter(cell));
+        const device = world.sprinklerAt(cell);
+        if (device !== null) {
+          const sprinkler = this.props.sprinkler(device);
+          sprinkler.position.copy(cellCenter(cell)).add(new Vector3(0, 0.12, 0));
           this.dynamicGroup.add(sprinkler);
         }
       }
@@ -1962,48 +1978,22 @@ export class IslandGame {
   }
 
   private buildFarmStructures(): void {
-    const pond = new Group();
-    addClayBox(pond, { x: 1.8, y: 0.08, z: 1.8 }, PALETTE.sea, { x: 0, y: 0.06, z: 0 });
-    pond.position.copy(cellCenter({ x: 6, y: 6 })).add(new Vector3(0.5, 0, 0.5));
+    const pond = this.props.model("pond");
+    pond.position.copy(cellCenter({ x: 6, y: 6 })).add(new Vector3(0.5, 0.02, -0.5));
     this.outdoors.add(pond);
 
-    const greenhouse = new Group();
-    addClayBox(greenhouse, { x: 2.7, y: 0.9, z: 0.08 }, PALETTE.seaShallow, {
-      x: 0,
-      y: 0.55,
-      z: -1.35,
-    });
-    addClayBox(greenhouse, { x: 2.7, y: 0.9, z: 0.08 }, PALETTE.seaShallow, {
-      x: 0,
-      y: 0.55,
-      z: 1.35,
-    });
-    addClayBox(greenhouse, { x: 0.08, y: 0.9, z: 2.7 }, PALETTE.seaShallow, {
-      x: -1.35,
-      y: 0.55,
-      z: 0,
-    });
-    addClayBox(greenhouse, { x: 0.08, y: 0.9, z: 2.7 }, PALETTE.seaShallow, {
-      x: 1.35,
-      y: 0.55,
-      z: 0,
-    });
-    greenhouse.position.copy(cellCenter({ x: 13, y: 11 }));
-    this.outdoors.add(greenhouse);
-
-    const coop = new Group();
-    addClayBox(coop, { x: 0.8, y: 0.55, z: 0.7 }, PALETTE.sail, { x: 0, y: 0.35, z: 0 });
+    // Fixed interaction cells still occupy the legacy map; full-size buildings
+    // need the construction system's footprint, not the single-cell colliders.
+    const coop = this.props.farmSign("iconCoop");
     coop.position.copy(cellCenter(SimWorld.coopCell));
-    this.outdoors.add(coop);
-
-    const barn = new Group();
-    addClayBox(barn, { x: 0.9, y: 0.7, z: 0.8 }, PALETTE.clay, { x: 0, y: 0.4, z: 0 });
+    const barn = this.props.farmSign("iconBarn");
     barn.position.copy(cellCenter(SimWorld.barnCell));
-    this.outdoors.add(barn);
+    const greenhouse = this.props.farmSign("iconGreenhouse");
+    greenhouse.position.copy(cellCenter({ x: 13, y: 12 })).add(new Vector3(0, 0.02, -0.52));
+    this.outdoors.add(coop, barn, greenhouse);
 
-    const bin = new Group();
-    addClayBox(bin, { x: 0.55, y: 0.4, z: 0.45 }, PALETTE.trunk, { x: 0, y: 0.25, z: 0 });
-    bin.position.copy(cellCenter(SimWorld.shippingCell));
+    const bin = this.props.model("shippingBin");
+    bin.position.copy(cellCenter(SimWorld.shippingCell)).add(new Vector3(0, 0.02, 0));
     this.outdoors.add(bin);
   }
 

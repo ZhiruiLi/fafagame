@@ -1,4 +1,4 @@
-import { Mesh, type AnimationClip, type Object3D, type Texture } from "three";
+import { Group, Mesh, type AnimationClip, type Object3D, type Texture } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { PlatformApi } from "../platform/platform-api.js";
@@ -27,12 +27,27 @@ const MODEL_FILES = {
   heldTaro: "assets/models/held/held-taro.glb",
   heldTaroSeed: "assets/models/held/held-taro-seed.glb",
   heldWateringCan: "assets/models/held/held-watering-can.glb",
+  heldHoeCopper: "assets/models/held/held-hoe-copper.glb",
+  heldHoeSteel: "assets/models/held/held-hoe-steel.glb",
+  heldHoeGold: "assets/models/held/held-hoe-gold.glb",
+  heldHoeIridium: "assets/models/held/held-hoe-iridium.glb",
+  heldWateringCanCopper: "assets/models/held/held-watering-can-copper.glb",
+  heldWateringCanSteel: "assets/models/held/held-watering-can-steel.glb",
+  heldWateringCanGold: "assets/models/held/held-watering-can-gold.glb",
+  heldWateringCanIridium: "assets/models/held/held-watering-can-iridium.glb",
   fxBobber: "assets/models/props/fx-bobber.glb",
   propBerryBushEmpty: "assets/models/props/prop-berry-bush-empty.glb",
   propBerryBushFull: "assets/models/props/prop-berry-bush-full.glb",
   propFishingPier: "assets/models/props/prop-fishing-pier.glb",
   propMerchantBoat: "assets/models/props/prop-merchant-boat.glb",
-  propTent: "assets/models/props/prop-tent.glb",
+  propTent: "assets/models/props/prop-tent-tall.glb",
+  tentInterior: "assets/models/props/prop-interior-tent.glb",
+  pond: "assets/models/props/prop-pond.glb",
+  shippingBin: "assets/models/props/prop-shipping-bin.glb",
+  farmSign: "assets/models/props/prop-farm-sign.glb",
+  sprinklerBasic: "assets/models/props/prop-sprinkler-basic.glb",
+  sprinklerQuality: "assets/models/props/prop-sprinkler-quality.glb",
+  sprinklerIridium: "assets/models/props/prop-sprinkler-iridium.glb",
 } as const;
 
 export type ModelKey = keyof typeof MODEL_FILES;
@@ -40,6 +55,14 @@ export type ModelKey = keyof typeof MODEL_FILES;
 export const HELD_ITEM_MODEL_MAP = new Map<string, ModelKey>([
   ["hoe", "heldHoe"],
   ["watering_can", "heldWateringCan"],
+  ["hoe_copper", "heldHoeCopper"],
+  ["hoe_steel", "heldHoeSteel"],
+  ["hoe_gold", "heldHoeGold"],
+  ["hoe_iridium", "heldHoeIridium"],
+  ["watering_can_copper", "heldWateringCanCopper"],
+  ["watering_can_steel", "heldWateringCanSteel"],
+  ["watering_can_gold", "heldWateringCanGold"],
+  ["watering_can_iridium", "heldWateringCanIridium"],
   ["fishing_rod", "heldFishingRod"],
   ["taro_seed", "heldTaroSeed"],
   ["fruit", "heldFruit"],
@@ -64,6 +87,10 @@ const UI_IMAGE_FILES = {
   iconSun: "assets/icons/ui/icon-ui-sun.png",
   iconMoon: "assets/icons/ui/icon-ui-moon.png",
   iconMerchant: "assets/icons/ui/icon-ui-merchant.png",
+  iconBuild: "assets/icons/ui/icon-ui-build.png",
+  iconCoop: "assets/icons/ui/icon-ui-building-coop.png",
+  iconBarn: "assets/icons/ui/icon-ui-building-barn.png",
+  iconGreenhouse: "assets/icons/ui/icon-ui-building-greenhouse.png",
   iconTent: "assets/icons/ui/icon-ui-tent.png",
   iconAlert: "assets/icons/ui/icon-ui-alert.png",
   portraitMerchant: "assets/ui/portraits/portrait-merchant-default.png",
@@ -78,7 +105,12 @@ const UI_IMAGE_FILES = {
   staminaFrame: "assets/ui/panels/ui-stamina-frame.png",
 } as const;
 
-export type UiImageKey = keyof typeof UI_IMAGE_FILES;
+export type ItemImageKey = `item-${string}`;
+export type UiImageKey = keyof typeof UI_IMAGE_FILES | ItemImageKey;
+
+export function isItemImageKey(name: string): name is ItemImageKey {
+  return /^item-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
+}
 
 function enableShadows(root: Object3D): void {
   root.traverse((obj) => {
@@ -90,15 +122,19 @@ function enableShadows(root: Object3D): void {
 }
 
 export class AssetCache {
+  private readonly platform: PlatformApi;
   private readonly models: ReadonlyMap<ModelKey, GLTF>;
-  private readonly images: ReadonlyMap<UiImageKey, HTMLImageElement>;
+  private readonly images: Map<UiImageKey, HTMLImageElement>;
+  private readonly cropStages = new Map<string, Group | Promise<Group>>();
   public readonly groundTexture: Texture;
 
   private constructor(
+    platform: PlatformApi,
     models: ReadonlyMap<ModelKey, GLTF>,
-    images: ReadonlyMap<UiImageKey, HTMLImageElement>,
+    images: Map<UiImageKey, HTMLImageElement>,
     groundTexture: Texture,
   ) {
+    this.platform = platform;
     this.models = models;
     this.images = images;
     this.groundTexture = groundTexture;
@@ -114,7 +150,7 @@ export class AssetCache {
     );
 
     const imageEntries = await Promise.all(
-      (Object.keys(UI_IMAGE_FILES) as UiImageKey[]).map(async (key) => {
+      (Object.keys(UI_IMAGE_FILES) as (keyof typeof UI_IMAGE_FILES)[]).map(async (key) => {
         const img = await platform.loadImage(UI_IMAGE_FILES[key]);
         return [key, img] as const;
       }),
@@ -125,7 +161,7 @@ export class AssetCache {
       true,
     );
 
-    return new AssetCache(new Map(modelEntries), new Map(imageEntries), groundTexture);
+    return new AssetCache(platform, new Map(modelEntries), new Map(imageEntries), groundTexture);
   }
 
   public cloneModel(key: ModelKey, skinned = false): Object3D {
@@ -146,9 +182,50 @@ export class AssetCache {
 
   public getImage(key: UiImageKey): HTMLImageElement {
     const image = this.images.get(key);
+    if (image === undefined && isItemImageKey(key)) {
+      // The HUD redraws every frame. Only request an item when it first appears.
+      const pending = this.getImage(key.endsWith("-seed") ? "iconSeed" : "iconBag");
+      this.images.set(key, pending);
+      void this.platform.loadImage(`assets/icons/items/icon-${key}.png`).then(
+        (loaded) => {
+          this.images.set(key, loaded);
+        },
+        () => {
+          this.images.set(key, this.getImage("iconAlert"));
+        },
+      );
+      return pending;
+    }
     if (image === undefined) {
       throw new Error(`Missing preloaded UI image '${key}'.`);
     }
     return image;
+  }
+
+  public cropStage(cropId: string, stage: number): Object3D {
+    // One request per visible crop/day. Each plot owns its target, so a late
+    // response cannot overwrite a newer planting after the scene refreshes.
+    const path = `assets/models/crops/crop-${cropId.replaceAll("_", "-")}-s${String(stage)}.glb`;
+    let source = this.cropStages.get(path);
+    if (source instanceof Group) return source.clone(true);
+    if (source === undefined) {
+      source = this.platform.loadGlb(path).then(({ scene }) => {
+        enableShadows(scene);
+        this.cropStages.set(path, scene);
+        return scene;
+      });
+      this.cropStages.set(path, source);
+    }
+    const plot = new Group();
+    void source.then(
+      (scene) => {
+        plot.add(scene.clone(true));
+      },
+      () => {
+        this.cropStages.delete(path);
+        plot.add(this.cloneModel("cropTaroS0"));
+      },
+    );
+    return plot;
   }
 }

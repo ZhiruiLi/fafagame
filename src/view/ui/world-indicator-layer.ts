@@ -1,6 +1,6 @@
 import { Vector3, type Camera } from "three";
 import type { AssetCache } from "../asset-cache.js";
-import { iconToImageKey, type IconKind } from "./ui-icon.js";
+import { iconToImageKey, type IconRef } from "./ui-icon.js";
 import { UI_COLORS, drawKeycap, drawPill, measureKeycapWidth, uiFont } from "./ui-theme.js";
 
 export interface WorldBadgeSpec {
@@ -8,7 +8,7 @@ export interface WorldBadgeSpec {
   readonly worldPos: Vector3;
   readonly text: string;
   readonly accent: string;
-  readonly icon: IconKind | null;
+  readonly icon: IconRef | null;
   readonly keyHint: string | null;
   readonly pulse: boolean;
   readonly darkBg: boolean;

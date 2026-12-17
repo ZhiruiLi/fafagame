@@ -1,4 +1,4 @@
-import type { UiImageKey } from "../asset-cache.js";
+import { isItemImageKey, type ItemImageKey, type UiImageKey } from "../asset-cache.js";
 
 export enum IconKind {
   Hoe = "Hoe",
@@ -17,6 +17,10 @@ export enum IconKind {
   Sun = "Sun",
   Moon = "Moon",
   Merchant = "Merchant",
+  Coop = "Coop",
+  Barn = "Barn",
+  Greenhouse = "Greenhouse",
+  Build = "Build",
   Tent = "Tent",
   Alert = "Alert",
 }
@@ -36,14 +40,17 @@ const ITEM_ICON_MAP = new Map<string, IconKind>([
   ["coin", IconKind.Coin],
 ]);
 
-export function resolveItemIcon(icon: string | null | undefined): IconKind {
+export type IconRef = IconKind | ItemImageKey;
+
+export function resolveItemIcon(icon: string | null | undefined): IconRef {
   if (icon === null || icon === undefined) {
     return IconKind.Alert;
   }
-  return ITEM_ICON_MAP.get(icon.toLowerCase()) ?? IconKind.Alert;
+  return isItemImageKey(icon) ? icon : (ITEM_ICON_MAP.get(icon.toLowerCase()) ?? IconKind.Alert);
 }
 
-export function iconToImageKey(kind: IconKind): UiImageKey {
+export function iconToImageKey(kind: IconRef): UiImageKey {
+  if (isItemImageKey(kind)) return kind;
   switch (kind) {
     case IconKind.Hoe:
       return "iconHoe";
@@ -75,6 +82,14 @@ export function iconToImageKey(kind: IconKind): UiImageKey {
       return "iconMoon";
     case IconKind.Merchant:
       return "iconMerchant";
+    case IconKind.Coop:
+      return "iconCoop";
+    case IconKind.Barn:
+      return "iconBarn";
+    case IconKind.Greenhouse:
+      return "iconGreenhouse";
+    case IconKind.Build:
+      return "iconBuild";
     case IconKind.Tent:
       return "iconTent";
     case IconKind.Sword:

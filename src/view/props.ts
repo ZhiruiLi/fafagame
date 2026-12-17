@@ -5,6 +5,10 @@ import {
   LoopOnce,
   LoopRepeat,
   Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  SRGBColorSpace,
+  Texture,
   type AnimationAction,
   type AnimationClip,
   type Object3D,
@@ -89,12 +93,34 @@ export class PropFactory {
     return this.model(fruit ? "propBerryBushFull" : "propBerryBushEmpty");
   }
 
-  public crop(growth: number): Object3D {
+  public crop(id: string, growth: number): Object3D {
+    if (id !== "taro") return this.assets.cropStage(id, growth);
     if (growth <= 0) return this.model("cropTaroS0");
     if (growth === 1) return this.model("cropTaroS1");
     if (growth === 2) return this.model("cropTaroS2");
     if (growth === 3) return this.model("cropTaroS3");
     return this.model("cropTaroS4");
+  }
+
+  public sprinkler(id: string): Object3D {
+    if (id === "sprinkler_iridium") return this.model("sprinklerIridium");
+    if (id === "sprinkler_quality") return this.model("sprinklerQuality");
+    return this.model("sprinklerBasic");
+  }
+
+  public farmSign(icon: "iconCoop" | "iconBarn" | "iconGreenhouse"): Object3D {
+    const root = this.model("farmSign");
+    const map = new Texture(this.assets.getImage(icon));
+    map.colorSpace = SRGBColorSpace;
+    map.needsUpdate = true;
+    const badge = new Mesh(
+      new PlaneGeometry(0.62, 0.62),
+      new MeshBasicMaterial({ map, transparent: true, toneMapped: false, depthWrite: false }),
+    );
+    badge.rotation.x = (-21 * Math.PI) / 180;
+    badge.position.set(0, 0.655, 0.106);
+    root.add(badge);
+    return root;
   }
 
   public plot(tilled: boolean, watered: boolean): Object3D {
