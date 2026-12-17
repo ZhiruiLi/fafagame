@@ -1,8 +1,12 @@
 # fafagame 资产需求总清单（当前闭环与近期开发计划）
 
-本清单与 [`asset-specification.md`](./asset-specification.md) 配套使用。P0 是第一圈种田闭环已经入库的正式资产。P1、P2 仍是讨论中的计划，先不要按已定规则生产。P3 是已经写进规格的季节种植、洒水器、工具升级和养殖；游戏里先用粘土方块占位，正式文件到位后再换。P4 是已批准的建筑门洞与商人建造；鸡舍、牛棚、温室按 P4 重做，P3 里对应的三行尺寸作废。
+本清单与 [`asset-specification.md`](./asset-specification.md) 配套使用。P1、P2 仍是讨论中的计划，先不要按已定规则生产。鸡舍、牛棚、温室按 P4 交付，P3 里对应的三行尺寸作废。出货箱以 P3 为准。
 
-## 交付状态（2026-12-16）
+## 交付状态（2026-12-17）
+
+P3、P4 本批新增 **263 个 GLB、78 张 PNG**。季节作物、升级工具、洒水器、池塘、出货箱、帐篷内外和物品图标已接入。作物按地块所需阶段加载；同一阶段共享资源。再生期间显示最后一个未熟阶段。
+
+当前地图的鸡舍和牛棚交互点仍各占一格，温室仍是户外 3×3 耕地。三个位置暂用 `prop-farm-sign.glb` 加对应建筑图标标识。P4 完整建筑、畜舍和温室室内、木牌围绳、施工架、摆放虚影、建造入口图标以及 P3 动物模型已交付，待建筑实例、下单和室内场景接入。不要将整栋建筑缩成一格或盖住原有耕地。
 
 P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接到 `src/view`。实收 **29 个 `.glb`、29 张 `.png`**，全部走 Git LFS。初稿按 27 / 25 估算，少算了地面贴图和主按钮的悬停、按下、禁用三态；这四张图也在库里，见下方「P0 实收补充」。
 
@@ -19,8 +23,8 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 | **P0** | 当前第一圈种田/采集/钓鱼/商船/背包闭环               | 29 项             | 29 项                     | —                        | 已入库并接入     |
 | **P1** | 近期计划：对话演出、黑板任务系统、斧头商品与砍树开图 | 8 项              | 11 项                     | 10 项（核心交互音效）    | 待生产，玩法未定 |
 | **P2** | 中期路线图：地洞采矿与防身武器                       | 见下方 P2 表      | 见下方 P2 表              | 2 项（环境/昼夜音乐）    | 预留，玩法未定   |
-| **P3** | 已定规格：季节作物、洒水器、工具升级、温室和养殖     | 见下方 P3 表      | 见下方 P3 表              | —                        | 待生产，粘土占位 |
-| **P4** | 已批准规格：建筑门洞、商人下单建造、工地与独立室内   | 11 项             | 4 项                      | —                        | 待生产，粘土占位 |
+| **P3** | 已定规格：季节作物、洒水器、工具升级和养殖           | 252 项            | 74 项                     | —                        | 已交付，部分接入 |
+| **P4** | 已批准规格：建筑门洞、商人下单建造、工地与独立室内   | 11 项             | 4 项                      | —                        | 已交付，部分接入 |
 
 ---
 
@@ -195,43 +199,49 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 
 ---
 
-## P3：季节种植、洒水器、工具升级与养殖（规格已定，粘土占位）
+## P3：季节种植、洒水器、工具升级与养殖（已交付）
 
-> 规则见 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md`。文件还没进 `public/assets` 之前，画面用 `src/view/island-game.ts` 的粘土方块。图标先借用现有的水壶、种子、果实和鱼，避免出现问号。作物阶段沿用 `crop-<id>-s0.glb` 起的命名，每一阶段一格高，面数 `180–400 tris`。
+> 规则见 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md`。沙芋沿用 P0。其余 25 种作物从 `s0` 到 `s<growthDays>` 共 234 个模型，每阶段 180–400 面。文件名将物品或作物 ID 的下划线改为连字符，例如 `crop-green-bean-s10.glb`。仙人掌的作物 ID 是 `cactus`，收获物是 `cactus_fruit`。
 
-| 资产路径                                                  | 对应逻辑                                                    | 尺寸与面数                          | 画面                                                                             |
-| --------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------------- |
-| `public/assets/models/held/held-watering-can-copper.glb`  | `watering_can_copper`                                       | 长 `0.55m`；`240–420 tris`          | 和现有水壶同轮廓，壶身一圈暖铜。                                                 |
-| `public/assets/models/held/held-watering-can-steel.glb`   | `watering_can_steel`                                        | 长 `0.55m`；`240–420 tris`          | 壶身冷灰钢，壶嘴略长。                                                           |
-| `public/assets/models/held/held-watering-can-gold.glb`    | `watering_can_gold`                                         | 长 `0.58m`；`260–460 tris`          | 暖金壶身，木柄仍是 `#8A5A3A`。                                                   |
-| `public/assets/models/held/held-watering-can-iridium.glb` | `watering_can_iridium`                                      | 长 `0.60m`；`280–480 tris`          | 深灰带紫辉的宽壶，能看出比金壶更大一圈。                                         |
-| `public/assets/models/held/held-hoe-copper.glb`           | `hoe_copper`                                                | 长 `0.62m`；`220–450 tris`          | 现有锄头，刃口换成暖铜。                                                         |
-| `public/assets/models/held/held-hoe-steel.glb`            | `hoe_steel`                                                 | 长 `0.66m`；`240–480 tris`          | 刃更宽，冷灰钢。                                                                 |
-| `public/assets/models/held/held-hoe-gold.glb`             | `hoe_gold`                                                  | 长 `0.66m`；`240–480 tris`          | 暖金宽刃。                                                                       |
-| `public/assets/models/held/held-hoe-iridium.glb`          | `hoe_iridium`                                               | 长 `0.70m`；`260–500 tris`          | 深灰紫辉的最宽刃。                                                               |
-| `public/assets/models/props/prop-sprinkler-basic.glb`     | `sprinkler_basic`，上下左右 4 格                            | `0.45×0.42×0.45m`；`350 tris`       | 竹筒底座，黄铜十字喷头。                                                         |
-| `public/assets/models/props/prop-sprinkler-quality.glb`   | `sprinkler_quality`，8 格                                   | `0.48×0.46×0.48m`；`420 tris`       | 铜座，三向喷头。                                                                 |
-| `public/assets/models/props/prop-sprinkler-iridium.glb`   | `sprinkler_iridium`，24 格                                  | `0.52×0.50×0.52m`；`520 tris`       | 深紫灰金属座，四向细喷头。                                                       |
-| `public/assets/icons/items/icon-item-sprinkler.png`       | 三档洒水器图标，文件名再加 `-basic`、`-quality`、`-iridium` | `256×256` PNG                       | 俯视小喷头，颜色分别是铜、金、紫灰，带浅蓝水花。                                 |
-| `public/assets/models/props/prop-greenhouse.glb`          | 作废。改做 P4 的 `prop-greenhouse-tall`                     | —                                   | 不再做固定在户外 3×3 上、四面留门的矮温室。                                      |
-| `public/assets/models/props/prop-pond.glb`                | 池塘 2×2                                                    | `2.0×0.2×2.0m`；`400–700 tris`      | 圆角浅水塘，水色 `#4C8DAB`，边缘一圈湿石。                                       |
-| `public/assets/models/props/prop-coop.glb`                | 作废。改做 P4 的 `prop-coop-tall`                           | —                                   | 不再做比人矮的一格鸡舍。                                                         |
-| `public/assets/models/props/prop-barn.glb`                | 作废。改做 P4 的 `prop-barn-tall`                           | —                                   | 不再做比人矮的一格牛棚。                                                         |
-| `public/assets/models/props/prop-shipping-bin.glb`        | 出货箱 `(5,6)`                                              | `0.6×0.5×0.5m`；`300–500 tris`      | 深木箱，盖子掀开一条缝，箱侧一块暖金小牌。                                       |
-| `public/assets/models/characters/animal-chicken.glb`      | `chicken`                                                   | `0.45×0.48×0.50m`；`800–1,400 tris` | 暖白圆鸡，珊瑚红鸡冠，动作 `idle`、`peck`。                                      |
-| `public/assets/models/characters/animal-duck.glb`         | `duck`                                                      | `0.48×0.42×0.55m`；`800–1,400 tris` | 浅青圆鸭，扁橘喙。                                                               |
-| `public/assets/models/characters/animal-cow.glb`          | `cow`                                                       | `0.8×0.7×1.1m`；`1,200–2,000 tris`  | 米白圆牛，浅褐斑，短角。                                                         |
-| `public/assets/models/characters/animal-goat.glb`         | `goat`                                                      | `0.7×0.7×1.0m`；`1,200–2,000 tris`  | 浅灰圆山羊，一对小弯角。                                                         |
-| `public/assets/icons/items/icon-item-egg.png`             | `egg` / `large_egg`                                         | `256×256` PNG                       | 米褐圆蛋；大蛋再加一圈浅金边。                                                   |
-| `public/assets/icons/items/icon-item-duck-egg.png`        | `duck_egg`                                                  | `256×256` PNG                       | 略青的椭圆蛋。                                                                   |
-| `public/assets/icons/items/icon-item-duck-feather.png`    | `duck_feather`                                              | `256×256` PNG                       | 一根浅青弯羽。                                                                   |
-| `public/assets/icons/items/icon-item-milk.png`            | `milk` / `large_milk` / `goat_milk` / `large_goat_milk`     | `256×256` PNG                       | 陶罐牛奶；羊奶罐改浅灰盖。大瓶加高一截。                                         |
-| `public/assets/icons/items/icon-item-hay.png`             | `hay`                                                       | `256×256` PNG                       | 一捆浅金干草，草绳勒紧。                                                         |
-| `public/assets/models/crops/crop-<id>-s0.glb`             | 规格作物表里的每个 `id`                                     | 单格；`180–400 tris`                | 从种子到成熟的粘土色阶段。成熟色跟产物图标一致。正式图到位前继续用现有作物方块。 |
+补充文件：地块标牌 `models/props/prop-farm-sign.glb`（544 面）。新增图标均在 `public/assets/icons/items/`，为 `icon-item-<物品 ID>.png`：25 对种子和收获物、8 件升级工具、3 档洒水器、4 种动物、干草和 8 种动物产物。普通与大份、牛奶与羊奶均独立出图。`items.json` 的 `icon` 取去掉 `icon-` 前缀和 `.png` 后缀的名称。
+
+| 资产路径                                                  | 对应逻辑                                                    | 尺寸与面数                          | 画面                                             |
+| --------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------- | ------------------------------------------------ |
+| `public/assets/models/held/held-watering-can-copper.glb`  | `watering_can_copper`                                       | 长 `0.55m`；`240–420 tris`          | 和现有水壶同轮廓，壶身一圈暖铜。                 |
+| `public/assets/models/held/held-watering-can-steel.glb`   | `watering_can_steel`                                        | 长 `0.55m`；`240–420 tris`          | 壶身冷灰钢，壶嘴略长。                           |
+| `public/assets/models/held/held-watering-can-gold.glb`    | `watering_can_gold`                                         | 长 `0.58m`；`260–460 tris`          | 暖金壶身，木柄仍是 `#8A5A3A`。                   |
+| `public/assets/models/held/held-watering-can-iridium.glb` | `watering_can_iridium`                                      | 长 `0.60m`；`280–480 tris`          | 深灰带紫辉的宽壶，能看出比金壶更大一圈。         |
+| `public/assets/models/held/held-hoe-copper.glb`           | `hoe_copper`                                                | 长 `0.62m`；`220–450 tris`          | 现有锄头，刃口换成暖铜。                         |
+| `public/assets/models/held/held-hoe-steel.glb`            | `hoe_steel`                                                 | 长 `0.66m`；`240–480 tris`          | 刃更宽，冷灰钢。                                 |
+| `public/assets/models/held/held-hoe-gold.glb`             | `hoe_gold`                                                  | 长 `0.66m`；`240–480 tris`          | 暖金宽刃。                                       |
+| `public/assets/models/held/held-hoe-iridium.glb`          | `hoe_iridium`                                               | 长 `0.70m`；`260–500 tris`          | 深灰紫辉的最宽刃。                               |
+| `public/assets/models/props/prop-sprinkler-basic.glb`     | `sprinkler_basic`，上下左右 4 格                            | `0.45×0.42×0.45m`；`350 tris`       | 竹筒底座，黄铜十字喷头。                         |
+| `public/assets/models/props/prop-sprinkler-quality.glb`   | `sprinkler_quality`，8 格                                   | `0.48×0.46×0.48m`；`420 tris`       | 铜座，三向喷头。                                 |
+| `public/assets/models/props/prop-sprinkler-iridium.glb`   | `sprinkler_iridium`，24 格                                  | `0.52×0.50×0.52m`；`520 tris`       | 深紫灰金属座，四向细喷头。                       |
+| `public/assets/icons/items/icon-item-sprinkler.png`       | 三档洒水器图标，文件名再加 `-basic`、`-quality`、`-iridium` | `256×256` PNG                       | 俯视小喷头，颜色分别是铜、金、紫灰，带浅蓝水花。 |
+| `public/assets/models/props/prop-greenhouse.glb`          | 作废。改做 P4 的 `prop-greenhouse-tall`                     | —                                   | 不再做固定在户外 3×3 上、四面留门的矮温室。      |
+| `public/assets/models/props/prop-pond.glb`                | 池塘 2×2                                                    | `2.0×0.2×2.0m`；`400–700 tris`      | 圆角浅水塘，水色 `#4C8DAB`，边缘一圈湿石。       |
+| `public/assets/models/props/prop-coop.glb`                | 作废。改做 P4 的 `prop-coop-tall`                           | —                                   | 不再做比人矮的一格鸡舍。                         |
+| `public/assets/models/props/prop-barn.glb`                | 作废。改做 P4 的 `prop-barn-tall`                           | —                                   | 不再做比人矮的一格牛棚。                         |
+| `public/assets/models/props/prop-shipping-bin.glb`        | 出货箱 `(5,6)`                                              | `0.6×0.5×0.5m`；`300–500 tris`      | 深木箱，盖子掀开一条缝，箱侧一块暖金小牌。       |
+| `public/assets/models/characters/animal-chicken.glb`      | `chicken`                                                   | `0.45×0.48×0.50m`；`800–1,400 tris` | 暖白圆鸡，珊瑚红鸡冠，动作 `idle`、`peck`。      |
+| `public/assets/models/characters/animal-duck.glb`         | `duck`                                                      | `0.48×0.42×0.55m`；`800–1,400 tris` | 浅青圆鸭，扁橘喙。                               |
+| `public/assets/models/characters/animal-cow.glb`          | `cow`                                                       | `0.8×0.7×1.1m`；`1,200–2,000 tris`  | 米白圆牛，浅褐斑，短角。                         |
+| `public/assets/models/characters/animal-goat.glb`         | `goat`                                                      | `0.7×0.7×1.0m`；`1,200–2,000 tris`  | 浅灰圆山羊，一对小弯角。                         |
+| `public/assets/icons/items/icon-item-egg.png`             | `egg` / `large_egg`                                         | `256×256` PNG                       | 米褐圆蛋；大蛋再加一圈浅金边。                   |
+| `public/assets/icons/items/icon-item-duck-egg.png`        | `duck_egg`                                                  | `256×256` PNG                       | 略青的椭圆蛋。                                   |
+| `public/assets/icons/items/icon-item-duck-feather.png`    | `duck_feather`                                              | `256×256` PNG                       | 一根浅青弯羽。                                   |
+| `public/assets/icons/items/icon-item-milk.png`            | `milk` / `large_milk` / `goat_milk` / `large_goat_milk`     | `256×256` PNG                       | 陶罐牛奶；羊奶罐改浅灰盖。大瓶加高一截。         |
+| `public/assets/icons/items/icon-item-hay.png`             | `hay`                                                       | `256×256` PNG                       | 一捆浅金干草，草绳勒紧。                         |
+| `public/assets/models/crops/crop-<id>-s0.glb`             | 沙芋以外的 25 个作物 ID                                     | 单格；`180–400 tris`                | 从种子到成熟逐日变化，成熟色跟产物图标一致。     |
 
 ---
 
-## P4：建筑门洞与商人建造（规格已批准，粘土占位）
+## P4：建筑门洞与商人建造（已交付）
+
+模型原点在底面中心，朝南为 +Z。外壳根节点的 `extras` 记录占地、门宽、门高和门心横坐标 `doorX`。帐篷和鸡舍门心为 0，牛棚和温室为 −0.5 米。帐篷占地一格，檐口两侧略挑出。室内 `Exit` 是门洞，`Bed`、`Trough`、`Beds` 分别是床、饲槽和 3×3 耕地，温室中间格位于本地坐标 (0, 0.20, −0.38)。
+
+围绳、工地和虚影以 4×2 格为基准，根节点按 (宽/4, 1, 深/2) 缩放。`Sign` 和 `DoorMarker` 的横向缩放要抵消父节点缩放，再将原门心 −0.5 移到 `doorOffset + 0.5 - 宽/2`。虚影仅对 `Blueprint` 材质的实例副本换色，保留白色门格。
 
 > 规则见 `docs/design/specs/2026-12-17-building-door-and-construction-design.md`。建筑改为向商人下单、自选位置、第二天变工地、按工期建成。P3 里的矮鸡舍、矮牛棚和户外温室作废。农夫高 `0.65×1.25×0.60m`。所有正门宽 1 格（`1.0m`）、门框顶部不低于 `1.35m`，门面朝南（`+Z`），门洞向内凹并以近黑的深褐表现黑暗，人走进门洞时下半身先被门洞遮住。出货箱仍用 P3 的 `prop-shipping-bin.glb`，贴在帐篷东侧，不另做建筑。动物和产物图标仍用 P3。
 
