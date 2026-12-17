@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { recordVerification } from "./verification.mjs";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const KEBAB_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+)*$/;
@@ -83,5 +84,6 @@ runNodeTool("Prettier format check", "prettier", "prettier", ["--check", "."]);
 runNodeTool("Vitest unit tests", "vitest", "vitest", ["run"]);
 runNodeTool("Vite production build", "vite", "vite", ["build"]);
 
+if (failures === 0) recordVerification(REPO_ROOT, "check");
 console.log(failures > 0 ? `\n${failures} check(s) failed.` : "\nAll checks passed.");
 process.exit(failures > 0 ? 1 : 0);
