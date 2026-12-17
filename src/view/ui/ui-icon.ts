@@ -22,6 +22,11 @@ export enum IconKind {
   Greenhouse = "Greenhouse",
   Build = "Build",
   Tent = "Tent",
+  Axe = "Axe",
+  Hammer = "Hammer",
+  ShellScallop = "ShellScallop",
+  ShellSpiral = "ShellSpiral",
+  ShellPearl = "ShellPearl",
   Alert = "Alert",
 }
 
@@ -38,6 +43,11 @@ const ITEM_ICON_MAP = new Map<string, IconKind>([
   ["sword", IconKind.Sword],
   ["lock", IconKind.Lock],
   ["coin", IconKind.Coin],
+  ["axe", IconKind.Axe],
+  ["hammer", IconKind.Hammer],
+  ["shell-scallop", IconKind.ShellScallop],
+  ["shell-spiral", IconKind.ShellSpiral],
+  ["shell-pearl", IconKind.ShellPearl],
 ]);
 
 export type IconRef = IconKind | ItemImageKey;
@@ -92,6 +102,16 @@ export function iconToImageKey(kind: IconRef): UiImageKey {
       return "iconBuild";
     case IconKind.Tent:
       return "iconTent";
+    case IconKind.Axe:
+      return "iconAxe";
+    case IconKind.Hammer:
+      return "iconHammer";
+    case IconKind.ShellScallop:
+      return "iconShellScallop";
+    case IconKind.ShellSpiral:
+      return "iconShellSpiral";
+    case IconKind.ShellPearl:
+      return "iconShellPearl";
     case IconKind.Sword:
     case IconKind.Alert:
       return "iconAlert";

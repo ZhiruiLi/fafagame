@@ -574,6 +574,10 @@ export class SimWorld {
     return this.offerAllows("hammer");
   }
 
+  public canBuyMore(itemId: string): boolean {
+    return itemId !== "hammer" || this.count("hammer") < 1;
+  }
+
   public rockCells(): readonly Cell[] {
     return this.rockLayout.filter((cell) => this.terrainAt(cell) === Terrain.Rock);
   }
@@ -1585,6 +1589,9 @@ export class SimWorld {
     }
     if (!this.shopKeeps(def)) {
       return this.reject(RejectReason.NotUnlocked);
+    }
+    if (!this.canBuyMore(itemId) || (itemId === "hammer" && count > 1)) {
+      return this.reject(RejectReason.BadCell);
     }
     const tool = findBehavior(def, "tool");
     const cost = buy.price * count;

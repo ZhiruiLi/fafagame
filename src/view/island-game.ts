@@ -42,6 +42,7 @@ import {
 } from "../sim/index.js";
 import type { AssetCache } from "./asset-cache.js";
 import { addClayBall, addClayCapsule } from "./clay-kit.js";
+import { buildClayRock, buildClayShell } from "./rock-shell-mesh.js";
 import { boxFromCenter, resolveCircleMove, type BoxCollider2D } from "./collision.js";
 import { PALETTE } from "./palette.js";
 import { FarmerView, PropFactory, type ClipPlayer } from "./props.js";
@@ -570,6 +571,9 @@ export class IslandGame {
     }
 
     const blocking = this.ui.isBlockingWorld;
+    if (blocking) {
+      this.pressedKeys.clear();
+    }
     let moving = false;
     if (!blocking && this.fishPhase === "None") {
       moving = this.move(deltaSec);
@@ -659,7 +663,9 @@ export class IslandGame {
   }
 
   private onKeyDown(code: string, repeat: boolean): void {
-    this.pressedKeys.add(code);
+    if (!this.ui.isBlockingWorld) {
+      this.pressedKeys.add(code);
+    }
     if (!this.playing || this.simWorld === null || repeat) {
       if (this.ui.welcome.isOpen && code === "Escape" && !repeat) {
         this.ui.handleEscape();
@@ -2113,7 +2119,7 @@ export class IslandGame {
       });
     }
 
-    if (blocking || this.fishPhase !== "None") {
+    if (blocking || this.fishPhase !== "None" || this.placement !== null || this.editMode) {
       this.selectionFrame.visible = false;
       return;
     }
@@ -2588,38 +2594,16 @@ export class IslandGame {
 
     for (const rock of world.rockCells()) {
       const center = cellCenter(rock);
-      const pile = new Group();
-      addClayBall(pile, 0.28, "#8C5A3C", { x: -0.05, y: 0.26, z: 0.02 });
-      addClayBall(pile, 0.18, "#6FA86A", { x: 0.16, y: 0.4, z: -0.04 });
+      const pile = buildClayRock(rock.x, rock.y);
       pile.position.copy(center);
       this.dynamicGroup.add(pile);
     }
 
     for (const shell of world.beachShells) {
       const center = cellCenter(shell);
-      if (shell.itemId === "shell_pearl") {
-        addClayBall(this.dynamicGroup, 0.12, "#F2D2B6", {
-          x: center.x,
-          y: 0.14,
-          z: center.z,
-        });
-      } else if (shell.itemId === "shell_spiral") {
-        addClayBall(
-          this.dynamicGroup,
-          0.12,
-          "#D4845A",
-          { x: center.x, y: 0.16, z: center.z },
-          { x: 0.7, y: 1.5, z: 0.7 },
-        );
-      } else {
-        addClayBall(
-          this.dynamicGroup,
-          0.14,
-          "#F4E2C4",
-          { x: center.x, y: 0.08, z: center.z },
-          { x: 1.35, y: 0.35, z: 1 },
-        );
-      }
+      const prop = buildClayShell(shell.itemId, shell.x, shell.y);
+      prop.position.copy(center);
+      this.dynamicGroup.add(prop);
     }
 
     for (let x = 0; x < SimWorld.width; x += 1) {
@@ -2733,12 +2717,20 @@ export class IslandGame {
     pier.position.copy(cellCenter(SimWorld.fishingCell));
     this.outdoors.add(pier);
 
+    const sandTint = new Color("#D4C19F");
     for (let i = 0; i < 7; i += 1) {
       const shell = this.props.model("envBeachDeco");
       shell.position.copy(cellCenter({ x: 3 + i * 2, y: i % 2 === 0 ? 3 : 4 }));
       shell.rotation.set(0, i * 2.4, 0);
-      const scale = 0.7 + (i % 3) * 0.15;
+      const scale = 0.44 + (i % 3) * 0.08;
       shell.scale.set(scale, scale, scale);
+      shell.traverse((obj) => {
+        if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+          const mat = obj.material.clone();
+          mat.color.lerp(sandTint, 0.45);
+          obj.material = mat;
+        }
+      });
       this.outdoors.add(shell);
     }
   }

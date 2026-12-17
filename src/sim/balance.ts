@@ -103,6 +103,7 @@ export interface PromptText {
   readonly shopBuyHeader: string;
   readonly shopSellHeader: string;
   readonly ownedCount: string;
+  readonly owned: string;
   readonly unitPrice: string;
   readonly fruitDesc: string;
   readonly fishDesc: string;
@@ -364,6 +365,7 @@ export function parseGameText(raw: unknown): GameText {
       shopBuyHeader: readString(promptsRaw, "shopBuyHeader"),
       shopSellHeader: readString(promptsRaw, "shopSellHeader"),
       ownedCount: readString(promptsRaw, "ownedCount"),
+      owned: readString(promptsRaw, "owned", "已拥有"),
       unitPrice: readString(promptsRaw, "unitPrice"),
       fruitDesc: readString(promptsRaw, "fruitDesc"),
       fishDesc: readString(promptsRaw, "fishDesc"),

@@ -46,6 +46,7 @@ export class DebugPanel {
 
     this.root = document.createElement("div");
     this.root.dataset["debugPanel"] = "true";
+    this.root.dataset["debugPanel"] = "true";
     Object.assign(this.root.style, {
       position: "fixed",
       top: "14px",
@@ -360,9 +361,15 @@ export class DebugPanel {
           this.refresh();
         }, 120);
       }
-    } else if (this.timerHandle !== 0) {
-      window.clearInterval(this.timerHandle);
-      this.timerHandle = 0;
+    } else {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && this.root.contains(active)) {
+        active.blur();
+      }
+      if (this.timerHandle !== 0) {
+        window.clearInterval(this.timerHandle);
+        this.timerHandle = 0;
+      }
     }
   }
 

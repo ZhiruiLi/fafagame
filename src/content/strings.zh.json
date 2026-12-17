@@ -92,6 +92,7 @@
     "shopBuyHeader": "购入补给",
     "shopSellHeader": "收购岛产",
     "ownedCount": "持有 {0}",
+    "owned": "已拥有",
     "unitPrice": "单价 {0} 金",
     "fruitDesc": "酸甜野果 · 吃掉恢复 +{0} 体力，或售出 {1} 金",
     "fishDesc": "鲜美海鱼 · 吃掉恢复 +{0} 体力，或售出 {1} 金",

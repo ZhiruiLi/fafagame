@@ -68,8 +68,8 @@ export class UiSkinCache {
 
   public getSkin(key: UiImageKey, tintHex?: string): TintedSkinEntry {
     const img = this.assets.getImage(key);
-    const width = img.naturalWidth || img.width;
-    const height = img.naturalHeight || img.height;
+    const width = "naturalWidth" in img ? img.naturalWidth || img.width : img.width;
+    const height = "naturalHeight" in img ? img.naturalHeight || img.height : img.height;
     if (tintHex === undefined) {
       return { source: img, width, height, alpha: 1 };
     }

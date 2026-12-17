@@ -3,6 +3,7 @@ import { loadDefaultContent } from "../src/content/index.js";
 import { RejectReason, RodGiftState, SimWorld, Terrain, type Cell } from "../src/sim/index.js";
 import { assertRockConstraints } from "../src/sim/rocks.js";
 import { chebyshev } from "../src/sim/shells.js";
+import { IconKind, iconToImageKey, resolveItemIcon } from "../src/view/ui/ui-icon.js";
 import { MemorySaveStorage, createOpenedWorld, slotOf } from "./helpers.js";
 
 function stand(world: SimWorld, cell: Cell): void {
@@ -144,12 +145,17 @@ describe("rocks, hammer, and shells", () => {
     expect(world.count("hammer")).toBe(0);
 
     world.debug.addGold(51);
+    expect(world.canBuyMore("hammer")).toBe(true);
+    expect(world.buy("hammer", 2).ok).toBe(false);
     expect(world.buy("hammer", 1).ok).toBe(true);
     expect(world.gold).toBe(0);
     expect(world.count("hammer")).toBe(1);
+    expect(world.canBuyMore("hammer")).toBe(false);
+    expect(world.shopListings()).toContainEqual({ itemId: "hammer", price: 150 });
     world.debug.addGold(150);
-    expect(world.buy("hammer", 1).ok).toBe(true);
-    expect(world.count("hammer")).toBe(2);
+    expect(world.buy("hammer", 1).ok).toBe(false);
+    expect(world.gold).toBe(150);
+    expect(world.count("hammer")).toBe(1);
     expect(world.sell("hammer", 1).ok).toBe(false);
 
     world.debug.addGold(100);
@@ -365,5 +371,23 @@ describe("rocks, hammer, and shells", () => {
     expect(migrated.world.sprinklerAt({ x: 22, y: 13 })).toBe("sprinkler_basic");
     expect(migrated.world.terrainAt({ x: 22, y: 13 })).not.toBe(Terrain.Rock);
     expect(migrated.world.terrainAt({ x: 22, y: 16 })).toBe(Terrain.Rock);
+  });
+
+  it("maps axe, hammer, and shell icons away from the alert fallback", () => {
+    const content = loadDefaultContent();
+    const expected: readonly [string, IconKind, string][] = [
+      ["axe", IconKind.Axe, "iconAxe"],
+      ["hammer", IconKind.Hammer, "iconHammer"],
+      ["shell_scallop", IconKind.ShellScallop, "iconShellScallop"],
+      ["shell_spiral", IconKind.ShellSpiral, "iconShellSpiral"],
+      ["shell_pearl", IconKind.ShellPearl, "iconShellPearl"],
+    ];
+    for (const [id, kind, imageKey] of expected) {
+      const def = content.catalog.require(id);
+      const resolved = resolveItemIcon(def.icon);
+      expect(resolved).toBe(kind);
+      expect(resolved).not.toBe(IconKind.Alert);
+      expect(iconToImageKey(resolved)).toBe(imageKey);
+    }
   });
 });
