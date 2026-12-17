@@ -1,6 +1,6 @@
 # fafagame 协作规则
 
-当前实现 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md`。没被它改写的开局、星期和对话仍以 `docs/design/specs/2026-12-16-opening-pacing-and-tent-design.md` 和 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 为准。第一圈种田里没被替换的部分仍以 `docs/design/specs/2026-12-16-island-farm-slice-design.md` 为准。不要加砍树、地洞或剧情分支。灌溉、季节、温室和畜类以新规格为准。
+当前实现 `docs/design/specs/2026-12-17-building-door-and-construction-design.md`。没被它改写的种植、灌溉、工具、洒水器和养殖数值仍以 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md` 为准。没被这两份改写的开局、星期和对话仍以 `docs/design/specs/2026-12-16-opening-pacing-and-tent-design.md` 和 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 为准。不要加砍树、地洞、第二座住宅或剧情分支。
 
 ## 目录
 
