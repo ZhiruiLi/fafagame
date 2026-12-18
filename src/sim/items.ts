@@ -27,7 +27,8 @@ export type ItemBehavior =
   | { readonly type: "backpack"; readonly slots: number }
   | { readonly type: "placeable"; readonly kind: string; readonly home: string }
   | { readonly type: "feed" }
-  | { readonly type: "furniture"; readonly plane: "floor" | "wall" };
+  | { readonly type: "furniture"; readonly plane: "floor" | "wall" }
+  | { readonly type: "lore"; readonly loreId: string };
 
 export type BehaviorParser = (element: Record<string, unknown>) => ItemBehavior;
 
@@ -83,6 +84,8 @@ export function parseItemBehavior(raw: unknown): ItemBehavior {
       return { type: "weapon", damage: readInt(raw, "damage") };
     case "backpack":
       return { type: "backpack", slots: readInt(raw, "slots") };
+    case "lore":
+      return { type: "lore", loreId: requireString(raw, "loreId", "lore behavior") };
     default:
       throw new Error(`Unknown item behavior '${type}'.`);
   }

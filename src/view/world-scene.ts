@@ -4,6 +4,7 @@ import {
   Color,
   DirectionalLight,
   DoubleSide,
+  Fog,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -47,6 +48,7 @@ import {
   peekGapForCell,
 } from "./forest-details.js";
 import type { ClipPlayer, PropFactory } from "./props.js";
+import { buildCaveEntranceMesh, buildCaveRelicMesh } from "./cave-meshes.js";
 import { buildClayRock, buildClayShell } from "./rock-shell-mesh.js";
 import {
   createClayMaterial,
@@ -71,6 +73,8 @@ export class WorldScene {
   private boatCollider: BoxCollider2D | null = null;
   private forestDetails: ForestDetails | null = null;
   private merchantClip: ClipPlayer | null = null;
+  private ambientLight: AmbientLight | null = null;
+  private sunLight: DirectionalLight | null = null;
   private seenRevisionState = -1;
   private merchantShownState = false;
 
@@ -165,6 +169,12 @@ export class WorldScene {
       this.dynamicGroup.add(pile);
     }
 
+    if (world.caveRevealed) {
+      const entrance = buildCaveEntranceMesh();
+      entrance.position.copy(cellCenter(world.caveEntranceCell));
+      this.dynamicGroup.add(entrance);
+    }
+
     for (const shell of world.beachShells) {
       const center = cellCenter(shell);
       const prop = buildClayShell(shell.itemId, shell.x, shell.y);
@@ -223,9 +233,11 @@ export class WorldScene {
 
   private buildAtmosphere(scene: Scene): void {
     const ambient = new AmbientLight("#E2EBFF", 1.35);
+    this.ambientLight = ambient;
     scene.add(ambient);
 
     const sun = new DirectionalLight("#FFF3DA", 2.35);
+    this.sunLight = sun;
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -18;
@@ -246,6 +258,35 @@ export class WorldScene {
     sun.position.copy(sun.target.position).addScaledVector(dir, 30);
     scene.add(sun);
     scene.add(sun.target);
+  }
+
+  public applyAtmosphereMode(scene: Scene, mode: "outdoor" | "cave"): void {
+    if (mode === "cave") {
+      if (this.ambientLight !== null) {
+        this.ambientLight.color.set("#AEBFD1");
+        this.ambientLight.intensity = 0.55;
+      }
+      if (this.sunLight !== null) {
+        this.sunLight.color.set("#C9D3DE");
+        this.sunLight.intensity = 0.45;
+        this.sunLight.castShadow = false;
+      }
+      scene.background = new Color("#1F232B");
+      scene.fog = new Fog("#4A5560", 9, 22);
+      return;
+    }
+
+    if (this.ambientLight !== null) {
+      this.ambientLight.color.set("#E2EBFF");
+      this.ambientLight.intensity = 1.35;
+    }
+    if (this.sunLight !== null) {
+      this.sunLight.color.set("#FFF3DA");
+      this.sunLight.intensity = 2.35;
+      this.sunLight.castShadow = true;
+    }
+    scene.background = new Color("#B7D4E4");
+    scene.fog = null;
   }
 
   private buildGround(): void {
@@ -492,11 +533,15 @@ export class WorldScene {
       this.addFurnitureHighlights(group, root, bounds, grid, world, buildingId, held.plane);
     }
     for (const piece of world.furnitureIn(buildingId)) {
-      const mesh = clayFurniture(piece.plane);
+      const mesh = piece.itemId.startsWith("relic_")
+        ? buildCaveRelicMesh(piece.itemId, "indoor")
+        : clayFurniture(piece.plane);
       const point = interiorGridPoint(bounds, grid, piece.x, piece.y);
       mesh.position.copy(root.worldToLocal(point));
       if (piece.plane === "wall") {
         mesh.position.y = 0.9;
+      } else if (piece.itemId.startsWith("relic_")) {
+        mesh.position.y = 0.08;
       }
       group.add(mesh);
     }

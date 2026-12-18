@@ -1,3 +1,5 @@
+import type { AreaKind } from "../sim/index.js";
+
 export type SfxId =
   | "till"
   | "water"
@@ -9,7 +11,10 @@ export type SfxId =
   | "coin"
   | "uiClick"
   | "doorOpen"
-  | "sleep";
+  | "sleep"
+  | "tuantuanHit"
+  | "fragmentPickup"
+  | "ladderStep";
 
 interface SfxSpec {
   readonly file: string;
@@ -87,12 +92,33 @@ const SFX_SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     cooldownMs: 0,
     singleInstance: true,
   },
+  tuantuanHit: {
+    file: "assets/audio/sfx/sfx-tuantuan-hit.ogg",
+    pitchJitter: 0.06,
+    gain: 0.85,
+    cooldownMs: 90,
+  },
+  fragmentPickup: {
+    file: "assets/audio/sfx/sfx-fragment-pickup.ogg",
+    pitchJitter: 0.02,
+    gain: 0.78,
+    cooldownMs: 200,
+    singleInstance: true,
+  },
+  ladderStep: {
+    file: "assets/audio/sfx/sfx-ladder-step.ogg",
+    pitchJitter: 0.04,
+    gain: 0.75,
+    cooldownMs: 110,
+  },
 };
 
 const AMBIENT_SEA_FILE = "assets/audio/bgm/amb-sea-waves.ogg";
+const AMBIENT_CAVE_FILE = "assets/audio/bgm/amb-cave-kiln.ogg";
 const AMBIENT_BASE_OUTDOOR_MIN = 0.35;
 const AMBIENT_BASE_OUTDOOR_MAX = 0.45;
 const AMBIENT_INDOOR_FACTOR = 0.3;
+const AMBIENT_CAVE_GAIN = 0.45;
 const AMBIENT_FADE_SEC = 0.5;
 const HARVEST_CHAIN_WINDOW_MS = 1600;
 const HARVEST_CHAIN_STEP = 0.02;
@@ -113,6 +139,9 @@ export class AudioManager {
   private ambientGain: GainNode | null = null;
   private ambientSource: AudioBufferSourceNode | null = null;
   private ambientBuffer: AudioBuffer | null = null;
+  private caveAmbientGain: GainNode | null = null;
+  private caveAmbientSource: AudioBufferSourceNode | null = null;
+  private caveAmbientBuffer: AudioBuffer | null = null;
 
   private readonly buffers = new Map<SfxId, AudioBuffer>();
   private readonly loadingSfx = new Set<SfxId>();
@@ -120,13 +149,15 @@ export class AudioManager {
   private readonly activeSingles = new Map<SfxId, AudioBufferSourceNode>();
 
   private ambientLoading = false;
+  private caveAmbientLoading = false;
   private unlocked = false;
   private muted = false;
   private disposed = false;
 
-  private indoors = false;
+  private areaKind: AreaKind = "outdoor";
   private southShoreFactor = 0.5;
   private ambientTargetGain = 0.4;
+  private caveAmbientTargetGain = 0;
 
   private harvestChainCount = 0;
   private lastHarvestMs = 0;
@@ -173,33 +204,54 @@ export class AudioManager {
     return this.muted;
   }
 
-  public updateEnvironment(indoors: boolean, simY: number): void {
+  public updateEnvironment(areaKind: AreaKind, simY: number): void {
     const clampedShore = Math.min(1, Math.max(0, (16 - simY) / 13));
     const outdoorGain =
       AMBIENT_BASE_OUTDOOR_MIN +
       (AMBIENT_BASE_OUTDOOR_MAX - AMBIENT_BASE_OUTDOOR_MIN) * clampedShore;
-    const nextGain = indoors ? outdoorGain * AMBIENT_INDOOR_FACTOR : outdoorGain;
-    const environmentChanged = this.indoors !== indoors;
-    this.indoors = indoors;
+    const nextSeaGain =
+      areaKind === "cave"
+        ? 0
+        : areaKind === "indoor"
+          ? outdoorGain * AMBIENT_INDOOR_FACTOR
+          : outdoorGain;
+    const nextCaveGain = areaKind === "cave" ? AMBIENT_CAVE_GAIN : 0;
+    const environmentChanged = this.areaKind !== areaKind;
+    this.areaKind = areaKind;
     this.southShoreFactor = clampedShore;
 
+    const fadeSec = environmentChanged ? AMBIENT_FADE_SEC : 0.2;
     if (
-      this.ctx === null ||
-      this.ambientGain === null ||
-      (!environmentChanged && Math.abs(nextGain - this.ambientTargetGain) < 0.006)
+      this.ctx !== null &&
+      this.ambientGain !== null &&
+      (environmentChanged || Math.abs(nextSeaGain - this.ambientTargetGain) >= 0.006)
     ) {
-      this.ambientTargetGain = nextGain;
-      return;
+      const now = this.ctx.currentTime;
+      this.ambientGain.gain.cancelScheduledValues(now);
+      this.ambientGain.gain.setValueAtTime(this.ambientGain.gain.value, now);
+      this.ambientGain.gain.linearRampToValueAtTime(nextSeaGain, now + fadeSec);
     }
+    this.ambientTargetGain = nextSeaGain;
 
-    this.ambientTargetGain = nextGain;
-    const now = this.ctx.currentTime;
-    this.ambientGain.gain.cancelScheduledValues(now);
-    this.ambientGain.gain.setValueAtTime(this.ambientGain.gain.value, now);
-    this.ambientGain.gain.linearRampToValueAtTime(
-      nextGain,
-      now + (environmentChanged ? AMBIENT_FADE_SEC : 0.2),
-    );
+    if (
+      this.ctx !== null &&
+      this.caveAmbientGain !== null &&
+      (environmentChanged || Math.abs(nextCaveGain - this.caveAmbientTargetGain) >= 0.006)
+    ) {
+      const now = this.ctx.currentTime;
+      this.caveAmbientGain.gain.cancelScheduledValues(now);
+      this.caveAmbientGain.gain.setValueAtTime(this.caveAmbientGain.gain.value, now);
+      this.caveAmbientGain.gain.linearRampToValueAtTime(nextCaveGain, now + fadeSec);
+    }
+    this.caveAmbientTargetGain = nextCaveGain;
+  }
+
+  public playLadderSequence(goingUp: boolean): void {
+    const bias = goingUp ? 0.06 : 0;
+    this.playSfx("ladderStep", bias);
+    globalThis.setTimeout(() => {
+      if (!this.disposed) this.playSfx("ladderStep", bias);
+    }, 140);
   }
 
   public playSfx(id: SfxId, pitchBias = 0): void {
@@ -304,6 +356,14 @@ export class AudioManager {
       }
       this.ambientSource = null;
     }
+    if (this.caveAmbientSource !== null) {
+      try {
+        this.caveAmbientSource.stop();
+      } catch {
+        // Ignore stop errors.
+      }
+      this.caveAmbientSource = null;
+    }
     for (const source of this.activeSingles.values()) {
       try {
         source.stop();
@@ -340,10 +400,15 @@ export class AudioManager {
       ambient.gain.value = 0;
       ambient.connect(master);
 
+      const caveAmbient = audioCtx.createGain();
+      caveAmbient.gain.value = 0;
+      caveAmbient.connect(master);
+
       this.ctx = audioCtx;
       this.masterGain = master;
       this.sfxGain = sfx;
       this.ambientGain = ambient;
+      this.caveAmbientGain = caveAmbient;
       return audioCtx;
     } catch {
       return null;
@@ -356,6 +421,7 @@ export class AudioManager {
       this.loadSfx(id);
     }
     this.loadAmbient();
+    this.loadCaveAmbient();
   }
 
   private loadSfx(id: SfxId): void {
@@ -407,35 +473,83 @@ export class AudioManager {
       });
   }
 
-  private ensureAmbientStarted(): void {
-    if (
-      this.disposed ||
-      !this.unlocked ||
-      this.ambientSource !== null ||
-      this.ambientBuffer === null ||
-      this.ctx === null ||
-      this.ambientGain === null
-    ) {
+  private loadCaveAmbient(): void {
+    if (this.disposed || this.caveAmbientBuffer !== null || this.caveAmbientLoading) {
       return;
     }
-    const source = this.ctx.createBufferSource();
-    source.buffer = this.ambientBuffer;
-    source.loop = true;
-    source.connect(this.ambientGain);
-    try {
-      source.start();
-      this.ambientSource = source;
-      const outdoorGain =
-        AMBIENT_BASE_OUTDOOR_MIN +
-        (AMBIENT_BASE_OUTDOOR_MAX - AMBIENT_BASE_OUTDOOR_MIN) * this.southShoreFactor;
-      const target = this.indoors ? outdoorGain * AMBIENT_INDOOR_FACTOR : outdoorGain;
-      this.ambientTargetGain = target;
-      const now = this.ctx.currentTime;
-      this.ambientGain.gain.cancelScheduledValues(now);
-      this.ambientGain.gain.setValueAtTime(0, now);
-      this.ambientGain.gain.linearRampToValueAtTime(target, now + AMBIENT_FADE_SEC);
-    } catch {
-      // Ignore startup failure.
+    const audioCtx = this.ctx;
+    if (audioCtx === null) {
+      return;
+    }
+    this.caveAmbientLoading = true;
+    const url = resolveAudioUrl(AMBIENT_CAVE_FILE);
+    void fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((raw) => (raw !== null ? audioCtx.decodeAudioData(raw) : null))
+      .then((decoded) => {
+        if (!this.disposed && decoded !== null) {
+          this.caveAmbientBuffer = decoded;
+          this.ensureAmbientStarted();
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.caveAmbientLoading = false;
+      });
+  }
+
+  private ensureAmbientStarted(): void {
+    if (this.disposed || !this.unlocked || this.ctx === null) {
+      return;
+    }
+    if (this.ambientSource === null && this.ambientBuffer !== null && this.ambientGain !== null) {
+      const source = this.ctx.createBufferSource();
+      source.buffer = this.ambientBuffer;
+      source.loop = true;
+      source.connect(this.ambientGain);
+      try {
+        source.start();
+        this.ambientSource = source;
+        const outdoorGain =
+          AMBIENT_BASE_OUTDOOR_MIN +
+          (AMBIENT_BASE_OUTDOOR_MAX - AMBIENT_BASE_OUTDOOR_MIN) * this.southShoreFactor;
+        const target =
+          this.areaKind === "cave"
+            ? 0
+            : this.areaKind === "indoor"
+              ? outdoorGain * AMBIENT_INDOOR_FACTOR
+              : outdoorGain;
+        this.ambientTargetGain = target;
+        const now = this.ctx.currentTime;
+        this.ambientGain.gain.cancelScheduledValues(now);
+        this.ambientGain.gain.setValueAtTime(0, now);
+        this.ambientGain.gain.linearRampToValueAtTime(target, now + AMBIENT_FADE_SEC);
+      } catch {
+        // Ignore startup failure.
+      }
+    }
+
+    if (
+      this.caveAmbientSource === null &&
+      this.caveAmbientBuffer !== null &&
+      this.caveAmbientGain !== null
+    ) {
+      const source = this.ctx.createBufferSource();
+      source.buffer = this.caveAmbientBuffer;
+      source.loop = true;
+      source.connect(this.caveAmbientGain);
+      try {
+        source.start();
+        this.caveAmbientSource = source;
+        const target = this.areaKind === "cave" ? AMBIENT_CAVE_GAIN : 0;
+        this.caveAmbientTargetGain = target;
+        const now = this.ctx.currentTime;
+        this.caveAmbientGain.gain.cancelScheduledValues(now);
+        this.caveAmbientGain.gain.setValueAtTime(0, now);
+        this.caveAmbientGain.gain.linearRampToValueAtTime(target, now + AMBIENT_FADE_SEC);
+      } catch {
+        // Ignore startup failure.
+      }
     }
   }
 }

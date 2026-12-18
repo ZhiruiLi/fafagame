@@ -1,0 +1,26 @@
+{
+  "offers": [
+    {
+      "id": "trade_satchel",
+      "resultItemId": "satchel",
+      "resultCount": 1,
+      "goldCost": 150,
+      "oncePerSave": true,
+      "materials": [
+        { "itemId": "cave_ore", "count": 8 },
+        { "itemId": "cave_crystal", "count": 2 }
+      ]
+    },
+    {
+      "id": "trade_sprinkler_basic",
+      "resultItemId": "sprinkler_basic",
+      "resultCount": 1,
+      "goldCost": 0,
+      "oncePerSave": false,
+      "materials": [
+        { "itemId": "cave_ore", "count": 6 },
+        { "itemId": "cave_crystal", "count": 1 }
+      ]
+    }
+  ]
+}

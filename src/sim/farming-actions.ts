@@ -18,6 +18,7 @@ import { eligibleSandCells, type BeachShell } from "./shells.js";
 import {
   RejectReason,
   Terrain,
+  sameCell,
   type Cell,
   type CommandResult,
   type SaveTileDto,
@@ -318,17 +319,65 @@ export function forage(ctx: WorldContext, cell: Cell): CommandResult {
   );
 }
 
+export function isCaveEntranceCellEmpty(ctx: WorldContext): boolean {
+  const cell = ctx.content.caveEntranceCell;
+  const tile = ctx.rawTile(cell.x, cell.y);
+  if (tile === null) {
+    return false;
+  }
+  if (tile.hasCrop || (tile.sprinkler !== null && tile.sprinkler.length > 0)) {
+    return false;
+  }
+  return !ctx.reservedCells(null).some((taken) => sameCell(taken, cell));
+}
+
+export function tryRevealPendingCaveEntrance(ctx: WorldContext): boolean {
+  if (!ctx.state.caveEntrancePending || ctx.state.caveRevealed) {
+    return false;
+  }
+  if (!isCaveEntranceCellEmpty(ctx)) {
+    return false;
+  }
+  const tile = ctx.rawTile(ctx.content.caveEntranceCell.x, ctx.content.caveEntranceCell.y);
+  if (tile === null) {
+    return false;
+  }
+  tile.terrain = Terrain.CaveEntrance;
+  tile.tilled = false;
+  tile.watered = false;
+  tile.hasCrop = false;
+  tile.growth = 0;
+  tile.cropId = "";
+  tile.fruit = false;
+  tile.regrowLeft = 0;
+  tile.sprinkler = null;
+  ctx.state.caveRevealed = true;
+  ctx.state.caveEntrancePending = false;
+  return true;
+}
+
 export function smashRock(ctx: WorldContext, cell: Cell): CommandResult {
   if (!holdingTool(ctx, "smash")) {
     return ctx.reject(RejectReason.BadCell);
   }
+  const isEntrance = sameCell(cell, ctx.content.caveEntranceCell);
   return work(
     ctx,
     cell,
     Terrain.Rock,
     ctx.content.balance.staminaCost.smash,
     ctx.content.balance.minuteCost.smash,
-    (tile) => clearRockTileToSoil(tile),
+    (tile) => {
+      if (!clearRockTileToSoil(tile)) {
+        return false;
+      }
+      if (isEntrance) {
+        tile.terrain = Terrain.CaveEntrance;
+        ctx.state.caveRevealed = true;
+        ctx.state.caveEntrancePending = false;
+      }
+      return true;
+    },
   );
 }
 

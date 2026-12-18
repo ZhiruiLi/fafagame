@@ -6,7 +6,9 @@ import {
   type InteriorPlot,
   type PlacedBuilding,
 } from "./buildings.js";
+import { captureCaveState, generateCaveLayerState, restoreCaveState } from "./cave-rules.js";
 import { parseRodGiftState, writeRodGiftState } from "./dialogue-flow.js";
+import { isCaveEntranceCellEmpty } from "./farming-actions.js";
 import { parseQuality } from "./farm-rules.js";
 import type { PlacedFurniture } from "./interiors.js";
 import { MAP_HEIGHT, MAP_WIDTH, mapTerrain } from "./island-map.js";
@@ -28,6 +30,9 @@ import {
   sameCell,
   type Cell,
   type SaveBuildingDto,
+  type SaveCaveLayerDto,
+  type SaveCaveMonsterDto,
+  type SaveCaveOreDto,
   type SaveDto,
   type SaveFurnitureDto,
   type SavePlotDto,
@@ -51,7 +56,8 @@ export function isSupportedSaveVersion(version: number): boolean {
     version === 5 ||
     version === 6 ||
     version === 7 ||
-    version === 8
+    version === 8 ||
+    version === 9
   );
 }
 
@@ -470,6 +476,67 @@ const codecRocksShells = {
   },
 };
 
+const codecCave = {
+  restore(ctx: WorldContext, dto: SaveDto): void {
+    const { state } = ctx;
+    const entrance = ctx.content.caveEntranceCell;
+    const entranceTile = ctx.rawTile(entrance.x, entrance.y);
+
+    if (dto.version <= 8) {
+      state.collectedFragments = [];
+      state.caveDay = 0;
+      state.caveState = null;
+      state.caveReturnedOnce = false;
+      state.merchantCaveLineSeen = 0;
+      state.merchantCaveLineDay = -1;
+
+      if (entranceTile?.terrain === Terrain.Rock) {
+        // Case A: rock is still intact.
+        state.caveRevealed = false;
+        state.caveEntrancePending = false;
+      } else if (entranceTile !== null && isCaveEntranceCellEmpty(ctx)) {
+        // Case B: already smashed and empty -> reveal immediately.
+        entranceTile.terrain = Terrain.CaveEntrance;
+        entranceTile.tilled = false;
+        entranceTile.watered = false;
+        state.caveRevealed = true;
+        state.caveEntrancePending = false;
+      } else {
+        // Case C: already smashed but occupied by crop/sprinkler/building -> preserve player assets.
+        state.caveRevealed = false;
+        state.caveEntrancePending = true;
+      }
+      return;
+    }
+
+    state.caveRevealed = dto.caveRevealed === true;
+    state.caveEntrancePending = dto.caveEntrancePending === true;
+    state.collectedFragments = [...(dto.collectedFragments ?? [])];
+    state.caveDay = dto.caveDay ?? 0;
+    state.caveState = dto.caveState !== undefined ? restoreCaveState(dto.caveState) : null;
+    state.caveReturnedOnce = dto.caveReturnedOnce === true;
+    state.merchantCaveLineSeen = clampInt(dto.merchantCaveLineSeen ?? 0, 0, 3);
+    state.merchantCaveLineDay = -1;
+
+    if (state.caveRevealed && entranceTile !== null) {
+      entranceTile.terrain = Terrain.CaveEntrance;
+      entranceTile.tilled = false;
+      entranceTile.watered = false;
+    }
+
+    if (state.placeId === ctx.content.caveLayer1.id) {
+      if (state.caveState === null || state.caveDay !== state.day) {
+        state.caveState = generateCaveLayerState(
+          ctx.content.caveLayer1,
+          ctx.content.caveMonsters,
+          state.random01,
+        );
+        state.caveDay = state.day;
+      }
+    }
+  },
+};
+
 // --- Public codec operations ---
 
 export function restoreInventory(ctx: WorldContext, dto: SaveDto): void {
@@ -479,9 +546,16 @@ export function restoreInventory(ctx: WorldContext, dto: SaveDto): void {
 export function captureSave(ctx: WorldContext): SaveDto {
   const { state } = ctx;
   return {
-    version: 8,
+    version: 9,
     rocks: remainingRocks(ctx),
     shells: state.shells.map((shell) => ({ ...shell })),
+    caveRevealed: state.caveRevealed,
+    caveEntrancePending: state.caveEntrancePending,
+    collectedFragments: [...state.collectedFragments],
+    caveDay: state.caveDay,
+    ...(state.caveState !== null ? { caveState: captureCaveState(state.caveState) } : {}),
+    caveReturnedOnce: state.caveReturnedOnce,
+    merchantCaveLineSeen: state.merchantCaveLineSeen,
     day: state.day,
     timeMinutes: state.timeMinutes,
     stamina: state.stamina,
@@ -526,6 +600,7 @@ export function applySave(ctx: WorldContext, dto: SaveDto): void {
   codecBuildings.restoreSites(ctx, dto);
   codecBuildings.restoreHome(ctx, dto);
   codecRocksShells.restore(ctx, dto);
+  codecCave.restore(ctx, dto);
   codecBuildings.recomputeAnimalSeq(ctx);
 }
 
@@ -539,6 +614,7 @@ export function loadSaveIntoWorld(ctx: WorldContext, dto: SaveDto): void {
   codecBuildings.restoreSites(ctx, dto);
   codecBuildings.restoreHome(ctx, dto);
   codecRocksShells.restore(ctx, dto);
+  codecCave.restore(ctx, dto);
 }
 
 // --- JSON DTO parsing & serialization ---
@@ -673,7 +749,64 @@ export function parseSaveDto(raw: unknown): SaveDto {
     }
     dto.shells = shells;
   }
+  if (raw["caveRevealed"] !== undefined) {
+    dto.caveRevealed = readBoolean(raw, "caveRevealed");
+  }
+  if (raw["caveEntrancePending"] !== undefined) {
+    dto.caveEntrancePending = readBoolean(raw, "caveEntrancePending");
+  }
+  if (Array.isArray(raw["collectedFragments"])) {
+    dto.collectedFragments = raw["collectedFragments"].filter(
+      (entry): entry is string => typeof entry === "string" && entry.length > 0,
+    );
+  }
+  if (raw["caveDay"] !== undefined) {
+    dto.caveDay = readInt(raw, "caveDay");
+  }
+  if (isRecord(raw["caveState"])) {
+    dto.caveState = parseCaveStateDto(raw["caveState"]);
+  }
+  if (raw["caveReturnedOnce"] !== undefined) {
+    dto.caveReturnedOnce = readBoolean(raw, "caveReturnedOnce");
+  }
+  if (raw["merchantCaveLineSeen"] !== undefined) {
+    dto.merchantCaveLineSeen = readInt(raw, "merchantCaveLineSeen");
+  }
   return dto;
+}
+
+function parseCaveStateDto(raw: Record<string, unknown>): SaveCaveLayerDto {
+  const pcRaw = raw["playerCell"];
+  const playerCell: Cell = isRecord(pcRaw)
+    ? { x: readInt(pcRaw, "x"), y: readInt(pcRaw, "y") }
+    : { x: 7, y: 2 };
+  const ores: SaveCaveOreDto[] = [];
+  if (Array.isArray(raw["ores"])) {
+    for (const entry of raw["ores"]) {
+      if (!isRecord(entry)) continue;
+      const kind = readString(entry, "kind") === "crystal" ? "crystal" : "clay";
+      ores.push({
+        id: readString(entry, "id"),
+        x: readInt(entry, "x"),
+        y: readInt(entry, "y"),
+        kind,
+      });
+    }
+  }
+  const monsters: SaveCaveMonsterDto[] = [];
+  if (Array.isArray(raw["monsters"])) {
+    for (const entry of raw["monsters"]) {
+      if (!isRecord(entry)) continue;
+      monsters.push({
+        id: readString(entry, "id"),
+        kind: readString(entry, "kind"),
+        x: readInt(entry, "x"),
+        y: readInt(entry, "y"),
+        hp: readInt(entry, "hp"),
+      });
+    }
+  }
+  return { playerCell, ores, monsters };
 }
 
 function parsePlots(raw: unknown): SavePlotDto[] {
@@ -827,6 +960,13 @@ export function serializeSaveDto(dto: SaveDto): string {
       furniture: dto.furniture ?? [],
       rocks: dto.rocks ?? [],
       shells: dto.shells ?? [],
+      caveRevealed: dto.caveRevealed ?? false,
+      caveEntrancePending: dto.caveEntrancePending ?? false,
+      collectedFragments: dto.collectedFragments ?? [],
+      caveDay: dto.caveDay ?? 0,
+      ...(dto.caveState !== undefined ? { caveState: dto.caveState } : {}),
+      caveReturnedOnce: dto.caveReturnedOnce ?? false,
+      merchantCaveLineSeen: dto.merchantCaveLineSeen ?? 0,
     },
     null,
     2,

@@ -1,13 +1,14 @@
-import { commitMorning } from "./action-runner.js";
+import { commitMorning, finishFaint } from "./action-runner.js";
 import { homeSiteFits, makeSite, resolveHomeJob, siteFits } from "./building-manager.js";
 import type { BuildingKind } from "./buildings.js";
+import { generateCaveLayerState } from "./cave-rules.js";
 import { equipPack, wateringCapacity } from "./commerce-and-bag.js";
 import { HAY_CAPACITY, daysUntilNextMerchant } from "./farm-rules.js";
 import { clearRockTileToSoil, growthLimit } from "./farming-actions.js";
 import { retargetFurniture } from "./interiors.js";
 import { syncQuestDone } from "./quest-blackboard.js";
 import { isEligibleSand, refreshBeachShells } from "./shells.js";
-import { RejectReason, RodGiftState, type Cell, type CommandResult } from "./types.js";
+import { CommandResult, RejectReason, RodGiftState, Terrain, type Cell } from "./types.js";
 import type { WorldContext } from "./world-state.js";
 
 function clampInt(value: number, min: number, max: number): number {
@@ -447,5 +448,75 @@ export class SimDebug {
 
   public finishBuildingJob(id: string): CommandResult {
     return debugFinishJob(this.ctx, id);
+  }
+
+  public revealCaveEntrance(): void {
+    const cell = this.ctx.content.caveEntranceCell;
+    const tile = this.ctx.rawTile(cell.x, cell.y);
+    if (tile !== null) {
+      tile.terrain = Terrain.CaveEntrance;
+      tile.tilled = false;
+      tile.watered = false;
+      tile.hasCrop = false;
+      tile.growth = 0;
+      tile.cropId = "";
+      tile.sprinkler = null;
+    }
+    this.ctx.state.caveRevealed = true;
+    this.ctx.state.caveEntrancePending = false;
+    this.ctx.touch();
+  }
+
+  public enterCaveNow(): void {
+    if (!this.ctx.state.caveRevealed) {
+      this.revealCaveEntrance();
+    }
+    if (this.ctx.state.caveDay !== this.ctx.state.day || this.ctx.state.caveState === null) {
+      this.ctx.state.caveState = generateCaveLayerState(
+        this.ctx.content.caveLayer1,
+        this.ctx.content.caveMonsters,
+        this.ctx.state.random01,
+      );
+      this.ctx.state.caveDay = this.ctx.state.day;
+    } else {
+      this.ctx.state.caveState.playerCell = { ...this.ctx.content.caveLayer1.spawnCell };
+    }
+    this.ctx.state.placeId = this.ctx.content.caveLayer1.id;
+    this.ctx.touch();
+  }
+
+  public exitCaveNow(): void {
+    if (this.ctx.state.placeId.startsWith("cave_")) {
+      this.ctx.state.caveReturnedOnce = true;
+    }
+    this.ctx.state.placeId = "outdoors";
+    this.ctx.touch();
+  }
+
+  public refreshCaveToday(): void {
+    this.ctx.state.caveState = generateCaveLayerState(
+      this.ctx.content.caveLayer1,
+      this.ctx.content.caveMonsters,
+      this.ctx.state.random01,
+    );
+    this.ctx.state.caveDay = this.ctx.state.day;
+    this.ctx.touch();
+  }
+
+  public resetFragments(): void {
+    this.ctx.state.collectedFragments = [];
+    this.ctx.touch();
+  }
+
+  public simulateCaveHit(damage = 12): CommandResult {
+    this.ctx.state.stamina = Math.max(0, this.ctx.state.stamina - damage);
+    this.ctx.touch();
+    if (this.ctx.state.stamina === 0) {
+      if (this.ctx.state.placeId.startsWith("cave_")) {
+        this.ctx.state.caveReturnedOnce = true;
+      }
+      return finishFaint(this.ctx);
+    }
+    return CommandResult.success();
   }
 }

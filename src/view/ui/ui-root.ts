@@ -10,7 +10,7 @@ import {
   type Camera,
 } from "three";
 import type { Offscreen2DSurface, PlatformApi } from "../../platform/platform-api.js";
-import type { SimWorld } from "../../sim/index.js";
+import type { FurniturePlane, SimWorld } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { DialogueOverlay } from "./dialogue-overlay.js";
 import { HudView, type HudCallbacks } from "./hud-view.js";
@@ -170,6 +170,16 @@ export class UiRoot {
     this.dialogue.hide();
     this.dialogueLines = [];
     this.modals.openShipping(world);
+  }
+
+  public openLore(
+    world: SimWorld,
+    loreId: string,
+    placedRef?: { readonly plane: FurniturePlane; readonly x: number; readonly y: number },
+  ): void {
+    this.dialogue.hide();
+    this.dialogueLines = [];
+    this.modals.openLore(world, loreId, placedRef);
   }
 
   public handleEscape(): boolean {

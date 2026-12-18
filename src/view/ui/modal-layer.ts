@@ -3,12 +3,14 @@ import {
   findBehavior,
   formatText,
   type BuildingKind,
+  type FurniturePlane,
   type ItemDef,
   type SimWorld,
 } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { drawItemSlot } from "./item-slot-button.js";
 import { describeItemBehaviors, type ItemTooltipOverlay } from "./item-tooltip.js";
+import { drawLoreModal, type ActiveLoreModal } from "./modal-lore.js";
 import { IconKind, iconToImageKey, resolveItemIcon } from "./ui-icon.js";
 import type { HitRegionRegistry } from "./ui-layout.js";
 import {
@@ -26,6 +28,7 @@ export enum ModalKind {
   Bag = "Bag",
   Shop = "Shop",
   Shipping = "Shipping",
+  Lore = "Lore",
 }
 
 export interface ModalCallbacks {
@@ -50,10 +53,13 @@ export interface ModalCallbacks {
   onEditBuildings(): void;
   onDemolish(id: string): void;
   onRelocate(id: string): void;
+  onTradeOffer?(offerId: string): void;
+  onTakeLoreFurniture?(plane: FurniturePlane, x: number, y: number): void;
 }
 
 export class ModalLayer {
   private activeKind: ModalKind = ModalKind.None;
+  private activeLore: ActiveLoreModal | null = null;
   private heldSlot: number | null = null;
   private packDenyUntil = 0;
   private shopScrollY = 0;
@@ -87,6 +93,15 @@ export class ModalLayer {
     this.open(ModalKind.Shipping, world);
   }
 
+  public openLore(
+    world: SimWorld,
+    loreId: string,
+    placedRef?: { readonly plane: FurniturePlane; readonly x: number; readonly y: number },
+  ): void {
+    this.activeLore = placedRef !== undefined ? { loreId, placedRef } : { loreId };
+    this.open(ModalKind.Lore, world);
+  }
+
   public refreshActive(world: SimWorld): void {
     if (this.activeKind === ModalKind.None) {
       return;
@@ -103,6 +118,7 @@ export class ModalLayer {
       return false;
     }
     this.activeKind = ModalKind.None;
+    this.activeLore = null;
     this.heldSlot = null;
     this.shopScrollRect = null;
     return true;
@@ -185,6 +201,22 @@ export class ModalLayer {
         pressedRegionId,
         nowSec,
       );
+    } else if (this.activeKind === ModalKind.Lore && this.activeLore !== null) {
+      tooltip.setCursorStack(null, 0);
+      tooltip.clearIfOwner("modal");
+      drawLoreModal(ctx, assets, hits, world, this.activeLore, {
+        logicalW,
+        logicalH,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+        onClose: () => {
+          this.close();
+        },
+        onTakeFurniture: (plane, x, y) => {
+          this.callbacks.onTakeLoreFurniture?.(plane, x, y);
+        },
+      });
     } else if (this.activeKind === ModalKind.Shipping) {
       tooltip.setCursorStack(null, 0);
       this.drawShippingWindow(
@@ -1529,6 +1561,11 @@ export class ModalLayer {
     }
     const def = world.catalog.find(stack.id);
     if (def === null) {
+      return;
+    }
+    const lore = findBehavior(def, "lore");
+    if (lore !== null) {
+      this.openLore(world, lore.loreId);
       return;
     }
     if (findBehavior(def, "food") !== null) {

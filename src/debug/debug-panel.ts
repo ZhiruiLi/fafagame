@@ -309,6 +309,51 @@ export class DebugPanel {
       }),
     );
 
+    const caveTitle = document.createElement("div");
+    caveTitle.textContent = "地洞（第 1 层）";
+    caveTitle.style.fontWeight = "700";
+    caveTitle.style.marginTop = "6px";
+
+    const caveRowA = this.makeRow();
+    caveRowA.append(
+      this.makeButton("揭示洞口", () => {
+        this.getWorld()?.debug.revealCaveEntrance();
+      }),
+      this.makeButton("进入地洞1层", () => {
+        this.getWorld()?.debug.enterCaveNow();
+      }),
+      this.makeButton("返回地面", () => {
+        this.getWorld()?.debug.exitCaveNow();
+      }),
+      this.makeButton("刷新当日地洞", () => {
+        this.getWorld()?.debug.refreshCaveToday();
+      }),
+    );
+
+    const caveRowB = this.makeRow();
+    caveRowB.append(
+      this.makeButton("发矿石×10", () => {
+        this.getWorld()?.debug.giveItem("cave_ore", 10);
+      }),
+      this.makeButton("发陶晶×5", () => {
+        this.getWorld()?.debug.giveItem("cave_crystal", 5);
+      }),
+      this.makeButton("发3件碎片", () => {
+        const w = this.getWorld();
+        if (w !== null) {
+          w.debug.giveItem("relic_clay_ball", 1);
+          w.debug.giveItem("relic_small_tent", 1);
+          w.debug.giveItem("relic_pair_bowls", 1);
+        }
+      }),
+      this.makeButton("重置碎片记录", () => {
+        this.getWorld()?.debug.resetFragments();
+      }),
+      this.makeButton("模拟受击(-12体)", () => {
+        this.getWorld()?.debug.simulateCaveHit(12);
+      }),
+    );
+
     this.root.append(
       row1,
       this.livestockButtonsHost,
@@ -329,6 +374,9 @@ export class DebugPanel {
       this.rockLine,
       rockRow,
       rockRowB,
+      caveTitle,
+      caveRowA,
+      caveRowB,
     );
     container.appendChild(this.root);
 

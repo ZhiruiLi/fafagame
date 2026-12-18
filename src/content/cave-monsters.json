@@ -1,0 +1,59 @@
+{
+  "monsters": [
+    {
+      "id": "tuantuan",
+      "name": "团团",
+      "layerMin": 1,
+      "layerMax": 1,
+      "implemented": true,
+      "hostile": true,
+      "maxHp": 3,
+      "staminaDamage": 12,
+      "aggroRange": 4,
+      "movePattern": "chase_step",
+      "drops": [
+        { "itemId": "cave_ore", "count": 1, "chance": 1.0 },
+        { "itemId": "cave_crystal", "count": 1, "chance": 0.35 }
+      ]
+    },
+    {
+      "id": "toddler",
+      "name": "学步的",
+      "layerMin": 2,
+      "layerMax": 2,
+      "implemented": false,
+      "hostile": true,
+      "maxHp": 5,
+      "staminaDamage": 16,
+      "aggroRange": 4,
+      "movePattern": "patrol_step",
+      "drops": [{ "itemId": "cave_ore", "count": 2, "chance": 1.0 }]
+    },
+    {
+      "id": "bowl_keeper",
+      "name": "守碗的",
+      "layerMin": 2,
+      "layerMax": 3,
+      "implemented": false,
+      "hostile": true,
+      "maxHp": 6,
+      "staminaDamage": 18,
+      "aggroRange": 3,
+      "movePattern": "guard_zone",
+      "drops": [{ "itemId": "cave_crystal", "count": 1, "chance": 1.0 }]
+    },
+    {
+      "id": "deep_sleeper",
+      "name": "深处睡着的",
+      "layerMin": 4,
+      "layerMax": 4,
+      "implemented": false,
+      "hostile": false,
+      "maxHp": 0,
+      "staminaDamage": 0,
+      "aggroRange": 0,
+      "movePattern": "passive_dormant",
+      "drops": []
+    }
+  ]
+}

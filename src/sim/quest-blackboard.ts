@@ -64,6 +64,17 @@ export function selectMerchantTalk(ctx: WorldContext): AutoDialogue {
   if (!ctx.state.restTold) {
     return script(ctx, REST_DIALOGUE_ID);
   }
+  if (
+    ctx.state.caveReturnedOnce &&
+    ctx.state.merchantCaveLineSeen < 3 &&
+    ctx.state.merchantCaveLineDay !== ctx.state.day
+  ) {
+    const caveId = `merchant_cave_${String(ctx.state.merchantCaveLineSeen + 1)}`;
+    const entry = ctx.content.dialogues.find(caveId);
+    if (entry.lines.length > 0) {
+      return { id: entry.id, lines: entry.lines };
+    }
+  }
   return script(ctx, SHOP_DIALOGUE_ID);
 }
 
@@ -85,6 +96,12 @@ export function completeMerchantTalk(ctx: WorldContext, id: string): boolean {
     ctx.touch();
     return true;
   }
+  if (id.startsWith("merchant_cave_")) {
+    ctx.state.merchantCaveLineSeen = Math.min(3, ctx.state.merchantCaveLineSeen + 1);
+    ctx.state.merchantCaveLineDay = ctx.state.day;
+    ctx.touch();
+    return true;
+  }
   ctx.touch();
   return true;
 }
@@ -102,7 +119,8 @@ export function talk(ctx: WorldContext, cell: Cell): CommandResult {
   const chosen = selectMerchantTalk(ctx);
   ctx.touch();
   ctx.state.lastReject = RejectReason.None;
-  return CommandResult.success(chosen.lines).withTalk(chosen.id, chosen.id === SHOP_DIALOGUE_ID);
+  const openShop = chosen.id === SHOP_DIALOGUE_ID || chosen.id.startsWith("merchant_cave_");
+  return CommandResult.success(chosen.lines).withTalk(chosen.id, openShop);
 }
 
 export function noteFarm(ctx: WorldContext, step: FarmStep): void {

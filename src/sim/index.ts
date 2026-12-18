@@ -69,6 +69,16 @@ export { SimWorld, createContentBundle, type ContentBundle } from "./sim-world.j
 export { SHIPPING_BOX_SLOTS } from "./world-state.js";
 export { daysUntilNextMerchant, qualityPrice } from "./farm-rules.js";
 export {
+  caveTileAt,
+  type CaveLayerDef,
+  type CaveLayerState,
+  type CaveMonsterDef,
+  type CaveMonsterState,
+  type CaveOreState,
+  type CaveTileKind,
+  type CaveTradeOfferDef,
+} from "./cave-rules.js";
+export {
   CommandResult,
   RejectReason,
   RodGiftState,
@@ -76,6 +86,8 @@ export {
   areaKindOf,
   sameCell,
   type AreaKind,
+  type CaveOreKind,
+  type CaveTurnEvent,
   type Cell,
   type ItemQuality,
   type Pose,

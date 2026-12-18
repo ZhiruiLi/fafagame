@@ -4,20 +4,28 @@ import {
   Group,
   OrthographicCamera,
   PCFShadowMap,
+  PointLight,
   SRGBColorSpace,
   Scene,
   Vector3,
   WebGLRenderer,
 } from "three";
+import {
+  RejectReason,
+  type BuildingKind,
+  type ContentBundle,
+  type SimWorld,
+} from "../sim/index.js";
 import type { PlatformApi, SmokeMode } from "../platform/platform-api.js";
-import type { BuildingKind, ContentBundle, SimWorld } from "../sim/index.js";
 import { AreaDirector } from "./area-director.js";
 import type { AssetCache } from "./asset-cache.js";
 import { AudioManager } from "./audio-manager.js";
 import { AutosaveController } from "./autosave-controller.js";
+import { CaveAreaAdapter } from "./cave-area-adapter.js";
 import { FxAndFishing } from "./fx-and-fishing.js";
 import { InteractionRouter } from "./interaction-router.js";
 import { FarmerView, PropFactory } from "./props.js";
+import { applyClayLightingMode } from "./shaders.js";
 import { IconKind } from "./ui/ui-icon.js";
 import { UiRoot } from "./ui/ui-root.js";
 import { UI_COLORS } from "./ui/ui-theme.js";
@@ -45,6 +53,10 @@ export class IslandGame {
   private readonly ui: UiRoot;
 
   private farmer: FarmerView | null = null;
+  private caveAdapter: CaveAreaAdapter | null = null;
+  private caveLantern: PointLight | null = null;
+  private caveMoveCooldownSec = 0;
+  private appliedAtmosphereMode: "outdoor" | "cave" = "outdoor";
   private simWorld: SimWorld | null = null;
   private playing = false;
 
@@ -235,6 +247,15 @@ export class IslandGame {
 
     this.farmer = new FarmerView(this.props, this.assets, world.catalog);
     this.playerNode.add(this.farmer.root);
+    this.caveLantern = new PointLight("#FFC98A", 1.6, 4.5, 1.8);
+    this.caveLantern.position.set(0.18, 0.75, 0.1);
+    this.caveLantern.visible = false;
+    this.playerNode.add(this.caveLantern);
+
+    this.caveAdapter = new CaveAreaAdapter(world.caveLayer1);
+    this.scene.add(this.caveAdapter.root);
+    this.areas.registerArea(this.caveAdapter);
+
     this.playerNode.position.copy(simToWorld(world.pose.x, world.pose.z));
     this.playerNode.rotation.set(0, world.pose.yaw, 0);
     this.scene.add(this.playerNode);
@@ -243,6 +264,13 @@ export class IslandGame {
     this.areas.initLocationState(world, this.playerNode, () => {
       this.indicators.hideSelection();
     });
+    if (world.areaKind === "cave" && world.caveState !== null) {
+      this.playerNode.position.copy(this.caveAdapter.cellToWorld(world.caveState.playerCell));
+      this.areas.applyVisibility(world, () => {
+        this.indicators.hideSelection();
+      });
+    }
+    this.syncCaveVisualMode(world);
 
     this.areas.followCamera(world, this.playerNode, this.camera);
     this.router.presentAutoDialogue();
@@ -280,19 +308,23 @@ export class IslandGame {
     }
     let moving = false;
     if (!blocking && !this.fx.isFishing && this.fx.isShadeIdle) {
-      moving = this.areas.movePlayer(
-        world,
-        this.playerNode,
-        this.router.pressedKeys,
-        deltaSec,
-        () => {
-          this.router.updateMouseReachAfterMove();
-        },
-      );
+      if (world.areaKind === "cave") {
+        moving = this.stepCaveGridMove(world, deltaSec, nowSec);
+      } else {
+        moving = this.areas.movePlayer(
+          world,
+          this.playerNode,
+          this.router.pressedKeys,
+          deltaSec,
+          () => {
+            this.router.updateMouseReachAfterMove();
+          },
+        );
+      }
     }
 
     this.syncPoseToSim();
-    this.audio.updateEnvironment(world.indoors, world.pose.z);
+    this.audio.updateEnvironment(world.areaKind, world.pose.z);
     if (!blocking) {
       const dayBefore = world.day;
       const goldBefore = world.gold;
@@ -368,6 +400,19 @@ export class IslandGame {
           this.indicators.hideSelection();
         },
       );
+      if (world.areaKind === "cave" && this.caveAdapter !== null && world.caveState !== null) {
+        this.playerNode.position.copy(this.caveAdapter.cellToWorld(world.caveState.playerCell));
+      }
+    }
+    this.syncCaveVisualMode(world);
+    if (this.caveAdapter !== null) {
+      this.caveAdapter.syncFromWorld(world);
+      if (world.areaKind === "cave" && world.caveState !== null) {
+        this.caveAdapter.update(nowSec, world.caveState.playerCell);
+      }
+    }
+    if (this.caveLantern?.visible === true) {
+      this.caveLantern.intensity = 1.6 * (1 + 0.04 * Math.sin((nowSec * Math.PI * 2) / 3.2));
     }
 
     if (
@@ -384,6 +429,63 @@ export class IslandGame {
     this.worldScene.updateMerchantClip(deltaSec, this.ui.isDialogueOpen);
     this.showHeldTool();
     this.renderScene(deltaSec, nowSec);
+  }
+
+  private syncCaveVisualMode(world: SimWorld): void {
+    const mode: "outdoor" | "cave" = world.areaKind === "cave" ? "cave" : "outdoor";
+    if (this.caveLantern !== null) {
+      this.caveLantern.visible = mode === "cave";
+    }
+    if (this.appliedAtmosphereMode === mode) {
+      return;
+    }
+    this.appliedAtmosphereMode = mode;
+    this.worldScene.applyAtmosphereMode(this.scene, mode);
+    applyClayLightingMode(this.playerNode, mode);
+  }
+
+  private stepCaveGridMove(world: SimWorld, deltaSec: number, nowSec: number): boolean {
+    if (this.caveAdapter === null || world.caveState === null) {
+      return false;
+    }
+    this.caveMoveCooldownSec = Math.max(0, this.caveMoveCooldownSec - deltaSec);
+    const targetWorld = this.caveAdapter.cellToWorld(world.caveState.playerCell);
+    this.playerNode.position.lerp(targetWorld, Math.min(1, deltaSec * 14));
+
+    if (this.caveMoveCooldownSec > 0) {
+      return this.playerNode.position.distanceTo(targetWorld) > 0.03;
+    }
+
+    const keys = this.router.pressedKeys;
+    let dx = 0;
+    let dy = 0;
+    if (keys.has("KeyW") || keys.has("ArrowUp")) dy = -1;
+    else if (keys.has("KeyS") || keys.has("ArrowDown")) dy = 1;
+    else if (keys.has("KeyA") || keys.has("ArrowLeft")) dx = -1;
+    else if (keys.has("KeyD") || keys.has("ArrowRight")) dx = 1;
+
+    if (dx === 0 && dy === 0) {
+      return this.playerNode.position.distanceTo(targetWorld) > 0.03;
+    }
+
+    this.playerNode.rotation.set(0, Math.atan2(dx, dy), 0);
+    this.caveMoveCooldownSec = 0.18;
+    const res = world.caveMove(dx, dy);
+    if (res.ok) {
+      for (const ev of res.caveEvents) {
+        if (ev.kind === "playerHit") {
+          this.ui.toasts.push(`-${String(ev.damage)} 体力`, IconKind.Alert, UI_COLORS.terracotta);
+        }
+      }
+      if (res.fainted) {
+        this.beginWake(res.firstFaint);
+      }
+      return true;
+    }
+    if (nowSec > 0 && res.reason !== RejectReason.BadCell) {
+      this.router.showFailure(res.reason);
+    }
+    return false;
   }
 
   private renderScene(deltaSec: number, nowSec: number): void {

@@ -11,6 +11,13 @@ import {
   type InteriorPlot,
   type PlacedBuilding,
 } from "./buildings.js";
+import * as cave from "./cave-rules.js";
+import type {
+  CaveLayerDef,
+  CaveLayerState,
+  CaveMonsterDef,
+  CaveTradeOfferDef,
+} from "./cave-rules.js";
 import * as commerce from "./commerce-and-bag.js";
 import {
   DialogueBook,
@@ -54,7 +61,7 @@ import {
 import { ItemCatalog, type Inventory, type ItemDef, type ItemStack } from "./items.js";
 import * as livestock from "./livestock-actions.js";
 import * as quest from "./quest-blackboard.js";
-import { assertRockConstraints, parseRockLayout } from "./rocks.js";
+import { assertRockConstraints, parseCaveEntranceCell, parseRockLayout } from "./rocks.js";
 import {
   captureSave,
   isSupportedSaveVersion,
@@ -99,10 +106,14 @@ export function createContentBundle(raw: {
   readonly interiors: unknown;
   readonly rocks: unknown;
   readonly shopOffers: unknown;
+  readonly caveLayer1: unknown;
+  readonly caveMonsters: unknown;
+  readonly caveTrades: unknown;
 }): ContentBundle {
   const buildings = parseBuildings(raw.buildings);
   const rocks = parseRockLayout(raw.rocks);
   assertRockConstraints(rocks, buildings);
+  const caveEntranceCell = parseCaveEntranceCell(raw.rocks, rocks);
   return {
     balance: parseBalance(raw.balance),
     text: parseGameText(raw.strings),
@@ -111,7 +122,11 @@ export function createContentBundle(raw: {
     buildings,
     interiors: parseInteriors(raw.interiors),
     rocks,
+    caveEntranceCell,
     shopOffers: parseShopOffers(raw.shopOffers),
+    caveLayer1: cave.parseCaveLayerDef(raw.caveLayer1),
+    caveMonsters: cave.parseCaveMonsters(raw.caveMonsters),
+    caveTrades: cave.parseCaveTrades(raw.caveTrades),
   };
 }
 
@@ -399,6 +414,94 @@ export class SimWorld {
 
   public get beachShells(): readonly BeachShell[] {
     return this.state.shells.map((shell) => ({ ...shell }));
+  }
+
+  public get caveRevealed(): boolean {
+    return this.state.caveRevealed;
+  }
+
+  public get caveEntrancePending(): boolean {
+    return this.state.caveEntrancePending;
+  }
+
+  public get caveEntranceCell(): Cell {
+    return this.content.caveEntranceCell;
+  }
+
+  public get caveLayer1(): CaveLayerDef {
+    return this.content.caveLayer1;
+  }
+
+  public get caveMonsters(): readonly CaveMonsterDef[] {
+    return this.content.caveMonsters;
+  }
+
+  public get caveState(): CaveLayerState | null {
+    return this.state.caveState;
+  }
+
+  public get collectedFragments(): readonly string[] {
+    return this.state.collectedFragments;
+  }
+
+  public get caveReturnedOnce(): boolean {
+    return this.state.caveReturnedOnce;
+  }
+
+  public get merchantCaveLineSeen(): number {
+    return this.state.merchantCaveLineSeen;
+  }
+
+  public caveExitLandingCell(): Cell {
+    const entrance = this.content.caveEntranceCell;
+    const candidates: readonly Cell[] = [
+      { x: entrance.x - 1, y: entrance.y },
+      { x: entrance.x, y: entrance.y - 1 },
+      { x: entrance.x - 1, y: entrance.y - 1 },
+      TENT_DOOR_FRONT,
+    ];
+    for (const candidate of candidates) {
+      if (buildingManager.isWalkable(this.ctx, candidate)) {
+        return candidate;
+      }
+    }
+    return TENT_DOOR_FRONT;
+  }
+
+  public caveTradeOffers(): readonly CaveTradeOfferDef[] {
+    return commerce.caveTradeOffers(this.ctx);
+  }
+
+  public ownsCaveTradeResult(itemId: string): boolean {
+    return commerce.ownsCaveTradeResult(this.ctx, itemId);
+  }
+
+  public tradeOffer(offerId: string): CommandResult {
+    return commerce.tradeOffer(this.ctx, offerId);
+  }
+
+  public enterCave(): CommandResult {
+    return cave.enterCave(this.ctx);
+  }
+
+  public exitCave(): CommandResult {
+    return cave.exitCave(this.ctx);
+  }
+
+  public caveMove(dx: number, dy: number): CommandResult {
+    return cave.caveMove(this.ctx, dx, dy);
+  }
+
+  public caveHitMonster(cell: Cell): CommandResult {
+    return cave.caveHitMonster(this.ctx, cell);
+  }
+
+  public caveMineOre(cell: Cell): CommandResult {
+    return cave.caveMineOre(this.ctx, cell);
+  }
+
+  public cavePickFragment(cell: Cell): CommandResult {
+    return cave.cavePickFragment(this.ctx, cell);
   }
 
   public get staminaMax(): number {

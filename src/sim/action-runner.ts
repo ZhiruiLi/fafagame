@@ -2,7 +2,12 @@ import { advancedSites } from "./building-manager.js";
 import type { BuildingProgress, InteriorPlot } from "./buildings.js";
 import { shippingEstimatedGold } from "./commerce-and-bag.js";
 import { advanceAnimals, isMerchantDay, seasonOf, type BarnAnimal } from "./farm-rules.js";
-import { growOvernight, growPlots, sprinkle } from "./farming-actions.js";
+import {
+  growOvernight,
+  growPlots,
+  sprinkle,
+  tryRevealPendingCaveEntrance,
+} from "./farming-actions.js";
 import {
   applySave,
   captureSave,
@@ -204,6 +209,7 @@ function phaseMorningReset(
   nextShells: BeachShell[],
 ): boolean {
   const after = captureSave(ctx);
+  const wasInCave = ctx.state.placeId.startsWith("cave_");
   const next: SaveDto = {
     ...after,
     openingStay: ctx.state.restTold ? false : captured.openingStay,
@@ -226,6 +232,9 @@ function phaseMorningReset(
     shipping: nextShipping,
     rocks: remainingRocks(ctx),
     shells: nextShells,
+    caveDay: 0,
+    caveState: undefined,
+    caveReturnedOnce: Boolean(after.caveReturnedOnce) || wasInCave,
   };
 
   if (ctx.state.saveStorage !== null && !ctx.state.saveStorage.write(serializeSaveDto(next))) {
@@ -235,6 +244,7 @@ function phaseMorningReset(
   }
 
   applySave(ctx, next);
+  tryRevealPendingCaveEntrance(ctx);
   ctx.state.minuteFraction = 0;
   ctx.touch();
   return true;

@@ -1,4 +1,4 @@
-import { Color, DoubleSide, ShaderMaterial, Vector3 } from "three";
+import { Color, DoubleSide, Mesh, ShaderMaterial, Vector3, type Object3D } from "three";
 import { PALETTE } from "./palette.js";
 
 const CLAY_VERTEX_SHADER = /* glsl */ `
@@ -19,6 +19,9 @@ uniform float uWrap;
 uniform vec3 uLightDir;
 uniform vec3 uLightColor;
 uniform vec3 uAmbientColor;
+uniform float uAmbientScale;
+uniform float uLightScale;
+uniform vec3 uLightTint;
 
 varying vec3 vNormalWorld;
 varying vec3 vWorldPos;
@@ -33,8 +36,8 @@ void main() {
   float rim = pow(1.0 - clamp(dot(normal, viewDir), 0.0, 1.0), 2.4);
 
   vec3 diffuse = uAlbedo * (
-    uAmbientColor * 0.45 +
-    uLightColor * (0.15 + broad * 0.50 + crest * 0.18 + rim * 0.18)
+    uAmbientColor * 0.45 * uAmbientScale +
+    uLightColor * uLightTint * uLightScale * (0.15 + broad * 0.50 + crest * 0.18 + rim * 0.18)
   );
   gl_FragColor = vec4(diffuse, 1.0);
   #include <tonemapping_fragment>
@@ -110,7 +113,35 @@ export function createClayMaterial(colorHex: string, wrap = 0.55): ShaderMateria
       uLightDir: { value: DEFAULT_SUN_DIR.clone() },
       uLightColor: { value: new Color("#FFF3DA").multiplyScalar(1.25) },
       uAmbientColor: { value: new Color("#E2EBFF") },
+      uAmbientScale: { value: 1.0 },
+      uLightScale: { value: 1.0 },
+      uLightTint: { value: new Color("#FFFFFF") },
     },
+  });
+}
+
+export function applyClayLightingMode(root: Object3D, mode: "outdoor" | "cave"): void {
+  const ambientScale = mode === "cave" ? 0.48 : 1.0;
+  const lightScale = mode === "cave" ? 0.52 : 1.0;
+  const tintHex = mode === "cave" ? "#BFD0E0" : "#FFFFFF";
+  root.traverse((obj) => {
+    if (!(obj instanceof Mesh)) {
+      return;
+    }
+    const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of materials) {
+      if (!(mat instanceof ShaderMaterial)) {
+        continue;
+      }
+      const amb = mat.uniforms["uAmbientScale"];
+      if (amb !== undefined) amb.value = ambientScale;
+      const light = mat.uniforms["uLightScale"];
+      if (light !== undefined) light.value = lightScale;
+      const tint = mat.uniforms["uLightTint"];
+      if (tint !== undefined && tint.value instanceof Color) {
+        tint.value.set(tintHex);
+      }
+    }
   });
 }
 
