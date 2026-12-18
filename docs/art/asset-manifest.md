@@ -309,6 +309,36 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 | `public/assets/audio/sfx/sfx-fragment-pickup.ogg` | `1ch` / `0.44s` / `5.7 KB`    | `-4.44` / `-17.72` | 拾取 3 件 E1 叙事碎片轻碰陶铃微鸣；`pitchJitter: 0.02`，`gain: 0.78`，`cooldownMs: 200`，`singleInstance: true`                    |
 | `public/assets/audio/sfx/sfx-ladder-step.ogg`     | `1ch` / `0.16s` / `5.3 KB`    | `-4.42` / `-19.55` | 进出地洞旧木梯踩踏轻响（黑屏期可连播 2–3 步）；`pitchJitter: 0.04`，`gain: 0.75`，`cooldownMs: 110`，上梯可设 `playbackRate: 1.06` |
 
+---
+
+## 地洞第 2 层（窑底深层）+ 海滩漂流旧物图标与增量音频（已走 Git LFS 入库）
+
+> 对应规格：`docs/design/specs/2026-12-18-cave-layer2-design.md`、`docs/design/specs/2026-12-18-cave-layer2-lore.md`、`docs/design/specs/2026-12-18-cave-layer2-art-and-audio-brief.md`。3D 场景中的窑底深层、窑心陶矿、「学步的」、5 件新旧物摆件与 2 种地表异象使用程序化粘土模型（`MeshStandardMaterial`）。
+
+### Cave Layer 2-A. 256×256 粘土 UI 图标（7 张，Git LFS）
+
+统一规格：`256 × 256 px` 8-bit RGBA 透明底 PNG（透明区 `RGB = 0`）、主体最长边 `208 px`（四周留白 `≥ 24 px`）、`#3A2A28` 深暖褐圆润外描边、单一连通主体、零白边/色晕。
+
+| 资产路径（Git LFS）                                          | 对应物品 ID          | `items.json` `icon` 字段  | 体积 / 实测主体 (W×H)   | 用途与画面要点                                                     |
+| ------------------------------------------------------------ | -------------------- | ------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `public/assets/icons/items/icon-item-cave-kiln-core.png`     | `cave_kiln_core`     | `item-cave-kiln-core`     | `58.7 KB` / `208 × 202` | 窑心陶矿：暖赭焙烧陶块嵌入圆润暖琥珀结晶结节                       |
+| `public/assets/icons/items/icon-item-hammer-copper.png`      | `hammer_copper`      | `item-hammer-copper`      | `34.1 KB` / `194 × 208` | 铜锤：圆润原木柄配暖铜锻造锤头，与普通锤清晰区分                   |
+| `public/assets/icons/items/icon-item-relic-kiln-brick.png`   | `relic_kiln_brick`   | `item-relic-kiln-brick`   | `35.5 KB` / `208 × 192` | 窑砖（第 2 层遗物）：斜 45° 圆角小砖，侧面三层由浅到深暖赭焙烧叠层 |
+| `public/assets/icons/items/icon-item-relic-hand-mold.png`    | `relic_hand_mold`    | `item-relic-hand-mold`    | `41.9 KB` / `206 × 208` | 手模（第 2 层遗物）：浅陶方板中央圆润小人凹槽，旁列由歪到正小刻痕  |
+| `public/assets/icons/items/icon-item-relic-clay-whistle.png` | `relic_clay_whistle` | `item-relic-clay-whistle` | `28.3 KB` / `208 × 158` | 小陶哨（第 2 层遗物）：圆胖小鸟形暖赭陶哨，尾部吹口被同色泥团封住  |
+| `public/assets/icons/items/icon-item-drift-toy-boat.png`     | `drift_toy_boat`     | `item-drift-toy-boat`     | `26.3 KB` / `208 × 118` | 小木船（海滩漂流旧物）：被海水泡得发白的圆润小木船，内有两个空座位 |
+| `public/assets/icons/items/icon-item-drift-small-shoe.png`   | `drift_small_shoe`   | `item-drift-small-shoe`   | `30.2 KB` / `208 × 148` | 小布鞋（海滩漂流旧物）：单只圆头软底暖米色小布鞋，鞋底平整磨痕     |
+
+### Cave Layer 2-B. 地洞第 2 层增量 OGG Vorbis 音效（3 条，Git LFS）
+
+统一规格：`1ch` 单声道、`44.1 kHz` OGG Vorbis（`libvorbis -q:a 5`）、零削波、零 DC offset、`> 6 kHz` 能量 `0.0%`、头部静音 `< 2 ms`。
+
+| 资产路径（Git LFS）                            | 声道 / 时长 / 体积         | 峰值 / RMS (dBFS)  | 触发用途与播放建议（对齐 `src/view/audio-manager.ts`）                                       |
+| ---------------------------------------------- | -------------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
+| `public/assets/audio/sfx/sfx-seal-break.ogg`   | `1ch` / `0.54s` / `7.5 KB` | `-3.49` / `-20.56` | `caveUnsealLayer2` 成功敲开第 1 层南墙封石；`gain: 0.90`，固定音高 `1.0×`                    |
+| `public/assets/audio/sfx/sfx-toddler-hit.ogg`  | `1ch` / `0.27s` / `5.5 KB` | `-3.79` / `-16.92` | `caveHitMonster` 击中「学步的」；`gain: 0.85`，受击 `pitchJitter: 0.04`，击倒音高偏移 `-0.1` |
+| `public/assets/audio/sfx/sfx-toddler-step.ogg` | `1ch` / `0.40s` / `6.4 KB` | `-4.28` / `-19.75` | 「学步的」`monsterStride` 直线迈 2 格；`gain: 0.72`，`pitchJitter: 0.05`，`cooldownMs: 180`  |
+
 ## 单项资产交付自检清单（供生成 AI 逐项核对）
 
 每产出一批资产，请在交付前完成以下 6 条核验：
