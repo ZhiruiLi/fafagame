@@ -1,4 +1,5 @@
 import {
+  daysUntilNextMerchant,
   findBehavior,
   formatText,
   type BuildingKind,
@@ -24,6 +25,7 @@ export enum ModalKind {
   None = "None",
   Bag = "Bag",
   Shop = "Shop",
+  Shipping = "Shipping",
 }
 
 export interface ModalCallbacks {
@@ -37,6 +39,10 @@ export interface ModalCallbacks {
   onUnequipPack(): void;
   onBuy(itemId: string): void;
   onSell(itemId: string, count: number): void;
+  onShippingDeposit(bagSlot: number, count: number): void;
+  onShippingWithdraw(shippingIndex: number, count: number): void;
+  onShippingDepositAll(): void;
+  onUiClick?(): void;
   onBuild(kind: BuildingKind): void;
   onCancelBuild(id: string): void;
   onMoveBuild(id: string): void;
@@ -75,6 +81,10 @@ export class ModalLayer {
   public openShop(world: SimWorld): void {
     this.shopScrollY = 0;
     this.open(ModalKind.Shop, world);
+  }
+
+  public openShipping(world: SimWorld): void {
+    this.open(ModalKind.Shipping, world);
   }
 
   public refreshActive(world: SimWorld): void {
@@ -175,6 +185,21 @@ export class ModalLayer {
         pressedRegionId,
         nowSec,
       );
+    } else if (this.activeKind === ModalKind.Shipping) {
+      tooltip.setCursorStack(null, 0);
+      this.drawShippingWindow(
+        ctx,
+        assets,
+        skins,
+        hits,
+        tooltip,
+        world,
+        logicalW,
+        logicalH,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+      );
     } else {
       tooltip.setCursorStack(null, 0);
       tooltip.clearIfOwner("modal");
@@ -195,7 +220,8 @@ export class ModalLayer {
 
   private open(kind: ModalKind, world: SimWorld): void {
     this.activeKind = kind;
-    if (kind === ModalKind.Shop) {
+    this.callbacks.onUiClick?.();
+    if (kind === ModalKind.Shop || kind === ModalKind.Shipping) {
       this.heldSlot = null;
     } else {
       this.sanitizeHeldSlot(world);
@@ -349,6 +375,7 @@ export class ModalLayer {
         rect,
         def,
         count: stack?.count ?? 0,
+        quality: stack?.quality,
         keyHint: String(i + 1),
         selected: i === world.selectedSlot,
         ghosted: this.heldSlot === i,
@@ -371,7 +398,7 @@ export class ModalLayer {
       if (hovered && !hoveredAny) {
         hoveredAny = true;
         if (def !== null && stack !== null) {
-          tooltip.showItem("modal", world, def, stack.count);
+          tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal");
         } else {
           tooltip.clearIfOwner("modal");
         }
@@ -408,6 +435,7 @@ export class ModalLayer {
         rect,
         def,
         count: stack?.count ?? 0,
+        quality: stack?.quality,
         locked,
         ghosted: this.heldSlot === slotIdx,
         hovered,
@@ -433,7 +461,7 @@ export class ModalLayer {
         if (locked) {
           tooltip.showText("modal", p.bagExtraRow, p.bagLockedHint);
         } else if (def !== null && stack !== null) {
-          tooltip.showItem("modal", world, def, stack.count);
+          tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal");
         } else {
           tooltip.clearIfOwner("modal");
         }
@@ -526,6 +554,301 @@ export class ModalLayer {
     } else {
       tooltip.setCursorStack(null, 0);
     }
+  }
+
+  private drawShippingWindow(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetCache,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    tooltip: ItemTooltipOverlay,
+    world: SimWorld,
+    logicalW: number,
+    logicalH: number,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+  ): void {
+    const t = world.text;
+    const p = t.prompts;
+    const shipping = world.shippingSlots();
+    const capacity = world.shippingCapacity();
+    const displayShippingSlots = Math.max(capacity, shipping.length);
+    const shippingRows = Math.max(2, Math.ceil(displayShippingSlots / 6));
+    const bagRows = Math.max(2, Math.ceil(Math.max(12, world.bag.capacity) / 6));
+
+    const pad = 22;
+    const gridW = 6 * 64 + 5 * 6;
+    const winW = gridW + pad * 2;
+    const winH = 128 + shippingRows * 70 + 36 + bagRows * 70 + 60;
+    const winX = Math.round((logicalW - winW) * 0.5);
+    const winY = Math.round((logicalH - winH) * 0.5);
+    const winRect: Rect = { x: winX, y: winY, width: winW, height: winH };
+
+    skins.drawWindowPanel(ctx, winRect);
+    hits.add({ id: "shipping-window", rect: winRect, cursor: "default" });
+
+    let curY = winY + pad;
+
+    ctx.drawImage(assets.getImage(iconToImageKey(IconKind.Coin)), winX + pad, curY + 2, 24, 24);
+    ctx.font = uiFont(21, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("出货箱", winX + pad + 30, curY + 14);
+
+    const closeLabel = `${t.close} [${p.keyClose}]`;
+    ctx.font = uiFont(14, 600);
+    const closeW = Math.ceil(ctx.measureText(closeLabel).width + 24);
+    const closeRect: Rect = {
+      x: winX + winW - pad - closeW,
+      y: curY,
+      width: closeW,
+      height: 30,
+    };
+    skins.drawButton(ctx, closeRect, closeLabel, {
+      primary: false,
+      hovered: pointInRect(pointerX, pointerY, closeRect),
+      pressed: pressedRegionId === "shipping-close",
+      fontSize: 14,
+    });
+    hits.add({
+      id: "shipping-close",
+      rect: closeRect,
+      cursor: "pointer",
+      onLeftClick: () => {
+        this.callbacks.onUiClick?.();
+        this.close();
+      },
+    });
+
+    const estGold = world.shippingEstimatedGold();
+    const estText = `预计结账：${estGold} 金`;
+    ctx.font = uiFont(15, 700);
+    const estPillW = Math.ceil(ctx.measureText(estText).width + 24);
+    const estRect: Rect = {
+      x: closeRect.x - 10 - estPillW,
+      y: curY + 1,
+      width: estPillW,
+      height: 28,
+    };
+    drawPill(ctx, estRect, "#FFF1CF", "#E0B861", 1, 999);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "center";
+    ctx.fillText(estText, estRect.x + estPillW * 0.5, estRect.y + 14);
+
+    curY += 34;
+    const daysLeft = daysUntilNextMerchant(world.day);
+    const countdown = daysLeft === 1 ? "明晨结账" : `距结账还剩 ${daysLeft} 天`;
+    ctx.font = uiFont(12, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(`商人日（周一/三/五）清晨结账 · ${countdown}`, winX + pad, curY);
+
+    curY += 22;
+    ctx.fillStyle = "#DECBB0";
+    ctx.fillRect(winX + pad, curY, winW - pad * 2, 2);
+    curY += 10;
+
+    const gridX = winX + pad;
+    ctx.font = uiFont(13, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(`出货箱（${shipping.length}/${capacity}）`, gridX, curY);
+    curY += 22;
+
+    let hoveredAny = false;
+    const shippingSlotCount = shippingRows * 6;
+    for (let i = 0; i < shippingSlotCount; i += 1) {
+      const col = i % 6;
+      const row = Math.trunc(i / 6);
+      const rect: Rect = {
+        x: gridX + col * 70,
+        y: curY + row * 70,
+        width: 64,
+        height: 64,
+      };
+      const entry = shipping[i] ?? null;
+      const def = entry !== null ? world.catalog.find(entry.id) : null;
+      const id = `ship-bin-${i}`;
+      const hovered = pointInRect(pointerX, pointerY, rect);
+
+      drawItemSlot(ctx, assets, skins, {
+        rect,
+        def,
+        count: entry?.count ?? 0,
+        quality: entry?.quality,
+        hovered: entry !== null && hovered,
+        pressed: pressedRegionId === id,
+      });
+
+      if (entry !== null) {
+        hits.add({
+          id,
+          rect,
+          cursor: "pointer",
+          onLeftClick: () => {
+            this.callbacks.onShippingWithdraw(i, entry.count);
+          },
+          onRightClick: () => {
+            this.callbacks.onShippingWithdraw(i, 1);
+          },
+        });
+      }
+
+      if (hovered && !hoveredAny) {
+        hoveredAny = true;
+        if (def !== null && entry !== null) {
+          tooltip.showItem("modal", world, def, entry.count, "", entry.quality, true);
+        } else {
+          tooltip.clearIfOwner("modal");
+        }
+      }
+    }
+
+    curY += shippingRows * 70 + 8;
+    ctx.fillStyle = "#DECBB0";
+    ctx.fillRect(winX + pad, curY, winW - pad * 2, 2);
+    curY += 10;
+
+    ctx.font = uiFont(13, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(p.bagTitle, gridX, curY);
+    curY += 22;
+
+    const totalBagSlots = bagRows * 6;
+    for (let i = 0; i < totalBagSlots; i += 1) {
+      const col = i % 6;
+      const row = Math.trunc(i / 6);
+      const rect: Rect = {
+        x: gridX + col * 70,
+        y: curY + row * 70,
+        width: 64,
+        height: 64,
+      };
+      const locked = i >= world.bag.capacity;
+      const stack = locked ? null : world.bag.slot(i);
+      const def = stack !== null ? world.catalog.find(stack.id) : null;
+      const sellable = stack !== null && world.sellPrice(stack.id) > 0;
+      const id = `ship-bag-${i}`;
+      const hovered = pointInRect(pointerX, pointerY, rect);
+
+      drawItemSlot(ctx, assets, skins, {
+        rect,
+        def,
+        count: stack?.count ?? 0,
+        quality: stack?.quality,
+        keyHint: i < world.hotbarSlots ? String(i + 1) : "",
+        locked,
+        ghosted: stack !== null && !sellable,
+        hovered: !locked && sellable && hovered,
+        pressed: sellable && pressedRegionId === id,
+      });
+
+      if (!locked && stack !== null) {
+        hits.add({
+          id,
+          rect,
+          cursor: sellable ? "pointer" : "default",
+          onLeftClick: () => {
+            this.callbacks.onShippingDeposit(i, stack.count);
+          },
+          onRightClick: () => {
+            this.callbacks.onShippingDeposit(i, 1);
+          },
+        });
+      }
+
+      if (hovered && !hoveredAny) {
+        hoveredAny = true;
+        if (locked) {
+          tooltip.showText("modal", p.bagExtraRow, p.bagLockedHint);
+        } else if (def !== null && stack !== null) {
+          if (sellable) {
+            tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal", true);
+          } else {
+            tooltip.showText("modal", def.name, "不可出货");
+          }
+        } else {
+          tooltip.clearIfOwner("modal");
+        }
+      }
+    }
+
+    const footerDividerY = curY + bagRows * 70 + 2;
+    ctx.fillStyle = "#DECBB0";
+    ctx.fillRect(winX + pad, footerDividerY, winW - pad * 2, 2);
+
+    const footerY = footerDividerY + 12;
+    ctx.font = uiFont(12, 600);
+    ctx.fillStyle = UI_COLORS.inkMuted;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText("左键 整组 · 右键 1 个", gridX, footerY + 17);
+
+    const depositAllEnabled = this.canDepositAnyPureSellable(world);
+    const depositAllLabel = "一键放入可售物";
+    ctx.font = uiFont(14, 600);
+    const depositAllW = Math.ceil(ctx.measureText(depositAllLabel).width + 28);
+    const depositAllRect: Rect = {
+      x: winX + winW - pad - depositAllW,
+      y: footerY,
+      width: depositAllW,
+      height: 34,
+    };
+    skins.drawButton(ctx, depositAllRect, depositAllLabel, {
+      primary: true,
+      hovered: depositAllEnabled && pointInRect(pointerX, pointerY, depositAllRect),
+      pressed: depositAllEnabled && pressedRegionId === "shipping-deposit-all",
+      disabled: !depositAllEnabled,
+      fontSize: 14,
+    });
+    if (depositAllEnabled) {
+      hits.add({
+        id: "shipping-deposit-all",
+        rect: depositAllRect,
+        cursor: "pointer",
+        onLeftClick: () => {
+          this.callbacks.onShippingDepositAll();
+        },
+      });
+    }
+
+    if (!hoveredAny) {
+      tooltip.clearIfOwner("modal");
+    }
+  }
+
+  private canDepositAnyPureSellable(world: SimWorld): boolean {
+    const shipping = world.shippingSlots();
+    const hasSpace = shipping.length < world.shippingCapacity();
+    for (let i = 0; i < world.bag.capacity; i += 1) {
+      const stack = world.bag.slot(i);
+      if (stack === null || world.sellPrice(stack.id) <= 0) {
+        continue;
+      }
+      const def = world.catalog.find(stack.id);
+      if (def === null || findBehavior(def, "food") !== null) {
+        continue;
+      }
+      if (hasSpace) {
+        return true;
+      }
+      const quality = stack.quality ?? "normal";
+      if (
+        shipping.some(
+          (entry) =>
+            entry.id === stack.id && entry.quality === quality && entry.count < def.maxStack,
+        )
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private drawShopWindow(

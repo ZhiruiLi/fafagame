@@ -1,4 +1,11 @@
-import { findBehavior, formatText, type ItemDef, type SimWorld } from "../../sim/index.js";
+import {
+  findBehavior,
+  formatText,
+  qualityPrice,
+  type ItemDef,
+  type ItemQuality,
+  type SimWorld,
+} from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { iconToImageKey, resolveItemIcon } from "./ui-icon.js";
 import {
@@ -10,12 +17,27 @@ import {
   wrapTextLines,
 } from "./ui-theme.js";
 
-export function describeItemBehaviors(world: SimWorld, def: ItemDef): readonly string[] {
+export function qualityLabel(quality: ItemQuality): string {
+  switch (quality) {
+    case "silver":
+      return "银星";
+    case "gold":
+      return "金星";
+    case "iridium":
+      return "铱星";
+    case "normal":
+      return "";
+  }
+}
+
+export function describeItemBehaviors(
+  world: SimWorld,
+  def: ItemDef,
+  quality: ItemQuality = "normal",
+  subtotalCount = 0,
+): readonly string[] {
   const p = world.text.prompts;
   const lines: string[] = [];
-  if (findBehavior(def, "tool") !== null) {
-    lines.push(p.behaviorTool);
-  }
   const seed = findBehavior(def, "seed");
   const crop = seed !== null ? world.catalog.findCrop(seed.crop) : null;
   if (crop !== null) {
@@ -35,18 +57,13 @@ export function describeItemBehaviors(world: SimWorld, def: ItemDef): readonly s
   }
   const sell = findBehavior(def, "sellable");
   if (sell !== null) {
-    lines.push(formatText(p.behaviorSell, sell.price));
+    const unit = qualityPrice(sell.price, quality);
+    lines.push(formatText(p.behaviorSell, unit));
+    if (subtotalCount > 1) {
+      lines.push(`小计 ${unit * subtotalCount} 金`);
+    }
   }
   return lines;
-}
-
-function defaultActionHint(world: SimWorld, def: ItemDef): string {
-  const p = world.text.prompts;
-  if (findBehavior(def, "food") !== null) return p.hintEat;
-  if (findBehavior(def, "backpack") !== null) return p.hintEquip;
-  if (findBehavior(def, "seed") !== null) return p.hintPlant;
-  if (findBehavior(def, "tool") !== null) return p.hintTool;
-  return "";
 }
 
 interface TooltipContent {
@@ -67,14 +84,17 @@ export class ItemTooltipOverlay {
     world: SimWorld,
     def: ItemDef,
     count: number,
-    actionHint?: string,
+    actionHint = "",
+    quality: ItemQuality = "normal",
+    showSubtotal = false,
   ): void {
+    const qLabel = qualityLabel(quality);
     this.content = {
       owner,
-      title: def.name,
+      title: qLabel.length > 0 ? `${def.name}（${qLabel}）` : def.name,
       countText: count > 1 ? `×${count}` : "",
-      body: describeItemBehaviors(world, def).join("\n"),
-      hint: actionHint ?? defaultActionHint(world, def),
+      body: describeItemBehaviors(world, def, quality, showSubtotal ? count : 0).join("\n"),
+      hint: actionHint,
     };
   }
 

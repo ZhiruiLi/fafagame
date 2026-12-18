@@ -58,6 +58,7 @@ export interface DoorTickHooks {
   readonly showFailure: (reason: RejectReason) => void;
   readonly syncPoseToSim: () => void;
   readonly onEnterInside: () => void;
+  readonly onDoorTransition?: () => void;
 }
 
 export class AreaDirector implements InteriorRoomHost {
@@ -336,6 +337,7 @@ export class AreaDirector implements InteriorRoomHost {
         return;
       }
       this.doorArmed = false;
+      hooks.onDoorTransition?.();
       hooks.shadeThen(() => {
         const entered = world.enterBuilding(door.id);
         if (!entered.ok) {
@@ -358,6 +360,7 @@ export class AreaDirector implements InteriorRoomHost {
       return;
     }
     this.doorArmed = false;
+    hooks.onDoorTransition?.();
     hooks.shadeThen(() => {
       if (!world.exitBuilding().ok) {
         return;

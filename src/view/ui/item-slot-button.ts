@@ -1,4 +1,4 @@
-import type { ItemDef } from "../../sim/index.js";
+import type { ItemDef, ItemQuality } from "../../sim/index.js";
 import type { AssetCache, UiImageKey } from "../asset-cache.js";
 import { IconKind, iconToImageKey, resolveItemIcon } from "./ui-icon.js";
 import { UI_COLORS, drawOutlinedText, uiFont, type Rect, type UiSkinCache } from "./ui-theme.js";
@@ -7,6 +7,7 @@ export interface SlotDrawOptions {
   readonly rect: Rect;
   readonly def: ItemDef | null;
   readonly count: number;
+  readonly quality?: ItemQuality | undefined;
   readonly keyHint?: string;
   readonly emptySilhouette?: IconKind;
   readonly selected?: boolean;
@@ -27,6 +28,7 @@ export function drawItemSlot(
     rect,
     def,
     count,
+    quality,
     keyHint = "",
     emptySilhouette,
     selected = false,
@@ -155,6 +157,23 @@ export function drawItemSlot(
         "top",
       );
     }
+  }
+
+  if (hasItem && quality !== undefined && quality !== "normal") {
+    const badgeColor =
+      quality === "silver" ? "#DCE4EE" : quality === "gold" ? "#F5C742" : "#B975F5";
+    drawOutlinedText(
+      ctx,
+      "★",
+      drawRect.x + 8,
+      drawRect.y + drawRect.height - 6,
+      uiFont(13, 700),
+      badgeColor,
+      UI_COLORS.ink,
+      3,
+      "left",
+      "bottom",
+    );
   }
 
   if (hasItem && count > 1) {

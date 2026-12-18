@@ -28,6 +28,8 @@ export interface HudCallbacks {
   onQuickUseSlot(index: number): void;
   onHandSlotClicked(): void;
   onBagRequested(): void;
+  isMuted(): boolean;
+  onToggleMute(): void;
 }
 
 const STAMINA_BAR_HEIGHT = 50;
@@ -108,7 +110,19 @@ export class HudView {
       ctx.globalAlpha = 0.52;
     }
 
-    this.drawTopRightCluster(ctx, assets, world, logicalW, nowSec);
+    this.drawTopRightCluster(
+      ctx,
+      assets,
+      hits,
+      tooltip,
+      world,
+      logicalW,
+      pointerX,
+      pointerY,
+      pressedRegionId,
+      dimmedByOverlay,
+      nowSec,
+    );
 
     let hotbarRect: Rect | null = null;
     if (!hideHotbar) {
@@ -144,8 +158,14 @@ export class HudView {
   private drawTopRightCluster(
     ctx: CanvasRenderingContext2D,
     assets: AssetCache,
+    hits: HitRegionRegistry,
+    tooltip: ItemTooltipOverlay,
     world: SimWorld,
     logicalW: number,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+    blocked: boolean,
     nowSec: number,
   ): void {
     const t = world.text;
@@ -174,6 +194,46 @@ export class HudView {
     const cardH = 44;
     const cardX = logicalW - 16 - cardW;
     const cardY = 14;
+
+    const muteSize = 40;
+    const muteRect: Rect = {
+      x: cardX - 8 - muteSize,
+      y: cardY + Math.round((cardH - muteSize) * 0.5),
+      width: muteSize,
+      height: muteSize,
+    };
+    const muted = this.callbacks.isMuted();
+    const muteHovered = !blocked && pointInRect(pointerX, pointerY, muteRect);
+    const mutePressed = pressedRegionId === "hud-mute";
+    drawCard(ctx, muteRect, {
+      bg: mutePressed
+        ? "rgba(25, 56, 62, 0.98)"
+        : muteHovered
+          ? "rgba(50, 96, 105, 0.98)"
+          : "rgba(37, 78, 85, 0.95)",
+      border: muteHovered ? "#E7CFA0" : "#BCA576",
+      borderWidth: 2,
+      radius: 12,
+      shadow: true,
+    });
+    drawSpeakerIcon(ctx, muteRect, muted);
+    if (!blocked) {
+      hits.add({
+        id: "hud-mute",
+        rect: muteRect,
+        cursor: "pointer",
+        onLeftClick: () => {
+          this.callbacks.onToggleMute();
+        },
+      });
+      if (muteHovered) {
+        tooltip.showText("hud-mute", muted ? "声音：已静音" : "声音：开启");
+      } else {
+        tooltip.clearIfOwner("hud-mute");
+      }
+    } else {
+      tooltip.clearIfOwner("hud-mute");
+    }
 
     drawCard(
       ctx,
@@ -314,6 +374,7 @@ export class HudView {
             rect,
             def,
             count: stack?.count ?? 0,
+            quality: stack?.quality,
             keyHint: String(i + 1),
             selected: i === world.selectedSlot,
             hovered,
@@ -337,7 +398,7 @@ export class HudView {
           if (hovered && !hoverState.matched) {
             hoverState.matched = true;
             if (def !== null && stack !== null) {
-              tooltip.showItem("hud", world, def, stack.count);
+              tooltip.showItem("hud", world, def, stack.count, "", stack.quality ?? "normal");
             } else {
               tooltip.clearIfOwner("hud");
             }
@@ -382,6 +443,7 @@ export class HudView {
           rect: handRect,
           def: heldDef,
           count: heldStack?.count ?? 0,
+          quality: heldStack?.quality,
           keyHint: p.heldPrefix,
           emptySilhouette: IconKind.Hand,
           selected: heldDef !== null,
@@ -408,9 +470,9 @@ export class HudView {
     if (handHovered && !hoverState.matched) {
       hoverState.matched = true;
       if (heldDef !== null && heldStack !== null) {
-        tooltip.showItem("hud", world, heldDef, heldStack.count);
+        tooltip.showItem("hud", world, heldDef, heldStack.count, "", heldStack.quality ?? "normal");
       } else {
-        tooltip.showText("hud", `${p.heldPrefix}：${p.emptyHands}`, p.heldEmptyHint);
+        tooltip.showText("hud", p.emptyHands);
       }
     }
 
@@ -533,24 +595,31 @@ export class HudView {
     hotbarRect: Rect,
     nowSec: number,
   ): void {
-    const p = world.text.prompts;
     const heldStack = world.heldStack;
     const heldDef = world.heldDef;
+    if (heldDef === null || heldStack === null) {
+      return;
+    }
+    const remain = this.heldFlashUntil - nowSec;
+    if (remain <= 0) {
+      return;
+    }
+
+    const p = world.text.prompts;
     const text =
-      heldDef !== null && heldStack !== null
-        ? heldStack.count > 1
-          ? `${p.heldPrefix}：${heldDef.name} ×${heldStack.count}`
-          : `${p.heldPrefix}：${heldDef.name}`
-        : `${p.heldPrefix}：${p.emptyHands}`;
+      heldStack.count > 1
+        ? `${p.heldPrefix}：${heldDef.name} ×${heldStack.count}`
+        : `${p.heldPrefix}：${heldDef.name}`;
 
     ctx.font = uiFont(13, 600);
     const width = Math.ceil(ctx.measureText(text).width + 24);
     const height = 26;
     const x = Math.round(hotbarRect.x + (hotbarRect.width - width) * 0.5);
     const y = Math.round(hotbarRect.y - height - 8);
+    const fade = Math.min(1, remain / 0.35);
 
     ctx.save();
-    ctx.globalAlpha *= this.heldFlashUntil > nowSec ? 1 : 0.88;
+    ctx.globalAlpha *= fade;
     drawPill(ctx, { x, y, width, height }, "rgba(61, 43, 36, 0.88)", "#8A6B57", 1, 10);
     ctx.font = uiFont(13, 600);
     ctx.fillStyle = UI_COLORS.creamText;
@@ -611,7 +680,7 @@ export class HudView {
       this.seenSelected = world.selectedSlot;
       this.seenSlots = slots;
       this.statsReady = true;
-      this.heldFlashUntil = nowSec + 2.0;
+      this.heldFlashUntil = world.heldDef !== null ? nowSec + 1.5 : 0;
       return;
     }
 
@@ -627,8 +696,8 @@ export class HudView {
     if (slots !== this.seenSlots) {
       this.cue(HudCue.Hotbar, false, true, nowSec);
     }
-    if (world.selectedSlot !== this.seenSelected || slots !== this.seenSlots) {
-      this.heldFlashUntil = nowSec + 1.8;
+    if (world.selectedSlot !== this.seenSelected) {
+      this.heldFlashUntil = world.heldDef !== null ? nowSec + 1.5 : 0;
     }
 
     this.seenStamina = world.stamina;
@@ -679,4 +748,44 @@ function slotSignature(world: SimWorld): string {
     parts.push(slot === null ? "-" : `${slot.id}:${slot.count}`);
   }
   return `${parts.join("|")}@${world.equippedPackId ?? ""}`;
+}
+
+function drawSpeakerIcon(ctx: CanvasRenderingContext2D, rect: Rect, muted: boolean): void {
+  const cx = rect.x + rect.width * 0.5;
+  const cy = rect.y + rect.height * 0.5;
+  ctx.save();
+  ctx.fillStyle = muted ? "#BFAEA2" : UI_COLORS.creamText;
+  ctx.strokeStyle = muted ? "#BFAEA2" : UI_COLORS.creamText;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  ctx.beginPath();
+  ctx.moveTo(cx - 9, cy - 4);
+  ctx.lineTo(cx - 4, cy - 4);
+  ctx.lineTo(cx + 2, cy - 9);
+  ctx.lineTo(cx + 2, cy + 9);
+  ctx.lineTo(cx - 4, cy + 4);
+  ctx.lineTo(cx - 9, cy + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  if (muted) {
+    ctx.strokeStyle = "#E87A64";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx + 5, cy - 5);
+    ctx.lineTo(cx + 12, cy + 5);
+    ctx.moveTo(cx + 12, cy - 5);
+    ctx.lineTo(cx + 5, cy + 5);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.arc(cx + 3, cy, 4.5, -0.7, 0.7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx + 3, cy, 8.2, -0.72, 0.72);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
