@@ -1,4 +1,5 @@
 import { Group, Vector3, type Object3D } from "three";
+import { replaceInteriorExitWithCutaway } from "./building-scene.js";
 import { boxFromCenter, type BoxCollider2D } from "./collision.js";
 
 export class TentInterior {
@@ -11,6 +12,7 @@ export class TentInterior {
   public readonly colliders: readonly BoxCollider2D[];
 
   constructor(model: Object3D) {
+    replaceInteriorExitWithCutaway(model);
     this.root.name = "TentInterior";
     this.root.position.copy(TentInterior.origin);
     this.root.visible = false;
