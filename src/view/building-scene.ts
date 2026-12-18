@@ -148,8 +148,28 @@ export function doorWorld(def: BuildingDef, anchor: Cell): Vector3 {
   return new Vector3(door.x + 0.5, 0, SimWorld.height - door.y - 0.5);
 }
 
-export function crossedIntoDoor(playerX: number, playerZ: number, door: Vector3): boolean {
-  return Math.abs(playerX - door.x) < 0.28 && playerZ > door.z + 0.08 && playerZ < door.z + 0.48;
+export function singleDepthBackWall(door: Vector3): BoxCollider2D {
+  return boxFromCenter(door.x, door.z - 0.5, 0.55, 0.12);
+}
+
+export function doorOutsidePoint(def: BuildingDef, anchor: Cell): Vector3 {
+  const door = doorWorld(def, anchor);
+  return new Vector3(door.x, 0, def.depth === 1 ? door.z + 1 : door.z - 1);
+}
+
+export function crossedIntoDoor(
+  playerX: number,
+  playerZ: number,
+  door: Vector3,
+  entersNorthward = false,
+): boolean {
+  if (Math.abs(playerX - door.x) >= 0.28) {
+    return false;
+  }
+  if (entersNorthward) {
+    return playerZ < door.z - 0.08 && playerZ > door.z - 0.45;
+  }
+  return playerZ > door.z + 0.08 && playerZ < door.z + 0.48;
 }
 
 export function standingInDoor(playerX: number, playerZ: number, door: Vector3): boolean {
