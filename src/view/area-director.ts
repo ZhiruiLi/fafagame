@@ -1,10 +1,20 @@
-import { Vector3, type Group, type Object3D, type OrthographicCamera, type Scene } from "three";
+import {
+  Box3,
+  Vector3,
+  type Group,
+  type Object3D,
+  type OrthographicCamera,
+  type Scene,
+} from "three";
 import {
   SimWorld,
+  doorFrontCell,
   type BuildingKind,
+  type Cell,
   type ContentBundle,
   type RejectReason,
 } from "../sim/index.js";
+import { BuildCameraController } from "./build-camera.js";
 import {
   RoomInterior,
   clayInterior,
@@ -13,7 +23,7 @@ import {
   doorWorld,
   interiorKey,
 } from "./building-scene.js";
-import { resolveCircleMove, type BoxCollider2D } from "./collision.js";
+import { findSafeUnstuckPosition, resolveCircleMove, type BoxCollider2D } from "./collision.js";
 import type { PropFactory } from "./props.js";
 import { TentInterior } from "./tent-interior.js";
 import { CAMERA_PITCH_RAD, MOVE_SPEED, PLAYER_RADIUS, cellCenter } from "./world-coords.js";
@@ -68,6 +78,7 @@ export class AreaDirector implements InteriorRoomHost {
   private readonly interior: TentInterior;
   private readonly rooms = new Map<string, RoomInterior>();
   private readonly registeredAreas = new Map<string, AreaSceneAdapter>();
+  private readonly buildCamera = new BuildCameraController();
 
   private houseRoom: RoomInterior | null = null;
   private doorArmed = true;
@@ -291,9 +302,90 @@ export class AreaDirector implements InteriorRoomHost {
     const focus = playerNode.position.clone().add(new Vector3(0, 0.55, 0));
     const location = world?.location ?? "outdoors";
     const adapter = this.resolveAdapter(world, location);
-    adapter?.clampCameraFocus?.(focus, camera.right, camera.top, CAMERA_PITCH_RAD);
+    this.buildCamera.snapTo(focus, (target) => {
+      adapter?.clampCameraFocus?.(target, camera.right, camera.top, CAMERA_PITCH_RAD);
+    });
+    this.applyCameraFocus(this.buildCamera.currentFocus, camera);
+  }
+
+  public updateCamera(
+    world: SimWorld | null,
+    playerNode: Object3D,
+    camera: OrthographicCamera,
+    layoutActive: boolean,
+    pressedKeys: ReadonlySet<string>,
+    deltaSec: number,
+  ): void {
+    const playerFocus = playerNode.position.clone().add(new Vector3(0, 0.55, 0));
+    const location = world?.location ?? "outdoors";
+    const indoors = location !== "outdoors";
+    const adapter = this.resolveAdapter(world, location);
+    let indoorCenter: Vector3 | undefined;
+    if (indoors && layoutActive && adapter !== null) {
+      adapter.root.updateWorldMatrix(true, true);
+      const bounds = new Box3().setFromObject(adapter.root);
+      if (!bounds.isEmpty()) {
+        const center = bounds.getCenter(new Vector3());
+        indoorCenter = new Vector3(center.x, 0.55, center.z);
+      }
+    }
+    const focus = this.buildCamera.step({
+      layoutActive,
+      indoors,
+      playerFocus,
+      pressedKeys,
+      deltaSec,
+      clampFocus: (target) => {
+        adapter?.clampCameraFocus?.(target, camera.right, camera.top, CAMERA_PITCH_RAD);
+      },
+      indoorCenter,
+    });
+    this.applyCameraFocus(focus, camera);
+  }
+
+  public ensurePlayerSafe(
+    world: SimWorld,
+    playerNode: Object3D,
+    syncPoseToSim: () => void,
+    preferredBuilding?: { readonly kind: BuildingKind; readonly anchor: Cell },
+  ): boolean {
+    if (world.location !== "outdoors") {
+      return false;
+    }
+    const colliders = this.activeColliders(world);
+    const preferredPoints: { readonly x: number; readonly z: number }[] = [];
+    if (preferredBuilding !== undefined) {
+      const def = this.content.buildings.find((entry) => entry.id === preferredBuilding.kind);
+      if (def !== undefined) {
+        const outside = doorOutsidePoint(def, preferredBuilding.anchor);
+        preferredPoints.push({ x: outside.x, z: outside.z });
+        const front = cellCenter(doorFrontCell(def, preferredBuilding.anchor));
+        preferredPoints.push({ x: front.x, z: front.z });
+      }
+    }
+    const safe = findSafeUnstuckPosition({
+      x: playerNode.position.x,
+      z: playerNode.position.z,
+      radius: PLAYER_RADIUS,
+      colliders,
+      mapWidth: SimWorld.width,
+      mapHeight: SimWorld.height,
+      preferredPoints,
+      isWalkableCell: (cx, cy) => world.isWalkable({ x: cx, y: cy }),
+    });
+    if (safe === null) {
+      return false;
+    }
+    playerNode.position.x = safe.x;
+    playerNode.position.z = safe.z;
+    syncPoseToSim();
+    return true;
+  }
+
+  private applyCameraFocus(focus: Vector3, camera: OrthographicCamera): void {
     const localZ = new Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
     camera.position.copy(focus).addScaledVector(localZ, 18);
+    camera.updateMatrixWorld();
   }
 
   public doorUnder(world: SimWorld, pos: Vector3): DoorCandidate | null {
@@ -391,6 +483,7 @@ export class AreaDirector implements InteriorRoomHost {
     }
     playerNode.rotation.set(0, Math.PI, 0);
     syncPoseToSim();
+    this.buildCamera.invalidate();
     this.applyVisibility(world, onEnterInside);
   }
 
@@ -415,6 +508,7 @@ export class AreaDirector implements InteriorRoomHost {
     }
     playerNode.rotation.set(0, 0, 0);
     syncPoseToSim();
+    this.buildCamera.invalidate();
     this.applyVisibility(world, onEnterInside);
   }
 
