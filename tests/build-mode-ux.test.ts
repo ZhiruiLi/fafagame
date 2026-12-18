@@ -397,4 +397,136 @@ describe("interior south cutaway exit", () => {
     expect(tent.root.getObjectByName("ExitTrimWest")).toBeDefined();
     expect(tent.root.getObjectByName("ExitTrimEast")).toBeDefined();
   });
+
+  it("enforces identical low south cutaway exits and colliders across all 5 interior classes", () => {
+    const buildMockInterior = (width: number, depth: number): Group => {
+      const root = new Group();
+      const body = new Mesh(
+        new BoxGeometry(width, 1.7, depth),
+        new MeshStandardMaterial({ color: "#D9C3A3" }),
+      );
+      body.name = "Body";
+      body.position.set(0, 0.85, 0);
+      root.add(body);
+
+      const tallDoor = new Mesh(
+        new BoxGeometry(1.22, 1.53, 0.83),
+        new MeshStandardMaterial({ color: "#1A1412" }),
+      );
+      tallDoor.name = "Exit";
+      tallDoor.position.set(0, 0.765, depth * 0.5 - 0.42);
+      root.add(tallDoor);
+      return root;
+    };
+
+    const assertCutawayGeometry = (root: Group): void => {
+      root.updateWorldMatrix(true, true);
+      const exitNode = root.getObjectByName("Exit");
+      expect(exitNode).toBeDefined();
+      expect(exitNode?.userData["cutawayExit"]).toBe(true);
+
+      const exitBounds = new Box3().setFromObject(exitNode ?? root);
+      expect(exitBounds.max.y).toBeLessThanOrEqual(INTERIOR_SOUTH_WALL_HEIGHT + 0.01);
+
+      const trimWest = root.getObjectByName("ExitTrimWest");
+      const trimEast = root.getObjectByName("ExitTrimEast");
+      expect(trimWest).toBeDefined();
+      expect(trimEast).toBeDefined();
+      expect(new Box3().setFromObject(trimWest ?? root).max.y).toBeCloseTo(
+        INTERIOR_SOUTH_WALL_HEIGHT,
+        2,
+      );
+      expect(new Box3().setFromObject(trimEast ?? root).max.y).toBeCloseTo(
+        INTERIOR_SOUTH_WALL_HEIGHT,
+        2,
+      );
+
+      const threshold = root.getObjectByName("ExitThreshold");
+      const welcomeMat = root.getObjectByName("ExitMat");
+      const matInlay = root.getObjectByName("ExitMatInlay");
+      expect(threshold).toBeDefined();
+      expect(welcomeMat).toBeDefined();
+      expect(matInlay).toBeDefined();
+      expect(new Box3().setFromObject(threshold ?? root).max.y).toBeLessThanOrEqual(0.14);
+    };
+
+    // 1. TentInterior (tent)
+    const tent = new TentInterior(buildMockInterior(4.4, 3.6));
+    assertCutawayGeometry(tent.root);
+    const tentCrossedOut = (pos: Vector3): boolean =>
+      pos.z > tent.exitPoint.z + 0.22 && Math.abs(pos.x - tent.exitPoint.x) < 0.55;
+    {
+      let x = tent.spawn.x;
+      let z = tent.spawn.z;
+      let exited = false;
+      for (let i = 0; i < 60; i += 1) {
+        const next = resolveCircleMove(x, z, 0, 0.05, PLAYER_RADIUS, tent.colliders);
+        x = next.x;
+        z = next.z;
+        if (tentCrossedOut(new Vector3(x, 0, z))) {
+          exited = true;
+          break;
+        }
+      }
+      expect(exited).toBe(true);
+
+      for (const side of [-1.4, 1.4]) {
+        let wx = tent.spawn.x + side;
+        let wz = tent.spawn.z;
+        for (let i = 0; i < 60; i += 1) {
+          const next = resolveCircleMove(wx, wz, 0, 0.05, PLAYER_RADIUS, tent.colliders);
+          wx = next.x;
+          wz = next.z;
+        }
+        expect(tentCrossedOut(new Vector3(wx, 0, wz))).toBe(false);
+      }
+    }
+
+    // 2..5. House (clayInterior), Coop, Barn, Greenhouse (all RoomInterior)
+    const roomCases: readonly { readonly name: string; readonly room: RoomInterior }[] = [
+      { name: "house", room: new RoomInterior(clayInterior(6, 4), new Vector3(80, 0, 48)) },
+      {
+        name: "coop",
+        room: new RoomInterior(buildMockInterior(4.5, 4.2), new Vector3(104, 0, 40)),
+      },
+      {
+        name: "barn",
+        room: new RoomInterior(buildMockInterior(5.4, 4.7), new Vector3(128, 0, 40)),
+      },
+      {
+        name: "greenhouse",
+        room: new RoomInterior(buildMockInterior(5.4, 5.4), new Vector3(152, 0, 40)),
+      },
+    ];
+
+    for (const { room } of roomCases) {
+      assertCutawayGeometry(room.root);
+
+      let x = room.spawn.x;
+      let z = room.spawn.z;
+      let exited = false;
+      for (let i = 0; i < 60; i += 1) {
+        const next = resolveCircleMove(x, z, 0, 0.05, PLAYER_RADIUS, room.colliders);
+        x = next.x;
+        z = next.z;
+        if (room.crossedOut(new Vector3(x, 0, z))) {
+          exited = true;
+          break;
+        }
+      }
+      expect(exited).toBe(true);
+
+      for (const side of [-1.4, 1.4]) {
+        let wx = room.spawn.x + side;
+        let wz = room.spawn.z;
+        for (let i = 0; i < 60; i += 1) {
+          const next = resolveCircleMove(wx, wz, 0, 0.05, PLAYER_RADIUS, room.colliders);
+          wx = next.x;
+          wz = next.z;
+        }
+        expect(room.crossedOut(new Vector3(wx, 0, wz))).toBe(false);
+        expect(wz).toBeLessThan(room.exitPoint.z + 0.5);
+      }
+    }
+  });
 });

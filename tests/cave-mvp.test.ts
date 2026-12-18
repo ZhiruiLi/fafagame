@@ -1,3 +1,4 @@
+import { Mesh, MeshBasicMaterial, ShaderMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { loadDefaultContent } from "../src/content/index.js";
 import {
@@ -9,7 +10,9 @@ import {
   findBehavior,
   type SaveStorage,
 } from "../src/sim/index.js";
+import { CAVE_ORIGIN, CAVE_SKIRT_SIZE, CaveAreaAdapter } from "../src/view/cave-area-adapter.js";
 import { describeCaveCellAction, pickCaveKeyboardTarget } from "../src/view/cave-interaction.js";
+import { CAMERA_ORTHO_SIZE, CAMERA_PITCH_RAD } from "../src/view/world-coords.js";
 
 function memoryStorage(): SaveStorage {
   let saved: string | null = null;
@@ -325,5 +328,203 @@ describe("Cave MVP layer 1", () => {
       expect(fragTarget?.actionable).toBe(true);
       expect(fragTarget?.label).toBe(world.text.prompts.pickFragment);
     }
+
+    // Zero permanent labels: empty floor or unequipped tool yields no actionable label
+    const emptyFloor = describeCaveCellAction(world, { x: 7, y: 2 }, { x: 7, y: 3 });
+    expect(emptyFloor).toBeNull();
+    // Switch to empty hand -> ore is not actionable and label stays empty
+    for (let i = 0; i < world.hotbarSlots; i += 1) {
+      if (world.bag.slot(i) === null) {
+        world.selectSlot(i);
+        break;
+      }
+    }
+    if (ore !== undefined) {
+      const noHammer = describeCaveCellAction(
+        world,
+        { x: ore.x - 1, y: ore.y },
+        { x: ore.x, y: ore.y },
+      );
+      expect(noHammer?.actionable).toBe(false);
+      expect(noHammer?.label).toBe("");
+    }
+  });
+
+  it("builds seamless outer rock shroud and clamps cave camera across 16:9, 16:10, and ultrawide", () => {
+    const content = loadDefaultContent();
+    const adapter = new CaveAreaAdapter(content.caveLayer1);
+
+    const shroud = adapter.root.getObjectByName("CaveOuterRockShroud");
+    expect(shroud).toBeInstanceOf(Mesh);
+    if (shroud instanceof Mesh) {
+      expect(shroud.material).toBeInstanceOf(ShaderMaterial);
+      const mat = shroud.material as ShaderMaterial;
+      expect(mat.transparent).toBe(true);
+      expect(mat.depthWrite).toBe(false);
+      expect(mat.toneMapped).toBe(false);
+      expect(mat.fragmentShader).toContain("smoothstep");
+    }
+
+    const voidPlate = adapter.root.getObjectByName("CaveVoidPlate");
+    expect(voidPlate).toBeInstanceOf(Mesh);
+    if (voidPlate instanceof Mesh) {
+      expect(voidPlate.material).toBeInstanceOf(MeshBasicMaterial);
+      expect((voidPlate.material as MeshBasicMaterial).toneMapped).toBe(false);
+    }
+
+    // Verify camera clamping keeps full viewport inside outer skirt at west room (x=1) and all edges
+    const halfH = CAMERA_ORTHO_SIZE * 0.5;
+    const sinPitch = Math.sin(Math.abs(CAMERA_PITCH_RAD));
+    const halfZ = halfH / sinPitch;
+    const minSkirtX = CAVE_ORIGIN.x - CAVE_SKIRT_SIZE;
+    const maxSkirtX = CAVE_ORIGIN.x + content.caveLayer1.width + CAVE_SKIRT_SIZE;
+    const minSkirtZ = CAVE_ORIGIN.z - CAVE_SKIRT_SIZE;
+    const maxSkirtZ = CAVE_ORIGIN.z + content.caveLayer1.height + CAVE_SKIRT_SIZE;
+
+    for (const aspect of [16 / 10, 16 / 9, 21 / 9, 32 / 9]) {
+      const halfW = halfH * aspect;
+      const boundaryCells = [
+        { x: 1, y: 3 },
+        { x: 1, y: 8 },
+        { x: 14, y: 4 },
+        { x: 7, y: 1 },
+        { x: 7, y: 12 },
+      ];
+      for (const cell of boundaryCells) {
+        const focus = adapter.cellToWorld(cell);
+        focus.y = 0.55;
+        adapter.clampCameraFocus(focus, halfW, halfH, CAMERA_PITCH_RAD);
+        expect(focus.x - halfW).toBeGreaterThanOrEqual(minSkirtX);
+        expect(focus.x + halfW).toBeLessThanOrEqual(maxSkirtX);
+        expect(focus.z - halfZ).toBeGreaterThanOrEqual(minSkirtZ);
+        expect(focus.z + halfZ).toBeLessThanOrEqual(maxSkirtZ);
+      }
+    }
+  });
+
+  it("completes full-material cave trade closure with bag expansion and full-bag/reserved-slot protection", () => {
+    // 1. Full-material satchel trade -> deducts exact materials & gold -> equips to 12 slots -> blocks repeat
+    const world = createReadyWorld();
+    world.debug.revealCaveEntrance();
+    world.debug.setDay(1); // Monday -> merchant present
+    world.debug.addGold(150);
+    world.debug.giveItem("cave_ore", 8);
+    world.debug.giveItem("cave_crystal", 2);
+    const goldBefore = world.gold;
+    const revBefore = world.revision;
+
+    expect(world.ownsCaveTradeResult("satchel")).toBe(false);
+    expect(world.bag.capacity).toBe(6);
+
+    const res = world.tradeOffer("trade_satchel");
+    expect(res.ok).toBe(true);
+    expect(world.revision).toBeGreaterThan(revBefore);
+    expect(world.count("cave_ore")).toBe(0);
+    expect(world.count("cave_crystal")).toBe(0);
+    expect(world.gold).toBe(goldBefore - 150);
+    expect(world.count("satchel")).toBe(1);
+    expect(world.ownsCaveTradeResult("satchel")).toBe(true);
+
+    // Equip satchel -> capacity expands immediately from 6 to 12, and oncePerSave remains owned
+    let satchelSlot = -1;
+    for (let i = 0; i < world.bag.capacity; i += 1) {
+      if (world.bag.slot(i)?.id === "satchel") {
+        satchelSlot = i;
+        break;
+      }
+    }
+    expect(satchelSlot).toBeGreaterThanOrEqual(0);
+    expect(world.equipPackSlot(satchelSlot).ok).toBe(true);
+    expect(world.bag.capacity).toBe(12);
+    expect(world.equippedPackId).toBe("satchel");
+    expect(world.ownsCaveTradeResult("satchel")).toBe(true);
+
+    // Repeat trade stays blocked even after equipping satchel (0 in bag slots, 1 equipped)
+    world.debug.addGold(200);
+    world.debug.giveItem("cave_ore", 8);
+    world.debug.giveItem("cave_crystal", 2);
+    expect(world.tradeOffer("trade_satchel").reason).toBe(RejectReason.NotUnlocked);
+    expect(world.count("cave_ore")).toBe(8);
+    expect(world.count("cave_crystal")).toBe(2);
+
+    // 2. Full bag with surplus materials rejects cleanly without losing materials or gold
+    const fullBagWorld = createReadyWorld();
+    fullBagWorld.debug.revealCaveEntrance();
+    fullBagWorld.debug.setDay(1);
+    fullBagWorld.debug.addGold(200);
+    fullBagWorld.debug.giveItem("cave_ore", 10);
+    fullBagWorld.debug.giveItem("cave_crystal", 5);
+    for (const filler of ["fruit", "fish", "taro", "shell_clam", "shell_conch", "shell_pearl"]) {
+      if (fullBagWorld.bag.slots.every((s) => s !== null)) {
+        break;
+      }
+      fullBagWorld.debug.giveItem(filler, 1);
+    }
+    expect(fullBagWorld.bag.slots.every((s) => s !== null)).toBe(true);
+    const fullGoldBefore = fullBagWorld.gold;
+    const fullRes = fullBagWorld.tradeOffer("trade_satchel");
+    expect(fullRes.ok).toBe(false);
+    expect(fullRes.reason).toBe(RejectReason.InventoryFull);
+    expect(fullBagWorld.count("cave_ore")).toBe(10);
+    expect(fullBagWorld.count("cave_crystal")).toBe(5);
+    expect(fullBagWorld.gold).toBe(fullGoldBefore);
+
+    // 3. Full bag (with exact-count materials freeing 1 slot) succeeds without losing items
+    const exactFullWorld = createReadyWorld();
+    exactFullWorld.debug.revealCaveEntrance();
+    exactFullWorld.debug.setDay(1);
+    exactFullWorld.debug.addGold(200);
+    exactFullWorld.debug.giveItem("cave_ore", 8);
+    exactFullWorld.debug.giveItem("cave_crystal", 5);
+    for (const filler of ["fruit", "fish", "taro", "shell_clam", "shell_conch", "shell_pearl"]) {
+      if (exactFullWorld.bag.slots.every((s) => s !== null)) {
+        break;
+      }
+      exactFullWorld.debug.giveItem(filler, 1);
+    }
+    expect(exactFullWorld.bag.slots.every((s) => s !== null)).toBe(true);
+    expect(exactFullWorld.tradeOffer("trade_satchel").ok).toBe(true);
+    expect(exactFullWorld.count("satchel")).toBe(1);
+    expect(exactFullWorld.count("cave_ore")).toBe(0);
+    expect(exactFullWorld.count("cave_crystal")).toBe(3);
+
+    // 4. Reserved fishing-rod slot: 5/6 occupied (1 empty reserved) + surplus materials rejects cleanly without losing items
+    const rodReservedWorld = SimWorld.createNew(loadDefaultContent(), memoryStorage());
+    rodReservedWorld.debug.setOpeningSeen(true);
+    rodReservedWorld.debug.completeQuest();
+    rodReservedWorld.debug.setRestTold(true);
+    rodReservedWorld.debug.revealCaveEntrance();
+    rodReservedWorld.debug.setDay(1);
+    rodReservedWorld.debug.addGold(200);
+    rodReservedWorld.debug.giveItem("cave_ore", 10);
+    rodReservedWorld.debug.giveItem("cave_crystal", 5);
+    for (const filler of ["fruit", "fish", "taro", "shell_clam", "shell_conch"]) {
+      if (rodReservedWorld.bag.slots.filter((s) => s === null).length <= 1) {
+        break;
+      }
+      rodReservedWorld.debug.giveItem(filler, 1);
+    }
+    expect(rodReservedWorld.bag.slots.filter((s) => s === null).length).toBe(1);
+    const rodGoldBefore = rodReservedWorld.gold;
+    const rodRes = rodReservedWorld.tradeOffer("trade_satchel");
+    expect(rodRes.ok).toBe(false);
+    expect(rodRes.reason).toBe(RejectReason.InventoryFull);
+    expect(rodReservedWorld.count("satchel")).toBe(0);
+    expect(rodReservedWorld.count("cave_ore")).toBe(10);
+    expect(rodReservedWorld.count("cave_crystal")).toBe(5);
+    expect(rodReservedWorld.gold).toBe(rodGoldBefore);
+
+    // 5. Repeatable trade_sprinkler_basic succeeds multiple times and stops cleanly when short of materials
+    const repeatWorld = createReadyWorld();
+    repeatWorld.debug.revealCaveEntrance();
+    repeatWorld.debug.setDay(1);
+    repeatWorld.debug.giveItem("cave_ore", 12);
+    repeatWorld.debug.giveItem("cave_crystal", 2);
+    expect(repeatWorld.tradeOffer("trade_sprinkler_basic").ok).toBe(true);
+    expect(repeatWorld.tradeOffer("trade_sprinkler_basic").ok).toBe(true);
+    expect(repeatWorld.count("sprinkler_basic")).toBe(2);
+    expect(repeatWorld.count("cave_ore")).toBe(0);
+    expect(repeatWorld.count("cave_crystal")).toBe(0);
+    expect(repeatWorld.tradeOffer("trade_sprinkler_basic").reason).toBe(RejectReason.MissingItem);
   });
 });

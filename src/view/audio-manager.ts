@@ -161,6 +161,8 @@ export class AudioManager {
 
   private harvestChainCount = 0;
   private lastHarvestMs = 0;
+  private lastLadderSeqMs = -Infinity;
+  private ladderSeqTimer: ReturnType<typeof setTimeout> | null = null;
 
   public get isMuted(): boolean {
     return this.muted;
@@ -247,9 +249,19 @@ export class AudioManager {
   }
 
   public playLadderSequence(goingUp: boolean): void {
+    const nowMs = performance.now();
+    if (nowMs - this.lastLadderSeqMs < 450) {
+      return;
+    }
+    this.lastLadderSeqMs = nowMs;
+    if (this.ladderSeqTimer !== null) {
+      globalThis.clearTimeout(this.ladderSeqTimer);
+      this.ladderSeqTimer = null;
+    }
     const bias = goingUp ? 0.06 : 0;
     this.playSfx("ladderStep", bias);
-    globalThis.setTimeout(() => {
+    this.ladderSeqTimer = globalThis.setTimeout(() => {
+      this.ladderSeqTimer = null;
       if (!this.disposed) this.playSfx("ladderStep", bias);
     }, 140);
   }
@@ -348,6 +360,10 @@ export class AudioManager {
       return;
     }
     this.disposed = true;
+    if (this.ladderSeqTimer !== null) {
+      globalThis.clearTimeout(this.ladderSeqTimer);
+      this.ladderSeqTimer = null;
+    }
     if (this.ambientSource !== null) {
       try {
         this.ambientSource.stop();

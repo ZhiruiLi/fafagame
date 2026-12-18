@@ -59,7 +59,18 @@ export interface InteractionContext {
   readonly followCamera: () => void;
   readonly beginWake: (firstFaint: boolean) => void;
   readonly onCaveMonsterHit?: (monsterId: string, nowSec: number) => void;
+  readonly onCaveTransition?: () => void;
   readonly onBuildingPlaced: (kind: BuildingKind, anchor: Cell) => void;
+}
+
+const CAVE_LADDER_COOLDOWN_SEC = 0.9;
+
+function keyCodeToCaveDirection(code: string): { readonly dx: number; readonly dy: number } | null {
+  if (code === "KeyW" || code === "ArrowUp") return { dx: 0, dy: -1 };
+  if (code === "KeyS" || code === "ArrowDown") return { dx: 0, dy: 1 };
+  if (code === "KeyA" || code === "ArrowLeft") return { dx: -1, dy: 0 };
+  if (code === "KeyD" || code === "ArrowRight") return { dx: 1, dy: 0 };
+  return null;
 }
 
 export class InteractionRouter {
@@ -72,6 +83,8 @@ export class InteractionRouter {
   private mouseActiveState = false;
   private pointerVpX = -9999;
   private pointerVpY = -9999;
+  private ladderCooldownUntilSec = 0;
+  private bufferedCaveDir: { readonly dx: number; readonly dy: number } | null = null;
 
   private autoDialogueId: string | null = null;
   private merchantTalkId: string | null = null;
@@ -319,6 +332,14 @@ export class InteractionRouter {
       this.use(true);
       return;
     }
+    if (!ui.isBlockingWorld && !this.isLayoutMode && world.areaKind === "cave") {
+      const dir = keyCodeToCaveDirection(code);
+      if (dir !== null) {
+        this.bufferedCaveDir = dir;
+        this.mouseActiveState = false;
+        return;
+      }
+    }
     if (!ui.isBlockingWorld && code.startsWith("Digit")) {
       const digit = Number.parseInt(code.slice(5), 10);
       if (digit >= 1 && digit <= 9) {
@@ -384,7 +405,22 @@ export class InteractionRouter {
 
   public onBlur(): void {
     this.pressedKeys.clear();
+    this.bufferedCaveDir = null;
     this.ctx.getUi().onPointerUp();
+  }
+
+  public consumeBufferedCaveDirection(): { readonly dx: number; readonly dy: number } | null {
+    const dir = this.bufferedCaveDir;
+    this.bufferedCaveDir = null;
+    return dir;
+  }
+
+  public clearBufferedCaveDirection(): void {
+    this.bufferedCaveDir = null;
+  }
+
+  public onCaveKeyboardMove(): void {
+    this.mouseActiveState = false;
   }
 
   public tryMouseCell(): Cell | null {
@@ -412,8 +448,13 @@ export class InteractionRouter {
   }
 
   public updateMouseReachAfterMove(): void {
+    const world = this.ctx.getWorld();
     const hovered = this.tryMouseCell();
-    if (hovered !== null && !inReach(this.playerCell(), hovered)) {
+    const anchor =
+      world?.areaKind === "cave" && world.caveState !== null
+        ? world.caveState.playerCell
+        : this.playerCell();
+    if (hovered !== null && !inReach(anchor, hovered)) {
       this.mouseActiveState = false;
     }
   }
@@ -889,8 +930,11 @@ export class InteractionRouter {
     }
 
     if (terrain === Terrain.CaveEntrance) {
-      this.ctx.audio.playLadderSequence(false);
-      this.ctx.fx.shadeThen(() => {
+      const nowSec = this.ctx.getNowSec();
+      if (!this.ctx.fx.isShadeIdle || nowSec < this.ladderCooldownUntilSec) {
+        return;
+      }
+      const started = this.ctx.fx.shadeThen(() => {
         const entered = world.enterCave();
         if (!entered.ok) {
           this.showFailure(entered.reason);
@@ -906,6 +950,13 @@ export class InteractionRouter {
         this.ctx.syncPoseToSim();
         this.ctx.areas.applyVisibility(world, () => undefined);
       });
+      if (started) {
+        this.ladderCooldownUntilSec = nowSec + CAVE_LADDER_COOLDOWN_SEC;
+        this.pressedKeys.clear();
+        this.bufferedCaveDir = null;
+        this.ctx.onCaveTransition?.();
+        this.ctx.audio.playLadderSequence(false);
+      }
       return;
     }
 
@@ -1299,11 +1350,11 @@ export class InteractionRouter {
     const prevDay = world.day;
 
     if (target.kind === "exit") {
-      if (!target.actionable) {
+      const nowSec = this.ctx.getNowSec();
+      if (!target.actionable || !this.ctx.fx.isShadeIdle || nowSec < this.ladderCooldownUntilSec) {
         return;
       }
-      this.ctx.audio.playLadderSequence(true);
-      this.ctx.fx.shadeThen(() => {
+      const started = this.ctx.fx.shadeThen(() => {
         const exited = world.exitCave();
         if (!exited.ok) {
           this.showFailure(exited.reason);
@@ -1315,8 +1366,17 @@ export class InteractionRouter {
         this.ctx.syncPoseToSim();
         this.ctx.areas.applyVisibility(world, () => undefined);
       });
+      if (started) {
+        this.ladderCooldownUntilSec = nowSec + CAVE_LADDER_COOLDOWN_SEC;
+        this.pressedKeys.clear();
+        this.bufferedCaveDir = null;
+        this.ctx.onCaveTransition?.();
+        this.ctx.audio.playLadderSequence(true);
+      }
       return;
     }
+
+    this.bufferedCaveDir = null;
 
     if (target.kind === "monster") {
       this.triggerSwing();

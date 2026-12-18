@@ -8,7 +8,9 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   PointLight,
+  ShaderMaterial,
   SphereGeometry,
+  Vector2,
   Vector3,
 } from "three";
 import { caveTileAt, type CaveLayerDef, type Cell, type SimWorld } from "../sim/index.js";
@@ -17,6 +19,64 @@ import { buildCaveOreMesh, buildCaveRelicMesh, buildTuantuanMesh } from "./cave-
 import type { BoxCollider2D } from "./collision.js";
 
 export const CAVE_ORIGIN = new Vector3(-80, 0, 40);
+export const CAVE_SKIRT_SIZE = 24;
+export const CAVE_SKIRT_MARGIN = 22;
+
+const CAVE_SHROUD_VERTEX_SHADER = /* glsl */ `
+varying vec2 vLocalXZ;
+
+void main() {
+  vec4 localPos = vec4(position, 1.0);
+  // PlaneGeometry lies in XY and is rotated -PI/2 around X, so local (x, -y) maps to (x, z) around center.
+  vLocalXZ = vec2(localPos.x, -localPos.y);
+  gl_Position = projectionMatrix * modelViewMatrix * localPos;
+}
+`;
+
+const CAVE_SHROUD_FRAGMENT_SHADER = /* glsl */ `
+uniform vec2 uHalfInner;
+uniform vec3 uSkirtColor;
+uniform vec3 uVoidColor;
+
+varying vec2 vLocalXZ;
+
+void main() {
+  vec2 q = abs(vLocalXZ) - uHalfInner;
+  float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+  if (dist <= 0.0) {
+    discard;
+  }
+
+  // Smoothly cover the outer 0.55m of perimeter wall tops so no hard #8E6A5C -> #322A2B vertical seam appears.
+  float alpha = smoothstep(0.0, 0.55, dist);
+  // Softly fade the dark rock skirt outward into the #1A1D23 deep void background.
+  float fade = smoothstep(0.35, 4.8, dist);
+  vec3 color = mix(uSkirtColor, uVoidColor, fade);
+  gl_FragColor = vec4(color, alpha);
+  #include <colorspace_fragment>
+}
+`;
+
+export function createCaveOuterSkirtMaterial(width: number, height: number): ShaderMaterial {
+  const innerInset = 0.55;
+  return new ShaderMaterial({
+    vertexShader: CAVE_SHROUD_VERTEX_SHADER,
+    fragmentShader: CAVE_SHROUD_FRAGMENT_SHADER,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: {
+      uHalfInner: {
+        value: new Vector2(
+          Math.max(0.5, width * 0.5 - innerInset),
+          Math.max(0.5, height * 0.5 - innerInset),
+        ),
+      },
+      uSkirtColor: { value: new Color("#322A2B") },
+      uVoidColor: { value: new Color("#1A1D23") },
+    },
+  });
+}
 
 export class CaveAreaAdapter implements AreaSceneAdapter {
   public readonly id: string;
@@ -67,11 +127,10 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
   }
 
   public clampCameraFocus(focus: Vector3, halfW: number, halfH: number, pitchRad: number): void {
-    const skirtMargin = 16;
-    const worldMinX = CAVE_ORIGIN.x - skirtMargin;
-    const worldMaxX = CAVE_ORIGIN.x + this.layer.width + skirtMargin;
-    const worldMinZ = CAVE_ORIGIN.z - skirtMargin;
-    const worldMaxZ = CAVE_ORIGIN.z + this.layer.height + skirtMargin;
+    const worldMinX = CAVE_ORIGIN.x - CAVE_SKIRT_MARGIN;
+    const worldMaxX = CAVE_ORIGIN.x + this.layer.width + CAVE_SKIRT_MARGIN;
+    const worldMinZ = CAVE_ORIGIN.z - CAVE_SKIRT_MARGIN;
+    const worldMaxZ = CAVE_ORIGIN.z + this.layer.height + CAVE_SKIRT_MARGIN;
 
     const sinPitch = Math.max(0.35, Math.sin(Math.abs(pitchRad)));
     const halfZ = halfH / sinPitch;
@@ -182,39 +241,28 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
   }
 
   private buildStaticShell(): void {
-    const skirt = 18;
-    // Deep rock base plate + 4-side extended outer rock slabs so no grey void edge ever appears
+    const skirt = CAVE_SKIRT_SIZE;
+    // Deep rock base plate matching scene.background (#1A1D23) with toneMapped disabled.
     const voidPlate = new Mesh(
       new PlaneGeometry(this.layer.width + skirt * 2, this.layer.height + skirt * 2),
-      new MeshBasicMaterial({ color: "#1A1D23" }),
+      new MeshBasicMaterial({ color: "#1A1D23", toneMapped: false }),
     );
+    voidPlate.name = "CaveVoidPlate";
     voidPlate.rotation.x = -Math.PI / 2;
     voidPlate.position.set(this.layer.width / 2, -0.06, this.layer.height / 2);
     this.root.add(voidPlate);
 
-    const outerRockMat = new MeshStandardMaterial({
-      color: "#322A2B",
-      roughness: 0.96,
-      metalness: 0,
-    });
-    const topSkirt = new Mesh(
-      new BoxGeometry(this.layer.width + skirt * 2, 1.35, skirt),
-      outerRockMat,
+    // Single seamless outer rock shroud softly blending perimeter wall tops -> #322A2B -> #1A1D23
+    // with zero directional side-lighting seams or Z-fighting between N/S/E/W skirts.
+    const outerRockShroud = new Mesh(
+      new PlaneGeometry(this.layer.width + skirt * 2, this.layer.height + skirt * 2),
+      createCaveOuterSkirtMaterial(this.layer.width, this.layer.height),
     );
-    topSkirt.position.set(this.layer.width / 2, 0.675, -skirt / 2);
-    this.root.add(topSkirt);
-    const bottomSkirt = new Mesh(
-      new BoxGeometry(this.layer.width + skirt * 2, 1.35, skirt),
-      outerRockMat,
-    );
-    bottomSkirt.position.set(this.layer.width / 2, 0.675, this.layer.height + skirt / 2);
-    this.root.add(bottomSkirt);
-    const leftSkirt = new Mesh(new BoxGeometry(skirt, 1.35, this.layer.height), outerRockMat);
-    leftSkirt.position.set(-skirt / 2, 0.675, this.layer.height / 2);
-    this.root.add(leftSkirt);
-    const rightSkirt = new Mesh(new BoxGeometry(skirt, 1.35, this.layer.height), outerRockMat);
-    rightSkirt.position.set(this.layer.width + skirt / 2, 0.675, this.layer.height / 2);
-    this.root.add(rightSkirt);
+    outerRockShroud.name = "CaveOuterRockShroud";
+    outerRockShroud.rotation.x = -Math.PI / 2;
+    outerRockShroud.position.set(this.layer.width / 2, 1.354, this.layer.height / 2);
+    outerRockShroud.renderOrder = 2;
+    this.root.add(outerRockShroud);
 
     const floorMatA = new MeshStandardMaterial({ color: "#6F5648", roughness: 0.92, metalness: 0 });
     const floorMatB = new MeshStandardMaterial({ color: "#7C6153", roughness: 0.9, metalness: 0 });

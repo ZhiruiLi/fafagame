@@ -129,6 +129,9 @@ export class IslandGame {
       onCaveMonsterHit: (monsterId, nowSec) => {
         this.caveAdapter?.triggerMonsterHit(monsterId, nowSec);
       },
+      onCaveTransition: () => {
+        this.caveMoveCooldownSec = 0;
+      },
       onBuildingPlaced: (kind, anchor) => {
         this.handleBuildingPlaced(kind, anchor);
       },
@@ -311,8 +314,9 @@ export class IslandGame {
     }
 
     const blocking = this.ui.isBlockingWorld;
-    if (blocking) {
+    if (blocking || !this.fx.isShadeIdle) {
       this.router.pressedKeys.clear();
+      this.router.clearBufferedCaveDirection();
     }
     const layoutActive = this.router.isLayoutMode;
     if (this.wasLayoutMode && !layoutActive) {
@@ -401,7 +405,7 @@ export class IslandGame {
     this.indicators.update(
       world,
       {
-        blocking,
+        blocking: blocking || !this.fx.isShadeIdle,
         fishing: this.fx.isFishing,
         placementActive: this.router.placement !== null,
         editMode: this.router.editMode,
@@ -486,22 +490,26 @@ export class IslandGame {
       return this.playerNode.position.distanceTo(targetWorld) > 0.03;
     }
 
+    const buffered = this.router.consumeBufferedCaveDirection();
     const keys = this.router.pressedKeys;
-    let dx = 0;
-    let dy = 0;
-    if (keys.has("KeyW") || keys.has("ArrowUp")) dy = -1;
-    else if (keys.has("KeyS") || keys.has("ArrowDown")) dy = 1;
-    else if (keys.has("KeyA") || keys.has("ArrowLeft")) dx = -1;
-    else if (keys.has("KeyD") || keys.has("ArrowRight")) dx = 1;
+    let dx = buffered?.dx ?? 0;
+    let dy = buffered?.dy ?? 0;
+    if (dx === 0 && dy === 0) {
+      if (keys.has("KeyW") || keys.has("ArrowUp")) dy = -1;
+      else if (keys.has("KeyS") || keys.has("ArrowDown")) dy = 1;
+      else if (keys.has("KeyA") || keys.has("ArrowLeft")) dx = -1;
+      else if (keys.has("KeyD") || keys.has("ArrowRight")) dx = 1;
+    }
 
     if (dx === 0 && dy === 0) {
       return this.playerNode.position.distanceTo(targetWorld) > 0.03;
     }
 
     this.playerNode.rotation.set(0, Math.atan2(dx, dy), 0);
-    this.caveMoveCooldownSec = 0.18;
+    this.router.onCaveKeyboardMove();
     const res = world.caveMove(dx, dy);
     if (res.ok) {
+      this.caveMoveCooldownSec = 0.18;
       for (const ev of res.caveEvents) {
         if (ev.kind === "playerHit") {
           this.ui.toasts.push(`-${String(ev.damage)} 体力`, IconKind.Alert, UI_COLORS.terracotta);
@@ -512,6 +520,7 @@ export class IslandGame {
       }
       return true;
     }
+    this.caveMoveCooldownSec = res.reason === RejectReason.BadCell ? 0.08 : 0.18;
     if (nowSec > 0 && res.reason !== RejectReason.BadCell) {
       this.router.showFailure(res.reason);
     }
