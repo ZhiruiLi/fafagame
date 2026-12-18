@@ -13,6 +13,7 @@ import {
 import {
   RejectReason,
   type BuildingKind,
+  type Cell,
   type ContentBundle,
   type SimWorld,
 } from "../sim/index.js";
@@ -59,6 +60,7 @@ export class IslandGame {
   private appliedAtmosphereMode: "outdoor" | "cave" = "outdoor";
   private simWorld: SimWorld | null = null;
   private playing = false;
+  private wasLayoutMode = false;
 
   private frames = 0;
   private smokeMode: SmokeMode = "none";
@@ -126,6 +128,9 @@ export class IslandGame {
       },
       onCaveMonsterHit: (monsterId, nowSec) => {
         this.caveAdapter?.triggerMonsterHit(monsterId, nowSec);
+      },
+      onBuildingPlaced: (kind, anchor) => {
+        this.handleBuildingPlaced(kind, anchor);
       },
     });
 
@@ -309,8 +314,20 @@ export class IslandGame {
     if (blocking) {
       this.router.pressedKeys.clear();
     }
+    const layoutActive = this.router.isLayoutMode;
+    if (this.wasLayoutMode && !layoutActive) {
+      if (world.revision !== this.worldScene.seenRevision) {
+        this.worldScene.refreshDynamic(world);
+      }
+      this.areas.ensurePlayerSafe(world, this.playerNode, () => {
+        this.syncPoseToSim();
+      });
+    }
+    this.wasLayoutMode = layoutActive;
+    this.playerNode.visible = !layoutActive;
+
     let moving = false;
-    if (!blocking && !this.fx.isFishing && this.fx.isShadeIdle) {
+    if (!blocking && !layoutActive && !this.fx.isFishing && this.fx.isShadeIdle) {
       if (world.areaKind === "cave") {
         moving = this.stepCaveGridMove(world, deltaSec, nowSec);
       } else {
@@ -342,32 +359,42 @@ export class IslandGame {
       }
     }
 
-    this.areas.tickDoor(world, this.playerNode, {
-      shadeIdle: this.fx.isShadeIdle,
-      blockingWorld: blocking,
-      shadeThen: (atBlack) => {
-        this.fx.shadeThen(atBlack);
-      },
-      showFailure: (reason) => {
-        this.router.showFailure(reason);
-      },
-      syncPoseToSim: () => {
-        this.syncPoseToSim();
-      },
-      onEnterInside: () => {
-        this.indicators.hideSelection();
-      },
-      onDoorTransition: () => {
-        this.audio.playSfx("doorOpen");
-      },
-    });
+    if (!layoutActive) {
+      this.areas.tickDoor(world, this.playerNode, {
+        shadeIdle: this.fx.isShadeIdle,
+        blockingWorld: blocking,
+        shadeThen: (atBlack) => {
+          this.fx.shadeThen(atBlack);
+        },
+        showFailure: (reason) => {
+          this.router.showFailure(reason);
+        },
+        syncPoseToSim: () => {
+          this.syncPoseToSim();
+        },
+        onEnterInside: () => {
+          this.indicators.hideSelection();
+        },
+        onDoorTransition: () => {
+          this.audio.playSfx("doorOpen");
+        },
+      });
+    }
 
-    const ghostCell = this.router.placement === null ? null : this.router.tryMouseCell();
-    this.indicators.updateGhost(world, this.router.placement, ghostCell, this.scene);
     this.fx.tickShade(deltaSec);
     this.fx.tickFish(world, deltaSec, this.router.createFishingHooks());
     this.fx.tickParticles(deltaSec);
-    this.areas.followCamera(world, this.playerNode, this.camera);
+    this.areas.updateCamera(
+      world,
+      this.playerNode,
+      this.camera,
+      layoutActive,
+      this.router.pressedKeys,
+      deltaSec,
+    );
+
+    const ghostCell = this.router.placement === null ? null : this.router.tryMouseCell();
+    this.indicators.updateGhost(world, this.router.placement, ghostCell, this.scene);
 
     const home = this.areas.homeView(world);
     const hoveredCell = this.router.mouseActive ? this.router.tryMouseCell() : null;
@@ -524,6 +551,23 @@ export class IslandGame {
     this.ui.resize(metrics.width, metrics.height, metrics.devicePixelRatio);
   }
 
+  private handleBuildingPlaced(kind: BuildingKind, anchor: Cell): void {
+    const world = this.simWorld;
+    if (world === null) {
+      return;
+    }
+    this.worldScene.refreshDynamic(world);
+    this.ui.modals.refreshActive(world);
+    this.areas.ensurePlayerSafe(
+      world,
+      this.playerNode,
+      () => {
+        this.syncPoseToSim();
+      },
+      { kind, anchor },
+    );
+  }
+
   private beginWake(firstFaint: boolean): void {
     const world = this.simWorld;
     if (world === null || !this.fx.isShadeIdle) return;
@@ -535,6 +579,7 @@ export class IslandGame {
         this.areas.applyVisibility(world, () => {
           this.indicators.hideSelection();
         });
+        this.areas.followCamera(world, this.playerNode, this.camera);
         this.fx.spawnBurst(
           this.playerNode.position.clone().add(new Vector3(0, 0.7, 0)),
           "#FFF1C9",

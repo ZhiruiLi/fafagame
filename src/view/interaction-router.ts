@@ -59,6 +59,7 @@ export interface InteractionContext {
   readonly followCamera: () => void;
   readonly beginWake: (firstFaint: boolean) => void;
   readonly onCaveMonsterHit?: (monsterId: string, nowSec: number) => void;
+  readonly onBuildingPlaced: (kind: BuildingKind, anchor: Cell) => void;
 }
 
 export class InteractionRouter {
@@ -86,6 +87,10 @@ export class InteractionRouter {
 
   public get editMode(): boolean {
     return this.editModeState;
+  }
+
+  public get isLayoutMode(): boolean {
+    return this.placementState !== null || this.editModeState;
   }
 
   public get mouseActive(): boolean {
@@ -291,6 +296,12 @@ export class InteractionRouter {
         this.ctx.audio.playUiClick();
         return;
       }
+      if (this.editModeState) {
+        this.editModeState = false;
+        ui.modals.setEditChrome(null);
+        this.ctx.audio.playUiClick();
+        return;
+      }
       if (ui.handleEscape()) {
         this.ctx.audio.playUiClick();
       }
@@ -304,7 +315,7 @@ export class InteractionRouter {
       ui.advanceDialogue();
       return;
     }
-    if (code === "Space" && !ui.isBlockingWorld) {
+    if (code === "Space" && !ui.isBlockingWorld && !this.isLayoutMode) {
       this.use(true);
       return;
     }
@@ -1140,6 +1151,7 @@ export class InteractionRouter {
               : world.orderBuilding(mode.kind, cell);
     if (result.ok) {
       this.placementState = null;
+      this.ctx.onBuildingPlaced(mode.kind, cell);
     } else {
       this.showFailure(result.reason);
     }

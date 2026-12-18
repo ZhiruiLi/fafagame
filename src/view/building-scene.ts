@@ -16,6 +16,91 @@ import type { ModelKey } from "./asset-cache.js";
 const LEGAL = new Color("#3DAEF0");
 const ILLEGAL = new Color("#E06A5A");
 
+export const INTERIOR_SOUTH_WALL_HEIGHT = 0.74;
+export const INTERIOR_EXIT_GAP_WIDTH = 1.08;
+
+export function createCutawayExitGroup(
+  centerX: number,
+  southMaxZ: number,
+  wallHeight = INTERIOR_SOUTH_WALL_HEIGHT,
+  gapWidth = INTERIOR_EXIT_GAP_WIDTH,
+  floorTopY = 0.05,
+): Group {
+  const exit = new Group();
+  exit.name = "Exit";
+  exit.userData["cutawayExit"] = true;
+
+  const trimMat = new MeshStandardMaterial({ color: "#8E5B3A", roughness: 1 });
+  const thresholdMat = new MeshStandardMaterial({ color: "#DFC394", roughness: 1 });
+  const matOuterMat = new MeshStandardMaterial({ color: "#C97B52", roughness: 1 });
+  const matInnerMat = new MeshStandardMaterial({ color: "#E8CDA1", roughness: 1 });
+
+  const gapHalf = gapWidth * 0.5;
+  const trimWidth = 0.09;
+  const trimDepth = 0.18;
+  const wallCenterZ = southMaxZ - 0.08;
+
+  for (const side of [-1, 1] as const) {
+    const cap = new Mesh(new BoxGeometry(trimWidth, wallHeight, trimDepth), trimMat);
+    cap.name = side < 0 ? "ExitTrimWest" : "ExitTrimEast";
+    cap.position.set(centerX + side * (gapHalf + 0.015), wallHeight * 0.5, wallCenterZ);
+    cap.castShadow = true;
+    cap.receiveShadow = true;
+    exit.add(cap);
+  }
+
+  const thresholdHeight = 0.028;
+  const threshold = new Mesh(new BoxGeometry(gapWidth + 0.04, thresholdHeight, 0.24), thresholdMat);
+  threshold.name = "ExitThreshold";
+  threshold.position.set(centerX, floorTopY + thresholdHeight * 0.5, wallCenterZ);
+  threshold.receiveShadow = true;
+  exit.add(threshold);
+
+  const matHeight = 0.018;
+  const matCenterZ = southMaxZ - 0.56;
+  const welcomeMat = new Mesh(new BoxGeometry(0.94, matHeight, 0.54), matOuterMat);
+  welcomeMat.name = "ExitMat";
+  welcomeMat.position.set(centerX, floorTopY + matHeight * 0.5, matCenterZ);
+  welcomeMat.receiveShadow = true;
+  exit.add(welcomeMat);
+
+  const matInlay = new Mesh(new BoxGeometry(0.76, matHeight + 0.004, 0.38), matInnerMat);
+  matInlay.name = "ExitMatInlay";
+  matInlay.position.set(centerX, floorTopY + (matHeight + 0.004) * 0.5, matCenterZ);
+  matInlay.receiveShadow = true;
+  exit.add(matInlay);
+
+  return exit;
+}
+
+export function replaceInteriorExitWithCutaway(model: Object3D): void {
+  const existing = model.getObjectByName("Exit");
+  if (existing === undefined || existing.userData["cutawayExit"] === true) {
+    return;
+  }
+
+  model.updateWorldMatrix(true, true);
+  const exitBox = new Box3().setFromObject(existing);
+  const modelBox = new Box3().setFromObject(model);
+  const parent = existing.parent ?? model;
+
+  const worldCenterX = exitBox.isEmpty() ? 0 : (exitBox.min.x + exitBox.max.x) * 0.5;
+  const worldSouthMaxZ = exitBox.isEmpty()
+    ? modelBox.max.z
+    : Math.max(exitBox.max.z, modelBox.max.z);
+  const localRef = parent.worldToLocal(new Vector3(worldCenterX, 0, worldSouthMaxZ));
+
+  existing.removeFromParent();
+  const cutaway = createCutawayExitGroup(
+    localRef.x,
+    localRef.z,
+    INTERIOR_SOUTH_WALL_HEIGHT,
+    INTERIOR_EXIT_GAP_WIDTH,
+    0.05,
+  );
+  parent.add(cutaway);
+}
+
 export function shellKey(kind: BuildingKind): ModelKey {
   if (kind === "tent") return "propTent";
   if (kind === "house" || kind === "barn") return "propBarn";
@@ -74,9 +159,35 @@ export function clayInterior(width: number, depth: number): Group {
   const east = new Mesh(new BoxGeometry(0.12, 1.5, depth), plaster);
   east.position.set(width - 0.06, 0.75, depth / 2);
   group.add(east);
-  const exit = new Mesh(new BoxGeometry(0.9, 1.2, 0.12), plaster);
-  exit.name = "Exit";
-  exit.position.set(width / 2, 0.6, depth - 0.06);
+
+  const sideWallWidth = Math.max(0.2, (width - INTERIOR_EXIT_GAP_WIDTH) * 0.5);
+  const southWest = new Mesh(
+    new BoxGeometry(sideWallWidth, INTERIOR_SOUTH_WALL_HEIGHT, 0.14),
+    plaster,
+  );
+  southWest.name = "SouthWallWest";
+  southWest.position.set(sideWallWidth * 0.5, INTERIOR_SOUTH_WALL_HEIGHT * 0.5, depth - 0.07);
+  group.add(southWest);
+
+  const southEast = new Mesh(
+    new BoxGeometry(sideWallWidth, INTERIOR_SOUTH_WALL_HEIGHT, 0.14),
+    plaster,
+  );
+  southEast.name = "SouthWallEast";
+  southEast.position.set(
+    width - sideWallWidth * 0.5,
+    INTERIOR_SOUTH_WALL_HEIGHT * 0.5,
+    depth - 0.07,
+  );
+  group.add(southEast);
+
+  const exit = createCutawayExitGroup(
+    width / 2,
+    depth,
+    INTERIOR_SOUTH_WALL_HEIGHT,
+    INTERIOR_EXIT_GAP_WIDTH,
+    0.08,
+  );
   group.add(exit);
   const bed = new Mesh(
     new BoxGeometry(1.6, 0.32, 0.9),
@@ -204,6 +315,7 @@ export class RoomInterior {
   public readonly colliders: readonly BoxCollider2D[];
 
   constructor(model: Object3D, origin: Vector3) {
+    replaceInteriorExitWithCutaway(model);
     this.root.position.copy(origin);
     this.root.add(model);
     this.root.updateWorldMatrix(true, true);
