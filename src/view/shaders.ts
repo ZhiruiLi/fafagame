@@ -121,9 +121,9 @@ export function createClayMaterial(colorHex: string, wrap = 0.55): ShaderMateria
 }
 
 export function applyClayLightingMode(root: Object3D, mode: "outdoor" | "cave"): void {
-  const ambientScale = mode === "cave" ? 0.48 : 1.0;
-  const lightScale = mode === "cave" ? 0.52 : 1.0;
-  const tintHex = mode === "cave" ? "#BFD0E0" : "#FFFFFF";
+  const ambientScale = mode === "cave" ? 0.65 : 1.0;
+  const lightScale = mode === "cave" ? 0.68 : 1.0;
+  const tintHex = mode === "cave" ? "#C8D8E6" : "#FFFFFF";
   root.traverse((obj) => {
     if (!(obj instanceof Mesh)) {
       return;

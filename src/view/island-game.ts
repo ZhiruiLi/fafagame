@@ -124,6 +124,9 @@ export class IslandGame {
       beginWake: (firstFaint) => {
         this.beginWake(firstFaint);
       },
+      onCaveMonsterHit: (monsterId, nowSec) => {
+        this.caveAdapter?.triggerMonsterHit(monsterId, nowSec);
+      },
     });
 
     this.ui = new UiRoot(
@@ -247,8 +250,8 @@ export class IslandGame {
 
     this.farmer = new FarmerView(this.props, this.assets, world.catalog);
     this.playerNode.add(this.farmer.root);
-    this.caveLantern = new PointLight("#FFC98A", 1.6, 4.5, 1.8);
-    this.caveLantern.position.set(0.18, 0.75, 0.1);
+    this.caveLantern = new PointLight("#FFC98A", 3.2, 7.5, 1.5);
+    this.caveLantern.position.set(0.18, 0.95, 0.15);
     this.caveLantern.visible = false;
     this.playerNode.add(this.caveLantern);
 
@@ -412,7 +415,7 @@ export class IslandGame {
       }
     }
     if (this.caveLantern?.visible === true) {
-      this.caveLantern.intensity = 1.6 * (1 + 0.04 * Math.sin((nowSec * Math.PI * 2) / 3.2));
+      this.caveLantern.intensity = 3.2 * (1 + 0.04 * Math.sin((nowSec * Math.PI * 2) / 3.2));
     }
 
     if (

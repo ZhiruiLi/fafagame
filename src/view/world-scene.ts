@@ -4,7 +4,6 @@ import {
   Color,
   DirectionalLight,
   DoubleSide,
-  Fog,
   Group,
   Mesh,
   MeshStandardMaterial,
@@ -263,16 +262,16 @@ export class WorldScene {
   public applyAtmosphereMode(scene: Scene, mode: "outdoor" | "cave"): void {
     if (mode === "cave") {
       if (this.ambientLight !== null) {
-        this.ambientLight.color.set("#AEBFD1");
-        this.ambientLight.intensity = 0.55;
+        this.ambientLight.color.set("#B8C8D8");
+        this.ambientLight.intensity = 0.95;
       }
       if (this.sunLight !== null) {
-        this.sunLight.color.set("#C9D3DE");
-        this.sunLight.intensity = 0.45;
+        this.sunLight.color.set("#D4DFEA");
+        this.sunLight.intensity = 0.9;
         this.sunLight.castShadow = false;
       }
-      scene.background = new Color("#1F232B");
-      scene.fog = new Fog("#4A5560", 9, 22);
+      scene.background = new Color("#1A1D23");
+      scene.fog = null;
       return;
     }
 

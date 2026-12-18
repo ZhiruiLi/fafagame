@@ -66,13 +66,29 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
     return [];
   }
 
-  public clampCameraFocus(focus: Vector3): void {
-    const minX = CAVE_ORIGIN.x + 3.5;
-    const maxX = CAVE_ORIGIN.x + this.layer.width - 3.5;
-    const minZ = CAVE_ORIGIN.z + 3.0;
-    const maxZ = CAVE_ORIGIN.z + this.layer.height - 3.0;
-    focus.x = Math.min(maxX, Math.max(minX, focus.x));
-    focus.z = Math.min(maxZ, Math.max(minZ, focus.z));
+  public clampCameraFocus(focus: Vector3, halfW: number, halfH: number, pitchRad: number): void {
+    const skirtMargin = 16;
+    const worldMinX = CAVE_ORIGIN.x - skirtMargin;
+    const worldMaxX = CAVE_ORIGIN.x + this.layer.width + skirtMargin;
+    const worldMinZ = CAVE_ORIGIN.z - skirtMargin;
+    const worldMaxZ = CAVE_ORIGIN.z + this.layer.height + skirtMargin;
+
+    const sinPitch = Math.max(0.35, Math.sin(Math.abs(pitchRad)));
+    const halfZ = halfH / sinPitch;
+
+    const minX = Math.max(CAVE_ORIGIN.x + 2.5, worldMinX + halfW);
+    const maxX = Math.min(CAVE_ORIGIN.x + this.layer.width - 2.5, worldMaxX - halfW);
+    const minZ = Math.max(CAVE_ORIGIN.z + 2.0, worldMinZ + halfZ);
+    const maxZ = Math.min(CAVE_ORIGIN.z + this.layer.height - 2.0, worldMaxZ - halfZ);
+
+    focus.x =
+      minX <= maxX
+        ? Math.min(maxX, Math.max(minX, focus.x))
+        : CAVE_ORIGIN.x + this.layer.width * 0.5;
+    focus.z =
+      minZ <= maxZ
+        ? Math.min(maxZ, Math.max(minZ, focus.z))
+        : CAVE_ORIGIN.z + this.layer.height * 0.5;
   }
 
   public triggerMonsterHit(monsterId: string, nowSec: number): void {
@@ -166,14 +182,39 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
   }
 
   private buildStaticShell(): void {
-    // Void base plate around the cave so camera never sees blue sky
+    const skirt = 18;
+    // Deep rock base plate + 4-side extended outer rock slabs so no grey void edge ever appears
     const voidPlate = new Mesh(
-      new PlaneGeometry(this.layer.width + 24, this.layer.height + 24),
-      new MeshBasicMaterial({ color: "#1F232B" }),
+      new PlaneGeometry(this.layer.width + skirt * 2, this.layer.height + skirt * 2),
+      new MeshBasicMaterial({ color: "#1A1D23" }),
     );
     voidPlate.rotation.x = -Math.PI / 2;
-    voidPlate.position.set(this.layer.width / 2, -0.04, this.layer.height / 2);
+    voidPlate.position.set(this.layer.width / 2, -0.06, this.layer.height / 2);
     this.root.add(voidPlate);
+
+    const outerRockMat = new MeshStandardMaterial({
+      color: "#322A2B",
+      roughness: 0.96,
+      metalness: 0,
+    });
+    const topSkirt = new Mesh(
+      new BoxGeometry(this.layer.width + skirt * 2, 1.35, skirt),
+      outerRockMat,
+    );
+    topSkirt.position.set(this.layer.width / 2, 0.675, -skirt / 2);
+    this.root.add(topSkirt);
+    const bottomSkirt = new Mesh(
+      new BoxGeometry(this.layer.width + skirt * 2, 1.35, skirt),
+      outerRockMat,
+    );
+    bottomSkirt.position.set(this.layer.width / 2, 0.675, this.layer.height + skirt / 2);
+    this.root.add(bottomSkirt);
+    const leftSkirt = new Mesh(new BoxGeometry(skirt, 1.35, this.layer.height), outerRockMat);
+    leftSkirt.position.set(-skirt / 2, 0.675, this.layer.height / 2);
+    this.root.add(leftSkirt);
+    const rightSkirt = new Mesh(new BoxGeometry(skirt, 1.35, this.layer.height), outerRockMat);
+    rightSkirt.position.set(this.layer.width + skirt / 2, 0.675, this.layer.height / 2);
+    this.root.add(rightSkirt);
 
     const floorMatA = new MeshStandardMaterial({ color: "#6F5648", roughness: 0.92, metalness: 0 });
     const floorMatB = new MeshStandardMaterial({ color: "#7C6153", roughness: 0.9, metalness: 0 });

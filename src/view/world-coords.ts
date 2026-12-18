@@ -111,3 +111,36 @@ export function raycastPointerCell(
   const cell = worldToCell(hitX, hitZ);
   return inMap(cell) ? cell : null;
 }
+
+export function raycastPointerCaveCell(
+  pointerVpX: number,
+  pointerVpY: number,
+  vpWidth: number,
+  vpHeight: number,
+  camera: Camera,
+  caveOrigin: Vector3,
+  width: number,
+  height: number,
+): Cell | null {
+  if (pointerVpX < 0 || pointerVpY < 0 || pointerVpX > vpWidth || pointerVpY > vpHeight) {
+    return null;
+  }
+  const ndc = new Vector2((pointerVpX / vpWidth) * 2 - 1, -(pointerVpY / vpHeight) * 2 + 1);
+  const ray = new Ray();
+  ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
+  const far = new Vector3(ndc.x, ndc.y, 1).unproject(camera);
+  ray.direction.copy(far).sub(ray.origin).normalize();
+  if (Math.abs(ray.direction.y) < 0.0001) {
+    return null;
+  }
+  const t = -ray.origin.y / ray.direction.y;
+  if (t < 0) {
+    return null;
+  }
+  const x = Math.floor(ray.origin.x + ray.direction.x * t - caveOrigin.x);
+  const y = Math.floor(ray.origin.z + ray.direction.z * t - caveOrigin.z);
+  if (x < 0 || y < 0 || x >= width || y >= height) {
+    return null;
+  }
+  return { x, y };
+}

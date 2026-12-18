@@ -9,6 +9,7 @@ import {
   findBehavior,
   type SaveStorage,
 } from "../src/sim/index.js";
+import { describeCaveCellAction, pickCaveKeyboardTarget } from "../src/view/cave-interaction.js";
 
 function memoryStorage(): SaveStorage {
   let saved: string | null = null;
@@ -43,10 +44,17 @@ function createReadyWorld(storage: SaveStorage = memoryStorage()): SimWorld {
 }
 
 describe("Cave MVP layer 1", () => {
-  it("validates cave layer 1 config, monsters schema, and entrance cell", () => {
+  it("validates cave layer 1 config, monsters schema, and open-grass entrance cell", () => {
     const content = loadDefaultContent();
-    expect(content.caveEntranceCell).toEqual({ x: 22, y: 19 });
-    expect(content.rocks.some((c) => c.x === 22 && c.y === 19)).toBe(true);
+    expect(content.caveEntranceCell).toEqual({ x: 15, y: 18 });
+    expect(content.rocks.some((c) => c.x === 15 && c.y === 18)).toBe(true);
+    // Ensure zero tree cells within Chebyshev distance <= 2 of caveEntranceCell
+    const world = createReadyWorld();
+    for (let dx = -2; dx <= 2; dx += 1) {
+      for (let dy = -2; dy <= 2; dy += 1) {
+        expect(world.terrainAt({ x: 15 + dx, y: 18 + dy })).not.toBe(Terrain.Tree);
+      }
+    }
     expect(content.caveLayer1.width).toBe(16);
     expect(content.caveLayer1.height).toBe(14);
     expect(content.caveLayer1.fragments).toHaveLength(3);
@@ -59,7 +67,7 @@ describe("Cave MVP layer 1", () => {
     expect(findBehavior(hammer, "weapon")).toEqual({ type: "weapon", damage: 1 });
   });
 
-  it("reveals Terrain.CaveEntrance only on (22,19) and blocks tilling/building", () => {
+  it("reveals Terrain.CaveEntrance only on (15,18) and blocks tilling/building", () => {
     const world = createReadyWorld();
     // Normal rock becomes Soil
     world.syncPose({ x: 21.5, z: 10.5, yaw: 0 });
@@ -68,19 +76,19 @@ describe("Cave MVP layer 1", () => {
     expect(world.caveRevealed).toBe(false);
 
     // Entrance rock becomes CaveEntrance
-    world.syncPose({ x: 21.5, z: 19.5, yaw: 0 });
-    expect(world.smashRock({ x: 22, y: 19 }).ok).toBe(true);
-    expect(world.terrainAt({ x: 22, y: 19 })).toBe(Terrain.CaveEntrance);
+    world.syncPose({ x: 14.5, z: 18.5, yaw: 0 });
+    expect(world.smashRock({ x: 15, y: 18 }).ok).toBe(true);
+    expect(world.terrainAt({ x: 15, y: 18 })).toBe(Terrain.CaveEntrance);
     expect(world.caveRevealed).toBe(true);
-    expect(world.isWalkable({ x: 22, y: 19 })).toBe(false);
-    expect(world.till({ x: 22, y: 19 }).ok).toBe(false);
-    expect(world.canSite("coop", { x: 20, y: 18 })).toBe(false);
+    expect(world.isWalkable({ x: 15, y: 18 })).toBe(false);
+    expect(world.till({ x: 15, y: 18 }).ok).toBe(false);
+    expect(world.canSite("coop", { x: 14, y: 17 })).toBe(false);
   });
 
   it("enters and exits cave_1, preserves daily ores/monsters, and refreshes next morning", () => {
     const world = createReadyWorld();
     world.debug.revealCaveEntrance();
-    world.syncPose({ x: 21.5, z: 19.5, yaw: 0 });
+    world.syncPose({ x: 14.5, z: 18.5, yaw: 0 });
 
     expect(world.enterCave().ok).toBe(true);
     expect(world.location).toBe("cave_1");
@@ -211,18 +219,18 @@ describe("Cave MVP layer 1", () => {
     const v9Raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
     expect(v9Raw["version"]).toBe(9);
 
-    // Simulate v8 save where (22,19) was smashed and has a crop (Case C)
+    // Simulate v8 save where (15,18) was smashed and has a crop (Case C)
     const v8CaseC: Record<string, unknown> = {
       ...v9Raw,
       version: 8,
       rocks: (v9Raw["rocks"] as { x: number; y: number }[]).filter(
-        (c) => !(c.x === 22 && c.y === 19),
+        (c) => !(c.x === 15 && c.y === 18),
       ),
       cells: [
         ...(v9Raw["cells"] as Record<string, unknown>[]),
         {
-          x: 22,
-          y: 19,
+          x: 15,
+          y: 18,
           tilled: true,
           watered: false,
           hasCrop: true,
@@ -237,21 +245,85 @@ describe("Cave MVP layer 1", () => {
     };
     storage.write(JSON.stringify(v8CaseC));
     const loadedC = SimWorld.tryLoad(storage, loadDefaultContent()).world;
-    expect(loadedC.hasCrop({ x: 22, y: 19 })).toBe(true);
+    expect(loadedC.hasCrop({ x: 15, y: 18 })).toBe(true);
     expect(loadedC.caveRevealed).toBe(false);
     expect(loadedC.caveEntrancePending).toBe(true);
 
-    // Simulate v8 save where (22,19) was smashed and is empty (Case B)
+    // Simulate v8 save where (15,18) was smashed and is empty (Case B)
     const v8CaseB: Record<string, unknown> = {
       ...v9Raw,
       version: 8,
       rocks: (v9Raw["rocks"] as { x: number; y: number }[]).filter(
-        (c) => !(c.x === 22 && c.y === 19),
+        (c) => !(c.x === 15 && c.y === 18),
       ),
     };
     storage.write(JSON.stringify(v8CaseB));
     const loadedB = SimWorld.tryLoad(storage, loadDefaultContent()).world;
-    expect(loadedB.terrainAt({ x: 22, y: 19 })).toBe(Terrain.CaveEntrance);
+    expect(loadedB.terrainAt({ x: 15, y: 18 })).toBe(Terrain.CaveEntrance);
     expect(loadedB.caveRevealed).toBe(true);
+  });
+
+  it("routes cave interaction targets (ladder, ore, monster, fragment) accurately", () => {
+    const world = createReadyWorld();
+    world.debug.enterCaveNow();
+    const cave = world.caveState;
+    expect(cave).not.toBeNull();
+    if (cave === null) return;
+
+    // Standing at (7,2) facing north toward ladder (7,1)
+    const ladderTarget = pickCaveKeyboardTarget(world, { x: 7, y: 2 }, Math.PI, null);
+    expect(ladderTarget).toEqual({
+      kind: "exit",
+      cell: { x: 7, y: 1 },
+      label: world.text.prompts.exitCave,
+      actionable: true,
+    });
+
+    // Adjacent ore with hammer held
+    const ore = cave.ores[0];
+    expect(ore).toBeDefined();
+    if (ore !== undefined) {
+      const oreTarget = describeCaveCellAction(
+        world,
+        { x: ore.x - 1, y: ore.y },
+        { x: ore.x, y: ore.y },
+      );
+      expect(oreTarget?.kind).toBe("ore");
+      expect(oreTarget?.actionable).toBe(true);
+      expect(oreTarget?.label).toBe(world.text.prompts.mineOre);
+
+      // Out of reach ore is not actionable and has empty label
+      const farOre = describeCaveCellAction(world, { x: 7, y: 2 }, { x: ore.x, y: ore.y });
+      expect(farOre?.actionable).toBe(false);
+      expect(farOre?.label).toBe("");
+    }
+
+    // Adjacent monster with hammer (weapon) held
+    const monster = cave.monsters[0];
+    expect(monster).toBeDefined();
+    if (monster !== undefined) {
+      const hitTarget = describeCaveCellAction(
+        world,
+        { x: monster.x, y: monster.y - 1 },
+        { x: monster.x, y: monster.y },
+      );
+      expect(hitTarget?.kind).toBe("monster");
+      expect(hitTarget?.actionable).toBe(true);
+      expect(hitTarget?.label).toBe(world.text.prompts.hitMonster);
+    }
+
+    // Same-cell or adjacent fragment is actionable
+    const frag = world.caveLayer1.fragments[0];
+    expect(frag).toBeDefined();
+    if (frag !== undefined) {
+      const fragTarget = describeCaveCellAction(
+        world,
+        { x: frag.x, y: frag.y },
+        { x: frag.x, y: frag.y },
+      );
+      expect(fragTarget?.kind).toBe("fragment");
+      expect(fragTarget?.actionable).toBe(true);
+      expect(fragTarget?.label).toBe(world.text.prompts.pickFragment);
+    }
   });
 });
