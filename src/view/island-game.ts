@@ -26,7 +26,6 @@ import {
   RodGiftState,
   SimWorld,
   Terrain,
-  doorFrontCell,
   findBehavior,
   floorExists,
   footprintCells,
@@ -60,14 +59,22 @@ import {
   clayFurniture,
   clayInterior,
   crossedIntoDoor,
+  doorOutsidePoint,
   doorWorld,
   footprintBlockers,
   interiorKey,
   placeShell,
   placeStretch,
   shellKey,
+  singleDepthBackWall,
   tintGhost,
 } from "./building-scene.js";
+import {
+  ForestDetails,
+  clampOutdoorCameraFocus,
+  isForestHookCell,
+  peekGapForCell,
+} from "./forest-details.js";
 import { TentInterior } from "./tent-interior.js";
 import { HudCue } from "./ui/hud-view.js";
 import { IconKind, resolveItemIcon, type IconRef } from "./ui/ui-icon.js";
@@ -157,6 +164,7 @@ export class IslandGame {
   private readonly waterMat: ShaderMaterial;
 
   private farmer: FarmerView | null = null;
+  private forestDetails: ForestDetails | null = null;
   private merchantClip: ClipPlayer | null = null;
   private simWorld: SimWorld | null = null;
   private playing = false;
@@ -250,7 +258,7 @@ export class IslandGame {
     this.selectionMat = frame.material;
     this.selectionFrame.visible = false;
 
-    this.waterMat = createWaterMaterial();
+    this.waterMat = createWaterMaterial(SimWorld.height - 3);
     this.bobber = this.props.model("fxBobber");
     this.bobber.visible = false;
 
@@ -512,6 +520,8 @@ export class IslandGame {
     this.buildGround();
     this.buildBlockers();
     this.buildTrees();
+    this.forestDetails = new ForestDetails(this.props, createMulberry32(7319));
+    this.outdoors.add(this.forestDetails.group);
     this.buildFarmStructures();
 
     this.dynamicGroup.name = "Dynamic";
@@ -554,6 +564,7 @@ export class IslandGame {
   private step(deltaSec: number, nowSec: number): void {
     this.lastClockSec = nowSec;
     setWaterTime(this.waterMat, nowSec);
+    this.forestDetails?.update(nowSec);
 
     if (!this.playing || this.simWorld === null || this.farmer === null) {
       this.frames += 1;
@@ -1233,7 +1244,13 @@ export class IslandGame {
     if (location === "tent") {
       this.playerNode.position.copy(this.homeView().bed);
     } else if (location === "outdoors") {
-      this.playerNode.position.copy(cellCenter(SimWorld.tentDoorFront));
+      const homeDef = this.content.buildings.find((entry) => entry.id === this.simWorld?.home.kind);
+      const anchor = this.simWorld?.home.anchor;
+      if (homeDef !== undefined && anchor !== undefined) {
+        this.playerNode.position.copy(doorOutsidePoint(homeDef, anchor));
+      } else {
+        this.playerNode.position.copy(cellCenter(SimWorld.tentDoorFront));
+      }
     } else {
       const site = this.simWorld?.buildings.find((entry) => entry.id === location);
       if (site !== undefined) {
@@ -1290,7 +1307,7 @@ export class IslandGame {
     const pos = this.playerNode.position;
     if (world.location === "outdoors") {
       const door = this.doorUnder(world, pos);
-      if (door === null || !crossedIntoDoor(pos.x, pos.z, door.point)) {
+      if (door === null || !crossedIntoDoor(pos.x, pos.z, door.point, door.entersNorthward)) {
         if (door === null) {
           this.doorArmed = true;
         }
@@ -1331,12 +1348,15 @@ export class IslandGame {
     });
   }
 
-  private doorUnder(world: SimWorld, pos: Vector3): { id: string; point: Vector3 } | null {
+  private doorUnder(
+    world: SimWorld,
+    pos: Vector3,
+  ): { id: string; point: Vector3; entersNorthward: boolean } | null {
     const homeDef = this.content.buildings.find((entry) => entry.id === world.home.kind);
     if (homeDef !== undefined) {
       const tent = doorWorld(homeDef, world.home.anchor);
       if (Math.abs(pos.x - tent.x) < 0.34 && pos.z > tent.z - 0.45 && pos.z < tent.z + 0.48) {
-        return { id: "tent", point: tent };
+        return { id: "tent", point: tent, entersNorthward: homeDef.depth === 1 };
       }
     }
     for (const site of world.buildings) {
@@ -1349,7 +1369,7 @@ export class IslandGame {
       }
       const point = doorWorld(def, site.anchor);
       if (Math.abs(pos.x - point.x) < 0.34 && pos.z > point.z - 0.45 && pos.z < point.z + 0.48) {
-        return { id: site.id, point };
+        return { id: site.id, point, entersNorthward: false };
       }
     }
     return null;
@@ -1374,14 +1394,13 @@ export class IslandGame {
       const homeDef = this.content.buildings.find((entry) => entry.id === this.simWorld?.home.kind);
       const anchor = this.simWorld?.home.anchor;
       if (homeDef !== undefined && anchor !== undefined) {
-        this.playerNode.position.copy(cellCenter(doorFrontCell(homeDef, anchor)));
+        this.playerNode.position.copy(doorOutsidePoint(homeDef, anchor));
       }
     } else {
       const site = this.simWorld?.buildings.find((entry) => entry.id === location);
       const def = this.content.buildings.find((entry) => entry.id === site?.kind);
       if (site !== undefined && def !== undefined) {
-        const door = doorWorld(def, site.anchor);
-        this.playerNode.position.set(door.x, 0, door.z - 1);
+        this.playerNode.position.copy(doorOutsidePoint(def, site.anchor));
       }
     }
     this.playerNode.rotation.set(0, 0, 0);
@@ -1489,7 +1508,7 @@ export class IslandGame {
     this.siteColliders.push(...footprintBlockers(def, world.home.anchor, true));
     if (def.depth === 1) {
       const door = doorWorld(def, world.home.anchor);
-      this.siteColliders.push(boxFromCenter(door.x, door.z + 0.5, 0.55, 0.12));
+      this.siteColliders.push(singleDepthBackWall(door));
     }
     if (world.home.job === "upgrade" && world.home.jobAnchor !== null) {
       const house = this.content.buildings.find((entry) => entry.id === "house");
@@ -2456,6 +2475,18 @@ export class IslandGame {
 
   private followCamera(): void {
     const focus = this.playerNode.position.clone().add(new Vector3(0, 0.55, 0));
+    if (!(this.simWorld?.indoors ?? false)) {
+      const clamped = clampOutdoorCameraFocus(
+        focus.x,
+        focus.z,
+        this.camera.right,
+        this.camera.top,
+        CAMERA_PITCH_RAD,
+        focus.y,
+      );
+      focus.x = clamped.x;
+      focus.z = clamped.z;
+    }
     const localZ = new Vector3(0, 0, 1).applyQuaternion(this.camera.quaternion);
     this.camera.position.copy(focus).addScaledVector(localZ, 18);
   }
@@ -2688,18 +2719,21 @@ export class IslandGame {
   private buildGround(): void {
     // Sea rows are sim y 0..2. World z grows south, so those cells occupy z >= height - 3.
     const shoreZ = SimWorld.height - 3;
-    const oceanDepth = 24;
+    const shoreOverlap = 1.0;
+    const oceanDepth = 24 + shoreOverlap;
     const oceanWidth = SimWorld.width + 24;
     const waterGeo = new PlaneGeometry(oceanWidth, oceanDepth);
     waterGeo.rotateX(-Math.PI / 2);
     const waterMesh = new Mesh(waterGeo, this.waterMat);
-    waterMesh.position.set(SimWorld.width / 2, 0.025, shoreZ + oceanDepth / 2);
+    waterMesh.position.set(SimWorld.width / 2, 0.025, shoreZ - shoreOverlap + oceanDepth / 2);
+    waterMesh.renderOrder = 1;
     this.outdoors.add(waterMesh);
 
-    const meadowGeo = new PlaneGeometry(36, 28);
+    // Covers X in [-10, 38], Z in [-8, 26] under outer forest & island.
+    const meadowGeo = new PlaneGeometry(48, 34);
     meadowGeo.rotateX(-Math.PI / 2);
-    const meadowMesh = new Mesh(meadowGeo, createClayMaterial("#416A52"));
-    meadowMesh.position.set(14, 0.01, 11.5);
+    const meadowMesh = new Mesh(meadowGeo, createClayMaterial("#355744"));
+    meadowMesh.position.set(14, 0.01, 9);
     meadowMesh.receiveShadow = true;
     this.outdoors.add(meadowMesh);
 
@@ -2752,15 +2786,15 @@ export class IslandGame {
       for (let y = 0; y < SimWorld.height; y += 1) {
         const cell: Cell = { x, y };
         if (world.terrainAt(cell) !== Terrain.Tree) continue;
+        if (isForestHookCell(cell)) continue;
         const tree = this.props.tree(grove());
         const center = cellCenter(cell);
-        tree.position.set(
-          center.x + rngRange(grove, -0.08, 0.08),
-          0,
-          center.z + rngRange(grove, -0.08, 0.08),
-        );
+        const peekGap = peekGapForCell(cell);
+        const offsetX = peekGap?.offsetX ?? rngRange(grove, -0.08, 0.08);
+        const offsetZ = peekGap?.offsetZ ?? rngRange(grove, -0.08, 0.08);
+        tree.position.set(center.x + offsetX, 0, center.z + offsetZ);
         tree.rotation.set(0, rngRange(grove, 0, Math.PI * 2), 0);
-        const s = rngRange(grove, 0.94, 1.04);
+        const s = peekGap?.scale ?? rngRange(grove, 0.94, 1.04);
         tree.scale.set(s, s, s);
         this.outdoors.add(tree);
       }

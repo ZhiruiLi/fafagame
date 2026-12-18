@@ -17,8 +17,8 @@ export const BUSHES: readonly Cell[] = [
   { x: 10, y: 13 },
 ];
 
-export const WATER_X0 = 1;
-export const WATER_X1 = 26;
+export const WATER_X0 = 0;
+export const WATER_X1 = MAP_WIDTH - 1;
 export const WATER_Y0 = 0;
 export const WATER_Y1 = 2;
 
