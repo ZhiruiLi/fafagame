@@ -1,6 +1,7 @@
-import { findBehavior, sameCell, type Cell, type SimWorld } from "../sim/index.js";
+import { caveTileAt, findBehavior, sameCell, type Cell, type SimWorld } from "../sim/index.js";
 
-export type CaveActionKind = "exit" | "monster" | "ore" | "fragment";
+export type CaveActionKind =
+  "exit" | "unseal" | "enterLayer2" | "exitLayer2" | "monster" | "ore" | "fragment";
 
 export interface CaveActionTarget {
   readonly kind: CaveActionKind;
@@ -32,15 +33,29 @@ export function describeCaveCellAction(
   cell: Cell,
 ): CaveActionTarget | null {
   const cave = world.caveState;
-  if (cave === null) {
+  const layer = world.currentCaveLayer;
+  if (cave === null || layer === null) {
     return null;
   }
-  const layer = world.caveLayer1;
   const p = world.text.prompts;
 
   if (sameCell(cell, layer.ladderCell)) {
     const ok = manhattan(playerCell, cell) === 1;
-    return { kind: "exit", cell, label: ok ? p.exitCave : "", actionable: ok };
+    const kind: CaveActionKind = layer.id === "cave_2" ? "exitLayer2" : "exit";
+    return { kind, cell, label: ok ? p.exitCave : "", actionable: ok };
+  }
+
+  const tileKind = caveTileAt(layer, cell, world.caveLayer2Unlocked);
+  if (layer.id === "cave_1" && tileKind === "DeepSeal") {
+    const held = world.bag.slot(world.selectedSlot);
+    const def = held !== null ? world.catalog.find(held.id) : null;
+    const hasSmash = def !== null && findBehavior(def, "tool")?.action === "smash";
+    const ok = chebyshev(playerCell, cell) <= 1 && hasSmash;
+    return { kind: "unseal", cell, label: ok ? p.unsealCave : "", actionable: ok };
+  }
+  if (layer.id === "cave_1" && tileKind === "LadderDown") {
+    const ok = manhattan(playerCell, cell) === 1;
+    return { kind: "enterLayer2", cell, label: ok ? p.enterCaveLayer2 : "", actionable: ok };
   }
 
   const monster = cave.monsters.find((m) => m.x === cell.x && m.y === cell.y);

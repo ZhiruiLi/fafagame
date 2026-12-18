@@ -310,7 +310,7 @@ export class DebugPanel {
     );
 
     const caveTitle = document.createElement("div");
-    caveTitle.textContent = "地洞（第 1 层）";
+    caveTitle.textContent = "地洞（第 1–2 层）与漂流";
     caveTitle.style.fontWeight = "700";
     caveTitle.style.marginTop = "6px";
 
@@ -321,6 +321,12 @@ export class DebugPanel {
       }),
       this.makeButton("进入地洞1层", () => {
         this.getWorld()?.debug.enterCaveNow();
+      }),
+      this.makeButton("解锁第2层", () => {
+        this.getWorld()?.debug.unlockCaveLayer2();
+      }),
+      this.makeButton("直达地洞2层", () => {
+        this.getWorld()?.debug.enterCaveLayer2Now();
       }),
       this.makeButton("返回地面", () => {
         this.getWorld()?.debug.exitCaveNow();
@@ -338,6 +344,9 @@ export class DebugPanel {
       this.makeButton("发陶晶×5", () => {
         this.getWorld()?.debug.giveItem("cave_crystal", 5);
       }),
+      this.makeButton("赐予铜锤+窑矿", () => {
+        this.getWorld()?.debug.grantCopperHammerAndKiln();
+      }),
       this.makeButton("发3件碎片", () => {
         const w = this.getWorld();
         if (w !== null) {
@@ -351,6 +360,19 @@ export class DebugPanel {
       }),
       this.makeButton("模拟受击(-12体)", () => {
         this.getWorld()?.debug.simulateCaveHit(12);
+      }),
+    );
+
+    const caveRowC = this.makeRow();
+    caveRowC.append(
+      this.makeButton("生成漂流旧物", () => {
+        this.getWorld()?.debug.spawnDriftRelicNow();
+      }),
+      this.makeButton("触发地表异象", () => {
+        this.getWorld()?.debug.toggleSurfaceAnomalyNow();
+      }),
+      this.makeButton("重置商人情境台词", () => {
+        this.getWorld()?.debug.resetContextualDialogues();
       }),
     );
 
@@ -377,6 +399,7 @@ export class DebugPanel {
       caveTitle,
       caveRowA,
       caveRowB,
+      caveRowC,
     );
     container.appendChild(this.root);
 

@@ -3,6 +3,7 @@ import { homeSiteFits, makeSite, resolveHomeJob, siteFits } from "./building-man
 import type { BuildingKind } from "./buildings.js";
 import { generateCaveLayerState } from "./cave-rules.js";
 import { equipPack, wateringCapacity } from "./commerce-and-bag.js";
+import { anomalyCandidatesForKind, eligibleDriftSandCells } from "./drift-and-anomalies.js";
 import { HAY_CAPACITY, daysUntilNextMerchant } from "./farm-rules.js";
 import { clearRockTileToSoil, growthLimit } from "./farming-actions.js";
 import { retargetFurniture } from "./interiors.js";
@@ -471,17 +472,114 @@ export class SimDebug {
     if (!this.ctx.state.caveRevealed) {
       this.revealCaveEntrance();
     }
-    if (this.ctx.state.caveDay !== this.ctx.state.day || this.ctx.state.caveState === null) {
-      this.ctx.state.caveState = generateCaveLayerState(
-        this.ctx.content.caveLayer1,
+    const layer1 = this.ctx.content.caveLayer1;
+    if (this.ctx.state.caveDay !== this.ctx.state.day) {
+      this.ctx.state.caveLayers = {};
+      this.ctx.state.caveDay = this.ctx.state.day;
+    }
+    const existing = this.ctx.state.caveLayers[layer1.id];
+    if (existing === undefined) {
+      this.ctx.state.caveLayers[layer1.id] = generateCaveLayerState(
+        layer1,
         this.ctx.content.caveMonsters,
         this.ctx.state.random01,
       );
-      this.ctx.state.caveDay = this.ctx.state.day;
     } else {
-      this.ctx.state.caveState.playerCell = { ...this.ctx.content.caveLayer1.spawnCell };
+      existing.playerCell = { ...layer1.spawnCell };
     }
-    this.ctx.state.placeId = this.ctx.content.caveLayer1.id;
+    this.ctx.state.placeId = layer1.id;
+    this.ctx.touch();
+  }
+
+  public unlockCaveLayer2(): void {
+    if (!this.ctx.state.caveRevealed) {
+      this.revealCaveEntrance();
+    }
+    this.ctx.state.caveLayer2Unlocked = true;
+    this.ctx.touch();
+  }
+
+  public enterCaveLayer2Now(): void {
+    this.unlockCaveLayer2();
+    const layer2 = this.ctx.content.caveLayer2;
+    if (this.ctx.state.caveDay !== this.ctx.state.day) {
+      this.ctx.state.caveLayers = {};
+      this.ctx.state.caveDay = this.ctx.state.day;
+    }
+    const existing = this.ctx.state.caveLayers[layer2.id];
+    if (existing === undefined) {
+      this.ctx.state.caveLayers[layer2.id] = generateCaveLayerState(
+        layer2,
+        this.ctx.content.caveMonsters,
+        this.ctx.state.random01,
+      );
+    } else {
+      existing.playerCell = { ...layer2.spawnCell };
+    }
+    this.ctx.state.placeId = layer2.id;
+    this.ctx.touch();
+  }
+
+  public grantCopperHammerAndKiln(): void {
+    const inv = this.ctx.state.inventory;
+    if (inv.count("hammer_copper") === 0) {
+      if (inv.count("hammer") > 0) {
+        inv.replaceFirst("hammer", "hammer_copper");
+      } else {
+        this.ctx.give("hammer_copper", 1);
+      }
+    }
+    this.ctx.give("cave_ore", 10);
+    this.ctx.give("cave_crystal", 5);
+    this.ctx.give("cave_kiln_core", 10);
+    this.ctx.touch();
+  }
+
+  public spawnDriftRelicNow(): boolean {
+    if (this.ctx.state.beachDrift !== null) {
+      return false;
+    }
+    const nextEntry = this.ctx.content.driftRelics.relics.find(
+      (entry) => !this.ctx.state.collectedFragments.includes(entry.itemId),
+    );
+    if (nextEntry === undefined) {
+      return false;
+    }
+    const eligible = eligibleDriftSandCells(this.ctx.state.shells);
+    const cell = eligible[Math.floor(this.ctx.state.random01() * eligible.length)] ?? eligible[0];
+    if (cell === undefined) {
+      return false;
+    }
+    this.ctx.state.beachDrift = { x: cell.x, y: cell.y, itemId: nextEntry.itemId };
+    this.ctx.state.driftMissDays = 0;
+    this.ctx.touch();
+    return true;
+  }
+
+  public toggleSurfaceAnomalyNow(): boolean {
+    const nextKind =
+      this.ctx.state.surfaceAnomaly?.kind === "neat_pebbles" ? "wet_clay_prints" : "neat_pebbles";
+    const candidates = anomalyCandidatesForKind(
+      this.ctx,
+      nextKind,
+      [],
+      [],
+      this.ctx.state.shells,
+      this.ctx.state.beachDrift,
+    );
+    const cell =
+      candidates[Math.floor(this.ctx.state.random01() * candidates.length)] ?? candidates[0];
+    if (cell === undefined) {
+      return false;
+    }
+    this.ctx.state.surfaceAnomaly = { x: cell.x, y: cell.y, kind: nextKind };
+    this.ctx.touch();
+    return true;
+  }
+
+  public resetContextualDialogues(): void {
+    this.ctx.state.seenContextualDialogues = [];
+    this.ctx.state.merchantContextLineDay = -1;
     this.ctx.touch();
   }
 
@@ -489,16 +587,26 @@ export class SimDebug {
     if (this.ctx.state.placeId.startsWith("cave_")) {
       this.ctx.state.caveReturnedOnce = true;
     }
+    if (this.ctx.state.placeId === this.ctx.content.caveLayer2.id) {
+      this.ctx.state.caveLayer2ReturnedOnce = true;
+    }
     this.ctx.state.placeId = "outdoors";
     this.ctx.touch();
   }
 
   public refreshCaveToday(): void {
-    this.ctx.state.caveState = generateCaveLayerState(
-      this.ctx.content.caveLayer1,
-      this.ctx.content.caveMonsters,
-      this.ctx.state.random01,
-    );
+    this.ctx.state.caveLayers = {
+      [this.ctx.content.caveLayer1.id]: generateCaveLayerState(
+        this.ctx.content.caveLayer1,
+        this.ctx.content.caveMonsters,
+        this.ctx.state.random01,
+      ),
+      [this.ctx.content.caveLayer2.id]: generateCaveLayerState(
+        this.ctx.content.caveLayer2,
+        this.ctx.content.caveMonsters,
+        this.ctx.state.random01,
+      ),
+    };
     this.ctx.state.caveDay = this.ctx.state.day;
     this.ctx.touch();
   }
@@ -514,6 +622,9 @@ export class SimDebug {
     if (this.ctx.state.stamina === 0) {
       if (this.ctx.state.placeId.startsWith("cave_")) {
         this.ctx.state.caveReturnedOnce = true;
+      }
+      if (this.ctx.state.placeId === this.ctx.content.caveLayer2.id) {
+        this.ctx.state.caveLayer2ReturnedOnce = true;
       }
       return finishFaint(this.ctx);
     }

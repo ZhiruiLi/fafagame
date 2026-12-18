@@ -13,9 +13,23 @@ import {
   Vector2,
   Vector3,
 } from "three";
-import { caveTileAt, type CaveLayerDef, type Cell, type SimWorld } from "../sim/index.js";
+import {
+  CAVE_LAYER1_LADDER_DOWN_CELL,
+  caveTileAt,
+  type CaveLayerDef,
+  type CaveMonsterStance,
+  type Cell,
+  type SimWorld,
+} from "../sim/index.js";
 import type { AreaSceneAdapter } from "./area-director.js";
-import { buildCaveOreMesh, buildCaveRelicMesh, buildTuantuanMesh } from "./cave-meshes.js";
+import {
+  buildCaveOreMesh,
+  buildCaveRelicMesh,
+  buildDeepSealGateMesh,
+  buildToddlerMesh,
+  buildToddlerTelegraphTile,
+  buildTuantuanMesh,
+} from "./cave-meshes.js";
 import type { BoxCollider2D } from "./collision.js";
 
 export const CAVE_ORIGIN = new Vector3(-80, 0, 40);
@@ -47,9 +61,9 @@ void main() {
     discard;
   }
 
-  // Smoothly cover the outer 0.55m of perimeter wall tops so no hard #8E6A5C -> #322A2B vertical seam appears.
+  // Smoothly cover the outer 0.55m of perimeter wall tops so no hard vertical seam appears.
   float alpha = smoothstep(0.0, 0.55, dist);
-  // Softly fade the dark rock skirt outward into the #1A1D23 deep void background.
+  // Softly fade the dark rock skirt outward into the deep void background.
   float fade = smoothstep(0.35, 4.8, dist);
   vec3 color = mix(uSkirtColor, uVoidColor, fade);
   gl_FragColor = vec4(color, alpha);
@@ -57,7 +71,12 @@ void main() {
 }
 `;
 
-export function createCaveOuterSkirtMaterial(width: number, height: number): ShaderMaterial {
+export function createCaveOuterSkirtMaterial(
+  width: number,
+  height: number,
+  skirtColor = "#322A2B",
+  voidColor = "#1A1D23",
+): ShaderMaterial {
   const innerInset = 0.55;
   return new ShaderMaterial({
     vertexShader: CAVE_SHROUD_VERTEX_SHADER,
@@ -72,10 +91,51 @@ export function createCaveOuterSkirtMaterial(width: number, height: number): Sha
           Math.max(0.5, height * 0.5 - innerInset),
         ),
       },
-      uSkirtColor: { value: new Color("#322A2B") },
-      uVoidColor: { value: new Color("#1A1D23") },
+      uSkirtColor: { value: new Color(skirtColor) },
+      uVoidColor: { value: new Color(voidColor) },
     },
   });
+}
+
+interface CaveTheme {
+  readonly voidColor: string;
+  readonly skirtColor: string;
+  readonly floorA: string;
+  readonly floorB: string;
+  readonly wallColor: string;
+  readonly sealColor: string;
+  readonly entryLightColor: string;
+  readonly entryLightIntensity: number;
+}
+
+const CAVE_LAYER1_THEME: CaveTheme = {
+  voidColor: "#1A1D23",
+  skirtColor: "#322A2B",
+  floorA: "#6F5648",
+  floorB: "#7C6153",
+  wallColor: "#8E6A5C",
+  sealColor: "#5E463F",
+  entryLightColor: "#DCE8F2",
+  entryLightIntensity: 1.1,
+};
+
+const CAVE_LAYER2_THEME: CaveTheme = {
+  voidColor: "#231A18",
+  skirtColor: "#3E2B25",
+  floorA: "#5E453B",
+  floorB: "#6E5144",
+  wallColor: "#7A5243",
+  sealColor: "#51362D",
+  entryLightColor: "#D9C4AF",
+  entryLightIntensity: 0.75,
+};
+
+interface MonsterRenderEntry {
+  readonly node: Group;
+  readonly kind: string;
+  readonly stance: CaveMonsterStance;
+  readonly aimDx: number;
+  readonly aimDy: number;
 }
 
 export class CaveAreaAdapter implements AreaSceneAdapter {
@@ -85,17 +145,20 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
   public readonly exitPoint: Vector3;
 
   private readonly layer: CaveLayerDef;
+  private readonly theme: CaveTheme;
   private readonly dynamicGroup = new Group();
-  private readonly monsterNodes = new Map<string, Group>();
+  private readonly monsterNodes = new Map<string, MonsterRenderEntry>();
   private readonly monsterFlashUntil = new Map<string, number>();
   private readonly fragmentNodes = new Map<string, Group>();
-  private readonly fungusLights: PointLight[] = [];
+  private readonly telegraphNodes: Group[] = [];
+  private readonly accentLights: PointLight[] = [];
 
   private seenRevision = -1;
 
   constructor(layer: CaveLayerDef) {
     this.layer = layer;
     this.id = layer.id;
+    this.theme = layer.id === "cave_2" ? CAVE_LAYER2_THEME : CAVE_LAYER1_THEME;
     this.root.name = `Cave_${layer.id}`;
     this.root.position.copy(CAVE_ORIGIN);
     this.root.visible = false;
@@ -151,7 +214,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
   }
 
   public triggerMonsterHit(monsterId: string, nowSec: number): void {
-    this.monsterFlashUntil.set(monsterId, nowSec + 0.24);
+    this.monsterFlashUntil.set(monsterId, nowSec + 0.25);
   }
 
   public syncFromWorld(world: SimWorld): void {
@@ -162,8 +225,19 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
     this.dynamicGroup.clear();
     this.monsterNodes.clear();
     this.fragmentNodes.clear();
+    this.telegraphNodes.length = 0;
 
-    const state = world.caveState;
+    if (this.layer.id === "cave_1") {
+      const gate = buildDeepSealGateMesh(world.caveLayer2Unlocked);
+      gate.position.set(
+        CAVE_LAYER1_LADDER_DOWN_CELL.x + 0.5,
+        0,
+        CAVE_LAYER1_LADDER_DOWN_CELL.y + 0.5,
+      );
+      this.dynamicGroup.add(gate);
+    }
+
+    const state = world.caveLayerState(this.id);
     if (state === null) {
       return;
     }
@@ -185,10 +259,37 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
     }
 
     for (const monster of state.monsters) {
-      const mesh = buildTuantuanMesh();
+      const mesh = monster.kind === "toddler" ? buildToddlerMesh() : buildTuantuanMesh();
       mesh.position.set(monster.x + 0.5, 0, monster.y + 0.5);
+      if (monster.kind === "toddler" && (monster.aimDx !== 0 || monster.aimDy !== 0)) {
+        mesh.rotation.y = Math.atan2(monster.aimDx, monster.aimDy);
+      }
       this.dynamicGroup.add(mesh);
-      this.monsterNodes.set(monster.id, mesh);
+      this.monsterNodes.set(monster.id, {
+        node: mesh,
+        kind: monster.kind,
+        stance: monster.stance,
+        aimDx: monster.aimDx,
+        aimDy: monster.aimDy,
+      });
+
+      // Zero-text warm amber telegraph rings ahead of winding-up toddler (up to 2 Floor cells)
+      if (monster.kind === "toddler" && monster.stance === "windup") {
+        for (let step = 1; step <= 2; step += 1) {
+          const tx = monster.x + monster.aimDx * step;
+          const ty = monster.y + monster.aimDy * step;
+          if (
+            ty <= this.layer.safeMaxY ||
+            caveTileAt(this.layer, { x: tx, y: ty }, world.caveLayer2Unlocked) !== "Floor"
+          ) {
+            break;
+          }
+          const tile = buildToddlerTelegraphTile();
+          tile.position.set(tx + 0.5, 0, ty + 0.5);
+          this.dynamicGroup.add(tile);
+          this.telegraphNodes.push(tile);
+        }
+      }
     }
   }
 
@@ -197,9 +298,10 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       return;
     }
 
-    // Subtle fungus glow pulse
-    this.fungusLights.forEach((light, index) => {
-      light.intensity = 0.35 * (1 + 0.08 * Math.sin((nowSec * Math.PI * 2) / (5.5 + index * 0.6)));
+    const baseIntensity = this.layer.id === "cave_2" ? 0.65 : 0.35;
+    this.accentLights.forEach((light, index) => {
+      light.intensity =
+        baseIntensity * (1 + 0.08 * Math.sin((nowSec * Math.PI * 2) / (5.5 + index * 0.6)));
     });
 
     // Fragment subtle hover
@@ -219,13 +321,69 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       }
     }
 
-    // Tuantuan idle breath + hit flash/squash
-    for (const [id, node] of this.monsterNodes) {
-      const phase = nowSec * ((Math.PI * 2) / 2.4) + id.length;
+    // Telegraph pulse (strictly zero text)
+    const pulseWave = 0.5 + 0.5 * Math.sin(16 * nowSec);
+    for (const tile of this.telegraphNodes) {
+      const fill = tile.getObjectByName("TelegraphFill");
+      if (fill instanceof Mesh && fill.material instanceof MeshBasicMaterial) {
+        fill.material.opacity = 0.2 + 0.24 * pulseWave;
+      }
+      const ring = tile.getObjectByName("TelegraphRing");
+      if (ring instanceof Mesh) {
+        const s = 0.92 + 0.12 * pulseWave;
+        ring.scale.set(s, s, 1);
+      }
+    }
+
+    // Monster animations
+    for (const [id, entry] of this.monsterNodes) {
+      const { node, kind, stance } = entry;
       const flashEnd = this.monsterFlashUntil.get(id) ?? 0;
+
+      if (kind === "toddler") {
+        const rig = node.getObjectByName("ToddlerRig");
+        const torso = node.getObjectByName("ToddlerTorso");
+        if (flashEnd > nowSec) {
+          const remain = (flashEnd - nowSec) / 0.25;
+          const t = 0.25 - (flashEnd - nowSec);
+          const jelly = 1 + 0.12 * Math.exp(-10 * t) * Math.cos(32 * t);
+          node.scale.set(jelly, 1, jelly);
+          if (rig !== undefined) {
+            rig.rotation.x = -0.24 * remain;
+            rig.rotation.z = 0;
+          }
+          if (torso instanceof Mesh && torso.material instanceof MeshStandardMaterial) {
+            torso.material.emissive.set("#5A463A");
+            torso.material.emissiveIntensity = Math.min(1, remain * 1.6);
+          }
+        } else if (stance === "windup") {
+          node.scale.set(1, 1, 1);
+          if (rig !== undefined) {
+            rig.rotation.x = 0.31; // +18 deg forward lean
+            rig.rotation.z = 0.15 * Math.sin(20 * nowSec);
+          }
+          if (torso instanceof Mesh && torso.material instanceof MeshStandardMaterial) {
+            torso.material.emissiveIntensity = 0;
+          }
+        } else {
+          const breath = 1 + 0.03 * Math.sin(2.2 * nowSec + id.length);
+          node.scale.set(1, breath, 1);
+          if (rig !== undefined) {
+            rig.rotation.x = 0;
+            rig.rotation.z = 0.03 * Math.sin(1.4 * nowSec + id.length);
+          }
+          if (torso instanceof Mesh && torso.material instanceof MeshStandardMaterial) {
+            torso.material.emissiveIntensity = 0;
+          }
+        }
+        continue;
+      }
+
+      // Tuantuan idle breath + hit flash/squash
+      const phase = nowSec * ((Math.PI * 2) / 2.4) + id.length;
       const body = node.getObjectByName("TuantuanBody");
       if (flashEnd > nowSec) {
-        const remain = (flashEnd - nowSec) / 0.24;
+        const remain = (flashEnd - nowSec) / 0.25;
         node.scale.set(1 + 0.12 * remain, 1 - 0.18 * remain, 1 + 0.12 * remain);
         if (body instanceof Mesh && body.material instanceof MeshStandardMaterial) {
           body.material.color.set("#8C5A3C").lerp(new Color("#FFF4E6"), 0.45 * remain);
@@ -242,21 +400,26 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
 
   private buildStaticShell(): void {
     const skirt = CAVE_SKIRT_SIZE;
-    // Deep rock base plate matching scene.background (#1A1D23) with toneMapped disabled.
+    // Deep rock base plate matching scene.background with toneMapped disabled.
     const voidPlate = new Mesh(
       new PlaneGeometry(this.layer.width + skirt * 2, this.layer.height + skirt * 2),
-      new MeshBasicMaterial({ color: "#1A1D23", toneMapped: false }),
+      new MeshBasicMaterial({ color: this.theme.voidColor, toneMapped: false }),
     );
     voidPlate.name = "CaveVoidPlate";
     voidPlate.rotation.x = -Math.PI / 2;
     voidPlate.position.set(this.layer.width / 2, -0.06, this.layer.height / 2);
     this.root.add(voidPlate);
 
-    // Single seamless outer rock shroud softly blending perimeter wall tops -> #322A2B -> #1A1D23
-    // with zero directional side-lighting seams or Z-fighting between N/S/E/W skirts.
+    // Single seamless outer rock shroud softly blending perimeter wall tops -> skirtColor -> voidColor
+    // with zero directional side-lighting seams or Z-fighting across all aspect ratios.
     const outerRockShroud = new Mesh(
       new PlaneGeometry(this.layer.width + skirt * 2, this.layer.height + skirt * 2),
-      createCaveOuterSkirtMaterial(this.layer.width, this.layer.height),
+      createCaveOuterSkirtMaterial(
+        this.layer.width,
+        this.layer.height,
+        this.theme.skirtColor,
+        this.theme.voidColor,
+      ),
     );
     outerRockShroud.name = "CaveOuterRockShroud";
     outerRockShroud.rotation.x = -Math.PI / 2;
@@ -264,10 +427,26 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
     outerRockShroud.renderOrder = 2;
     this.root.add(outerRockShroud);
 
-    const floorMatA = new MeshStandardMaterial({ color: "#6F5648", roughness: 0.92, metalness: 0 });
-    const floorMatB = new MeshStandardMaterial({ color: "#7C6153", roughness: 0.9, metalness: 0 });
-    const wallMat = new MeshStandardMaterial({ color: "#8E6A5C", roughness: 0.88, metalness: 0 });
-    const sealMat = new MeshStandardMaterial({ color: "#5E463F", roughness: 0.95, metalness: 0 });
+    const floorMatA = new MeshStandardMaterial({
+      color: this.theme.floorA,
+      roughness: 0.94,
+      metalness: 0,
+    });
+    const floorMatB = new MeshStandardMaterial({
+      color: this.theme.floorB,
+      roughness: 0.92,
+      metalness: 0,
+    });
+    const wallMat = new MeshStandardMaterial({
+      color: this.theme.wallColor,
+      roughness: 0.91,
+      metalness: 0,
+    });
+    const sealMat = new MeshStandardMaterial({
+      color: this.theme.sealColor,
+      roughness: 0.95,
+      metalness: 0,
+    });
     const tileGeo = new BoxGeometry(0.96, 0.08, 0.96);
     const wallGeo = new BoxGeometry(1.0, 1.35, 1.0);
 
@@ -282,7 +461,8 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
           const wall = new Mesh(wallGeo, wallMat);
           wall.position.set(x + 0.5, 0.675, y + 0.5);
           this.root.add(wall);
-        } else if (kind === "DeepSeal") {
+        } else if (kind === "DeepSeal" && this.layer.id !== "cave_1") {
+          // cave_1 renders its DeepSeal dynamically so unlocking turns it into LadderDown immediately
           const seal = new Mesh(wallGeo, sealMat);
           seal.position.set(x + 0.5, 0.65, y + 0.5);
           this.root.add(seal);
@@ -292,12 +472,46 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       }
     }
 
-    // Cold daylight spilling down the entrance ladder
-    const entryLight = new PointLight("#DCE8F2", 1.1, 4.5, 2);
-    entryLight.position.set(this.layer.ladderCell.x + 0.5, 2.2, this.layer.ladderCell.y + 0.5);
+    // Light spilling down the entrance ladder
+    const entryLight = new PointLight(
+      this.theme.entryLightColor,
+      this.theme.entryLightIntensity,
+      4.5,
+      1.8,
+    );
+    entryLight.position.set(this.layer.ladderCell.x + 0.5, 2.0, this.layer.ladderCell.y + 0.5);
     this.root.add(entryLight);
 
-    // Subtle low-saturation cyan fungus lights in corners
+    if (this.layer.id === "cave_2") {
+      // 4 subtle warm kiln ember point lights (per art brief §1.3)
+      const emberSpots: readonly { readonly x: number; readonly y: number }[] = [
+        { x: 2, y: 5 },
+        { x: 13, y: 5 },
+        { x: 7.5, y: 7.5 },
+        { x: 7.5, y: 11.5 },
+      ];
+      const emberMat = new MeshStandardMaterial({
+        color: "#B85D32",
+        emissive: "#E88C4F",
+        emissiveIntensity: 0.35,
+        roughness: 0.78,
+        metalness: 0,
+      });
+      for (const spot of emberSpots) {
+        const vent = new Mesh(new SphereGeometry(0.11, 10, 8), emberMat);
+        vent.scale.set(1.2, 0.35, 1.2);
+        vent.position.set(spot.x + 0.25, 0.04, spot.y + 0.25);
+        this.root.add(vent);
+
+        const light = new PointLight("#E88C4F", 0.65, 5.2, 2.0);
+        light.position.set(spot.x + 0.25, 0.55, spot.y + 0.25);
+        this.root.add(light);
+        this.accentLights.push(light);
+      }
+      return;
+    }
+
+    // Layer 1: subtle low-saturation cyan fungus lights in corners
     const fungusSpots: readonly Cell[] = [
       { x: 1, y: 4 },
       { x: 14, y: 4 },
@@ -320,7 +534,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       const light = new PointLight("#9FD3C7", 0.35, 2.4, 2);
       light.position.set(spot.x + 0.25, 0.35, spot.y + 0.25);
       this.root.add(light);
-      this.fungusLights.push(light);
+      this.accentLights.push(light);
     }
   }
 

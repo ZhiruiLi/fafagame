@@ -1,9 +1,11 @@
 import {
   isRecord,
   readArray,
+  readBoolean,
   readInt,
   readString,
   readStringArray,
+  requireInt,
   requireString,
 } from "./json-guard.js";
 import { RodGiftState } from "./types.js";
@@ -46,6 +48,47 @@ export interface DialogueScript {
   readonly id: string;
   readonly lines: readonly string[];
   readonly onComplete: readonly DialogueAction[];
+}
+
+export interface MerchantContextDialogueDef {
+  readonly id: string;
+  readonly tier: 1 | 2 | 3;
+  readonly order: number;
+  readonly requiresCaveReturnedOnce?: boolean;
+  readonly requiresCaveLayer2ReturnedOnce?: boolean;
+  readonly requiresPreviousInTierSeen?: boolean;
+  readonly requiresCarryingAnyRelic?: boolean;
+}
+
+export function parseMerchantContextDialogues(raw: unknown): readonly MerchantContextDialogueDef[] {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid merchant-context-dialogues.json root.");
+  }
+  const entries = readArray(raw, "dialogues", "merchant-context-dialogues.json");
+  return entries.map((entry): MerchantContextDialogueDef => {
+    if (!isRecord(entry)) {
+      throw new Error("Merchant context dialogue entry must be an object.");
+    }
+    const id = requireString(entry, "id", "merchant context dialogue");
+    const tierRaw = requireInt(entry, "tier", `merchant context dialogue '${id}'`);
+    if (tierRaw !== 1 && tierRaw !== 2 && tierRaw !== 3) {
+      throw new Error(`Invalid tier ${String(tierRaw)} for '${id}'.`);
+    }
+    const order = requireInt(entry, "order", `merchant context dialogue '${id}'`);
+    return {
+      id,
+      tier: tierRaw,
+      order,
+      ...(readBoolean(entry, "requiresCaveReturnedOnce") ? { requiresCaveReturnedOnce: true } : {}),
+      ...(readBoolean(entry, "requiresCaveLayer2ReturnedOnce")
+        ? { requiresCaveLayer2ReturnedOnce: true }
+        : {}),
+      ...(readBoolean(entry, "requiresPreviousInTierSeen")
+        ? { requiresPreviousInTierSeen: true }
+        : {}),
+      ...(readBoolean(entry, "requiresCarryingAnyRelic") ? { requiresCarryingAnyRelic: true } : {}),
+    };
+  });
 }
 
 export class DialogueBook {

@@ -1,6 +1,7 @@
 import { runTimedAction } from "./action-runner.js";
 import { plotAt, type InteriorPlot, type PlacedBuilding } from "./buildings.js";
 import { holdingTool, selectedSeedCrop, wateringCapacity } from "./commerce-and-bag.js";
+import { clearSurfaceAnomalyAt, tryDiscoverRelic } from "./drift-and-anomalies.js";
 import {
   canPlantCrop,
   cropSurvives,
@@ -140,7 +141,11 @@ export function shellAt(ctx: WorldContext, cell: Cell): string | null {
 }
 
 export function eligibleSandCount(ctx: WorldContext): number {
-  return eligibleSandCells(ctx.state.shells, ctx.content.balance.shells.spacing).length;
+  return eligibleSandCells(
+    ctx.state.shells,
+    ctx.content.balance.shells.spacing,
+    ctx.state.beachDrift,
+  ).length;
 }
 
 export function till(ctx: WorldContext, cell: Cell): CommandResult {
@@ -167,11 +172,13 @@ export function till(ctx: WorldContext, cell: Cell): CommandResult {
           continue;
         }
         tile.tilled = true;
+        clearSurfaceAnomalyAt(ctx, spot);
         tilled += 1;
       }
       if (tilled === 0) {
         return false;
       }
+      tryDiscoverRelic(ctx, "till");
       noteFarm(ctx, FarmStep.Till);
       return true;
     },
@@ -360,12 +367,17 @@ export function smashRock(ctx: WorldContext, cell: Cell): CommandResult {
   if (!holdingTool(ctx, "smash")) {
     return ctx.reject(RejectReason.BadCell);
   }
+  const heldId = ctx.state.inventory.slot(ctx.state.selectedSlot)?.id;
+  const staminaCost =
+    heldId === "hammer_copper"
+      ? Math.max(1, ctx.content.balance.staminaCost.smash - 2)
+      : ctx.content.balance.staminaCost.smash;
   const isEntrance = sameCell(cell, ctx.content.caveEntranceCell);
   return work(
     ctx,
     cell,
     Terrain.Rock,
-    ctx.content.balance.staminaCost.smash,
+    staminaCost,
     ctx.content.balance.minuteCost.smash,
     (tile) => {
       if (!clearRockTileToSoil(tile)) {
@@ -443,6 +455,7 @@ export function placeSprinkler(ctx: WorldContext, cell: Cell): CommandResult {
       return false;
     }
     tile.sprinkler = itemId;
+    clearSurfaceAnomalyAt(ctx, cell);
     return true;
   });
 }

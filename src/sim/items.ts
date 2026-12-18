@@ -315,6 +315,16 @@ export class Inventory {
     return total;
   }
 
+  public replaceFirst(oldId: string, newId: string): boolean {
+    for (let i = 0; i < this.slotList.length; i += 1) {
+      if (this.slotList[i]?.id === oldId) {
+        this.slotList[i] = { id: newId, count: 1 };
+        return true;
+      }
+    }
+    return false;
+  }
+
   public canAdd(
     id: string,
     count: number,

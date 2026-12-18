@@ -4,7 +4,7 @@
       "id": "tuantuan",
       "name": "团团",
       "layerMin": 1,
-      "layerMax": 1,
+      "layerMax": 2,
       "implemented": true,
       "hostile": true,
       "maxHp": 3,
@@ -21,13 +21,17 @@
       "name": "学步的",
       "layerMin": 2,
       "layerMax": 2,
-      "implemented": false,
+      "implemented": true,
       "hostile": true,
-      "maxHp": 5,
+      "maxHp": 4,
       "staminaDamage": 16,
-      "aggroRange": 4,
-      "movePattern": "patrol_step",
-      "drops": [{ "itemId": "cave_ore", "count": 2, "chance": 1.0 }]
+      "aggroRange": 5,
+      "movePattern": "mimic_stride",
+      "drops": [
+        { "itemId": "cave_ore", "count": 1, "chance": 1.0 },
+        { "itemId": "cave_kiln_core", "count": 1, "chance": 0.6 },
+        { "itemId": "cave_crystal", "count": 1, "chance": 0.25 }
+      ]
     },
     {
       "id": "bowl_keeper",

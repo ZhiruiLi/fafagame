@@ -54,6 +54,61 @@ export function completeAutoDialogue(ctx: WorldContext, id: string): boolean {
   return false;
 }
 
+function isCarryingAnyRelic(ctx: WorldContext): boolean {
+  const inv = ctx.state.inventory;
+  for (let i = 0; i < inv.capacity; i += 1) {
+    const slot = inv.slot(i);
+    if (slot !== null && (slot.id.startsWith("relic_") || slot.id.startsWith("drift_"))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function selectMerchantContextDialogue(ctx: WorldContext): AutoDialogue | null {
+  if (!ctx.merchantPresent() || ctx.state.merchantContextLineDay === ctx.state.day) {
+    return null;
+  }
+  const seen = new Set(ctx.state.seenContextualDialogues);
+  const allDefs = ctx.content.merchantContextDialogues;
+  const carryingRelic = isCarryingAnyRelic(ctx);
+
+  const eligible = allDefs.filter((def) => {
+    if (seen.has(def.id)) {
+      return false;
+    }
+    if (def.requiresCaveReturnedOnce === true && !ctx.state.caveReturnedOnce) {
+      return false;
+    }
+    if (def.requiresCaveLayer2ReturnedOnce === true && !ctx.state.caveLayer2ReturnedOnce) {
+      return false;
+    }
+    if (def.requiresCarryingAnyRelic === true && !carryingRelic) {
+      return false;
+    }
+    if (def.requiresPreviousInTierSeen === true) {
+      const prevUnseen = allDefs.some(
+        (other) => other.tier === def.tier && other.order < def.order && !seen.has(other.id),
+      );
+      if (prevUnseen) {
+        return false;
+      }
+    }
+    return ctx.content.dialogues.find(def.id).lines.length > 0;
+  });
+
+  if (eligible.length === 0) {
+    return null;
+  }
+  eligible.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.order - b.order));
+  const chosen = eligible[0];
+  if (chosen === undefined) {
+    return null;
+  }
+  const entry = ctx.content.dialogues.find(chosen.id);
+  return { id: entry.id, lines: entry.lines };
+}
+
 export function selectMerchantTalk(ctx: WorldContext): AutoDialogue {
   if (ctx.state.rodGift !== RodGiftState.Delivered) {
     if (!ctx.state.questTill) return script(ctx, HINT_TILL_DIALOGUE_ID);
@@ -64,16 +119,9 @@ export function selectMerchantTalk(ctx: WorldContext): AutoDialogue {
   if (!ctx.state.restTold) {
     return script(ctx, REST_DIALOGUE_ID);
   }
-  if (
-    ctx.state.caveReturnedOnce &&
-    ctx.state.merchantCaveLineSeen < 3 &&
-    ctx.state.merchantCaveLineDay !== ctx.state.day
-  ) {
-    const caveId = `merchant_cave_${String(ctx.state.merchantCaveLineSeen + 1)}`;
-    const entry = ctx.content.dialogues.find(caveId);
-    if (entry.lines.length > 0) {
-      return { id: entry.id, lines: entry.lines };
-    }
+  const contextual = selectMerchantContextDialogue(ctx);
+  if (contextual !== null) {
+    return contextual;
   }
   return script(ctx, SHOP_DIALOGUE_ID);
 }
@@ -96,9 +144,11 @@ export function completeMerchantTalk(ctx: WorldContext, id: string): boolean {
     ctx.touch();
     return true;
   }
-  if (id.startsWith("merchant_cave_")) {
-    ctx.state.merchantCaveLineSeen = Math.min(3, ctx.state.merchantCaveLineSeen + 1);
-    ctx.state.merchantCaveLineDay = ctx.state.day;
+  if (ctx.content.merchantContextDialogues.some((entry) => entry.id === id)) {
+    if (!ctx.state.seenContextualDialogues.includes(id)) {
+      ctx.state.seenContextualDialogues.push(id);
+    }
+    ctx.state.merchantContextLineDay = ctx.state.day;
     ctx.touch();
     return true;
   }
@@ -119,7 +169,8 @@ export function talk(ctx: WorldContext, cell: Cell): CommandResult {
   const chosen = selectMerchantTalk(ctx);
   ctx.touch();
   ctx.state.lastReject = RejectReason.None;
-  const openShop = chosen.id === SHOP_DIALOGUE_ID || chosen.id.startsWith("merchant_cave_");
+  const isContext = ctx.content.merchantContextDialogues.some((entry) => entry.id === chosen.id);
+  const openShop = chosen.id === SHOP_DIALOGUE_ID || isContext;
   return CommandResult.success(chosen.lines).withTalk(chosen.id, openShop);
 }
 

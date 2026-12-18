@@ -1260,7 +1260,10 @@ export class ModalLayer {
     ctx.drawImage(iconImg, cardRect.x + 12, cardRect.y + 13, 40, 40);
 
     const ownedOnce = offer.oncePerSave && world.ownsCaveTradeResult(offer.resultItemId);
-    let hasMaterials = world.gold >= offer.goldCost;
+    const resultTool = findBehavior(def, "tool");
+    const missingPrecursor =
+      resultTool !== null && resultTool.replaces.length > 0 && world.count(resultTool.replaces) < 1;
+    let hasMaterials = world.gold >= offer.goldCost && !missingPrecursor;
     const parts: string[] = [];
     for (const mat of offer.materials) {
       const matDef = world.catalog.find(mat.itemId);

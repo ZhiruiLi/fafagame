@@ -102,7 +102,12 @@ export function hammerOffered(ctx: WorldContext): boolean {
 }
 
 export function canBuyMore(ctx: WorldContext, itemId: string): boolean {
-  return itemId !== "hammer" || ctx.state.inventory.count("hammer") < 1;
+  if (itemId === "hammer") {
+    return (
+      ctx.state.inventory.count("hammer") < 1 && ctx.state.inventory.count("hammer_copper") < 1
+    );
+  }
+  return true;
 }
 
 export function shopKeeps(ctx: WorldContext, def: ItemDef): boolean {
@@ -144,6 +149,9 @@ export function shopListings(ctx: WorldContext): readonly ShopOffer[] {
       continue;
     }
     if (!offerAllows(ctx, def.id)) {
+      continue;
+    }
+    if (def.id === "hammer" && ctx.state.inventory.count("hammer_copper") > 0) {
       continue;
     }
     const tool = findBehavior(def, "tool");
@@ -667,14 +675,23 @@ export function ownsCaveTradeResult(ctx: WorldContext, itemId: string): boolean 
 }
 
 export function caveTradeOffers(ctx: WorldContext): readonly CaveTradeOfferDef[] {
+  const inv = ctx.state.inventory;
+  const hasKiln = inv.count("cave_kiln_core") > 0;
   if (
     !ctx.state.caveRevealed &&
-    ctx.state.inventory.count("cave_ore") === 0 &&
-    ctx.state.inventory.count("cave_crystal") === 0
+    inv.count("cave_ore") === 0 &&
+    inv.count("cave_crystal") === 0 &&
+    !hasKiln
   ) {
     return [];
   }
-  return ctx.content.caveTrades;
+  const showLayer2 = ctx.state.caveLayer2Unlocked || hasKiln;
+  if (showLayer2) {
+    return ctx.content.caveTrades;
+  }
+  return ctx.content.caveTrades.filter(
+    (offer) => !offer.materials.some((mat) => mat.itemId === "cave_kiln_core"),
+  );
 }
 
 function freedSlotsAfterMaterials(
@@ -731,6 +748,20 @@ export function tradeOffer(ctx: WorldContext, offerId: string): CommandResult {
     return ctx.reject(RejectReason.MissingItem);
   }
   const inv = ctx.state.inventory;
+  const resultTool = findBehavior(resultDef, "tool");
+  if (resultTool !== null && resultTool.replaces.length > 0) {
+    if (inv.count(resultTool.replaces) < 1) {
+      return ctx.reject(RejectReason.MissingItem);
+    }
+    for (const mat of offer.materials) {
+      inv.tryRemove(mat.itemId, mat.count);
+    }
+    ctx.state.gold -= offer.goldCost;
+    inv.replaceFirst(resultTool.replaces, offer.resultItemId);
+    ctx.touch();
+    return ctx.done(RejectReason.None, true);
+  }
+
   const freedSlots = freedSlotsAfterMaterials(ctx, offer.materials);
   const reserve =
     ctx.state.rodGift !== RodGiftState.Delivered &&
@@ -749,14 +780,24 @@ export function tradeOffer(ctx: WorldContext, offerId: string): CommandResult {
     }
   }
   const usableEmpty = Math.max(0, currentEmpty + freedSlots - reserve);
-  if (existingRoom + usableEmpty * resultDef.maxStack < offer.resultCount) {
+  const fitsInBag = existingRoom + usableEmpty * resultDef.maxStack >= offer.resultCount;
+  const resultPack = findBehavior(resultDef, "backpack");
+  const canAutoEquipPack =
+    resultPack !== null && offer.resultCount === 1 && inv.equippedPack === null;
+
+  if (!fitsInBag && !canAutoEquipPack) {
     return ctx.reject(RejectReason.InventoryFull);
   }
   for (const mat of offer.materials) {
     inv.tryRemove(mat.itemId, mat.count);
   }
   ctx.state.gold -= offer.goldCost;
-  give(ctx, offer.resultItemId, offer.resultCount);
+  if (!fitsInBag && canAutoEquipPack) {
+    const nextCapacity = Math.max(inv.baseSlots, resultPack.slots);
+    inv.resize(nextCapacity, resultDef.id);
+  } else {
+    give(ctx, offer.resultItemId, offer.resultCount);
+  }
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }

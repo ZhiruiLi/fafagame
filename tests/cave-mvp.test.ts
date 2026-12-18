@@ -65,6 +65,7 @@ describe("Cave MVP layer 1", () => {
     expect(content.caveMonsters).toHaveLength(4);
     expect(content.caveMonsters.filter((m) => m.implemented).map((m) => m.id)).toEqual([
       "tuantuan",
+      "toddler",
     ]);
     const hammer = content.catalog.require("hammer");
     expect(findBehavior(hammer, "weapon")).toEqual({ type: "weapon", damage: 1 });
@@ -220,7 +221,7 @@ describe("Cave MVP layer 1", () => {
     const world = createReadyWorld(storage);
     world.save();
     const v9Raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
-    expect(v9Raw["version"]).toBe(9);
+    expect(v9Raw["version"]).toBe(10);
 
     // Simulate v8 save where (15,18) was smashed and has a crop (Case C)
     const v8CaseC: Record<string, unknown> = {
@@ -447,7 +448,7 @@ describe("Cave MVP layer 1", () => {
     expect(world.count("cave_ore")).toBe(8);
     expect(world.count("cave_crystal")).toBe(2);
 
-    // 2. Full bag with surplus materials rejects cleanly without losing materials or gold
+    // 2. Full bag with surplus materials: non-pack trade rejects cleanly without losing materials; satchel auto-equips when pack slot is empty (PR #53 P2 fix)
     const fullBagWorld = createReadyWorld();
     fullBagWorld.debug.revealCaveEntrance();
     fullBagWorld.debug.setDay(1);
@@ -462,12 +463,21 @@ describe("Cave MVP layer 1", () => {
     }
     expect(fullBagWorld.bag.slots.every((s) => s !== null)).toBe(true);
     const fullGoldBefore = fullBagWorld.gold;
-    const fullRes = fullBagWorld.tradeOffer("trade_satchel");
-    expect(fullRes.ok).toBe(false);
-    expect(fullRes.reason).toBe(RejectReason.InventoryFull);
+    const sprinklerFullRes = fullBagWorld.tradeOffer("trade_sprinkler_basic");
+    expect(sprinklerFullRes.ok).toBe(false);
+    expect(sprinklerFullRes.reason).toBe(RejectReason.InventoryFull);
     expect(fullBagWorld.count("cave_ore")).toBe(10);
     expect(fullBagWorld.count("cave_crystal")).toBe(5);
     expect(fullBagWorld.gold).toBe(fullGoldBefore);
+
+    // Satchel auto-equips to empty pack slot even on a full bag
+    const satchelFullRes = fullBagWorld.tradeOffer("trade_satchel");
+    expect(satchelFullRes.ok).toBe(true);
+    expect(fullBagWorld.equippedPackId).toBe("satchel");
+    expect(fullBagWorld.bag.capacity).toBe(12);
+    expect(fullBagWorld.count("cave_ore")).toBe(2);
+    expect(fullBagWorld.count("cave_crystal")).toBe(3);
+    expect(fullBagWorld.gold).toBe(fullGoldBefore - 150);
 
     // 3. Full bag (with exact-count materials freeing 1 slot) succeeds without losing items
     const exactFullWorld = createReadyWorld();
@@ -488,7 +498,7 @@ describe("Cave MVP layer 1", () => {
     expect(exactFullWorld.count("cave_ore")).toBe(0);
     expect(exactFullWorld.count("cave_crystal")).toBe(3);
 
-    // 4. Reserved fishing-rod slot: 5/6 occupied (1 empty reserved) + surplus materials rejects cleanly without losing items
+    // 4. Reserved fishing-rod slot: 5/6 occupied (1 empty reserved) + surplus materials rejects non-pack trade cleanly without losing items
     const rodReservedWorld = SimWorld.createNew(loadDefaultContent(), memoryStorage());
     rodReservedWorld.debug.setOpeningSeen(true);
     rodReservedWorld.debug.completeQuest();
@@ -506,10 +516,10 @@ describe("Cave MVP layer 1", () => {
     }
     expect(rodReservedWorld.bag.slots.filter((s) => s === null).length).toBe(1);
     const rodGoldBefore = rodReservedWorld.gold;
-    const rodRes = rodReservedWorld.tradeOffer("trade_satchel");
+    const rodRes = rodReservedWorld.tradeOffer("trade_sprinkler_basic");
     expect(rodRes.ok).toBe(false);
     expect(rodRes.reason).toBe(RejectReason.InventoryFull);
-    expect(rodReservedWorld.count("satchel")).toBe(0);
+    expect(rodReservedWorld.count("sprinkler_basic")).toBe(0);
     expect(rodReservedWorld.count("cave_ore")).toBe(10);
     expect(rodReservedWorld.count("cave_crystal")).toBe(5);
     expect(rodReservedWorld.gold).toBe(rodGoldBefore);

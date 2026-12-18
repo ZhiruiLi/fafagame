@@ -47,6 +47,7 @@ export function isEligibleSand(
   cell: Cell,
   shells: readonly BeachShell[],
   spacing: number,
+  blockedCell: Cell | null = null,
 ): boolean {
   if (cell.x < SHELL_SAND_X0 || cell.x > SHELL_SAND_X1) {
     return false;
@@ -55,6 +56,9 @@ export function isEligibleSand(
     return false;
   }
   if (cell.x === SHELL_BOAT.x && cell.y === SHELL_BOAT.y) {
+    return false;
+  }
+  if (blockedCell?.x === cell.x && blockedCell.y === cell.y) {
     return false;
   }
   for (const shell of shells) {
@@ -68,8 +72,12 @@ export function isEligibleSand(
   return true;
 }
 
-export function eligibleSandCells(shells: readonly BeachShell[], spacing: number): readonly Cell[] {
-  return sandCells().filter((cell) => isEligibleSand(cell, shells, spacing));
+export function eligibleSandCells(
+  shells: readonly BeachShell[],
+  spacing: number,
+  blockedCell: Cell | null = null,
+): readonly Cell[] {
+  return sandCells().filter((cell) => isEligibleSand(cell, shells, spacing, blockedCell));
 }
 
 function shuffle<T>(items: readonly T[], rng: () => number): T[] {
@@ -110,6 +118,7 @@ export function refreshBeachShells(
   current: readonly BeachShell[],
   rules: ShellRules,
   rng: () => number,
+  blockedCell: Cell | null = null,
 ): BeachShell[] {
   const kept: BeachShell[] = [];
   for (const shell of current) {
@@ -121,12 +130,12 @@ export function refreshBeachShells(
     return kept;
   }
   const placed = [...kept];
-  const order = shuffle(eligibleSandCells(placed, rules.spacing), rng);
+  const order = shuffle(eligibleSandCells(placed, rules.spacing, blockedCell), rng);
   for (const cell of order) {
     if (placed.length >= rules.cap) {
       break;
     }
-    if (!isEligibleSand(cell, placed, rules.spacing)) {
+    if (!isEligibleSand(cell, placed, rules.spacing, blockedCell)) {
       continue;
     }
     if (rng() >= rules.spawnChance) {

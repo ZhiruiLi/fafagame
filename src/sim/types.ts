@@ -173,11 +173,35 @@ export interface SaveDto {
   collectedFragments?: readonly string[];
   caveDay?: number;
   caveState?: SaveCaveLayerDto | undefined;
+  caveLayers?: Readonly<Record<string, SaveCaveLayerDto>>;
+  caveLayer2Unlocked?: boolean;
+  caveLayer2ReturnedOnce?: boolean;
   caveReturnedOnce?: boolean;
   merchantCaveLineSeen?: number;
+  seenContextualDialogues?: readonly string[];
+  merchantContextLineDay?: number;
+  beachDrift?: SaveDriftRelicDto | null;
+  driftMissDays?: number;
+  surfaceAnomaly?: SaveSurfaceAnomalyDto | null;
 }
 
-export type CaveOreKind = "clay" | "crystal";
+export type CaveOreKind = "clay" | "crystal" | "kiln";
+
+export type CaveMonsterStance = "idle" | "windup" | "staggered";
+
+export type SurfaceAnomalyKind = "neat_pebbles" | "wet_clay_prints";
+
+export interface SaveDriftRelicDto {
+  readonly x: number;
+  readonly y: number;
+  readonly itemId: string;
+}
+
+export interface SaveSurfaceAnomalyDto {
+  readonly x: number;
+  readonly y: number;
+  readonly kind: SurfaceAnomalyKind;
+}
 
 export interface SaveCaveOreDto {
   readonly id: string;
@@ -192,10 +216,14 @@ export interface SaveCaveMonsterDto {
   readonly x: number;
   readonly y: number;
   readonly hp: number;
+  readonly stance?: CaveMonsterStance;
+  readonly aimDx?: number;
+  readonly aimDy?: number;
 }
 
 export interface SaveCaveLayerDto {
   readonly playerCell: Cell;
+  readonly lastPlayerDir?: { readonly dx: number; readonly dy: number };
   readonly ores: readonly SaveCaveOreDto[];
   readonly monsters: readonly SaveCaveMonsterDto[];
 }
@@ -204,6 +232,7 @@ export type CaveTurnEvent =
   | {
       readonly kind: "monsterHit";
       readonly monsterId: string;
+      readonly monsterKind: string;
       readonly cell: Cell;
       readonly damage: number;
       readonly killed: boolean;
@@ -211,7 +240,27 @@ export type CaveTurnEvent =
   | { readonly kind: "playerHit"; readonly monsterId: string; readonly damage: number }
   | { readonly kind: "oreMined"; readonly cell: Cell; readonly oreKind: CaveOreKind }
   | { readonly kind: "fragmentPicked"; readonly itemId: string; readonly cell: Cell }
-  | { readonly kind: "dropPartial" };
+  | { readonly kind: "dropPartial" }
+  | {
+      readonly kind: "monsterWindup";
+      readonly monsterId: string;
+      readonly cell: Cell;
+      readonly dx: number;
+      readonly dy: number;
+    }
+  | {
+      readonly kind: "monsterStride";
+      readonly monsterId: string;
+      readonly from: Cell;
+      readonly to: Cell;
+    }
+  | {
+      readonly kind: "monsterStagger";
+      readonly monsterId: string;
+      readonly from: Cell;
+      readonly to: Cell;
+    }
+  | { readonly kind: "layerUnsealed"; readonly cell: Cell };
 
 export interface SaveShellDto {
   readonly x: number;

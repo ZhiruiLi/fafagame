@@ -28,9 +28,12 @@ import {
   REST_DIALOGUE_ID,
   ROD_DIALOGUE_ID,
   SHOP_DIALOGUE_ID,
+  parseMerchantContextDialogues,
   type AutoDialogue,
   type ShopOffer,
 } from "./dialogue-flow.js";
+import * as driftAndAnomalies from "./drift-and-anomalies.js";
+import type { BeachDriftState, SurfaceAnomalyState } from "./drift-and-anomalies.js";
 import {
   dayOfSeason,
   daysUntilNextMerchant,
@@ -107,8 +110,12 @@ export function createContentBundle(raw: {
   readonly rocks: unknown;
   readonly shopOffers: unknown;
   readonly caveLayer1: unknown;
+  readonly caveLayer2: unknown;
   readonly caveMonsters: unknown;
   readonly caveTrades: unknown;
+  readonly driftRelics: unknown;
+  readonly relicDiscoveries: unknown;
+  readonly merchantContextDialogues: unknown;
 }): ContentBundle {
   const buildings = parseBuildings(raw.buildings);
   const rocks = parseRockLayout(raw.rocks);
@@ -125,8 +132,12 @@ export function createContentBundle(raw: {
     caveEntranceCell,
     shopOffers: parseShopOffers(raw.shopOffers),
     caveLayer1: cave.parseCaveLayerDef(raw.caveLayer1),
+    caveLayer2: cave.parseCaveLayerDef(raw.caveLayer2),
     caveMonsters: cave.parseCaveMonsters(raw.caveMonsters),
     caveTrades: cave.parseCaveTrades(raw.caveTrades),
+    driftRelics: driftAndAnomalies.parseDriftRelics(raw.driftRelics),
+    relicDiscoveries: driftAndAnomalies.parseRelicDiscoveries(raw.relicDiscoveries),
+    merchantContextDialogues: parseMerchantContextDialogues(raw.merchantContextDialogues),
   };
 }
 
@@ -432,12 +443,35 @@ export class SimWorld {
     return this.content.caveLayer1;
   }
 
+  public get caveLayer2(): CaveLayerDef {
+    return this.content.caveLayer2;
+  }
+
+  public get currentCaveLayer(): CaveLayerDef | null {
+    return cave.currentCaveLayerDef(this.ctx);
+  }
+
   public get caveMonsters(): readonly CaveMonsterDef[] {
     return this.content.caveMonsters;
   }
 
   public get caveState(): CaveLayerState | null {
-    return this.state.caveState;
+    if (this.state.placeId.startsWith("cave_")) {
+      return this.state.caveLayers[this.state.placeId] ?? null;
+    }
+    return this.state.caveLayers[this.content.caveLayer1.id] ?? null;
+  }
+
+  public caveLayerState(layerId: string): CaveLayerState | null {
+    return this.state.caveLayers[layerId] ?? null;
+  }
+
+  public get caveLayer2Unlocked(): boolean {
+    return this.state.caveLayer2Unlocked;
+  }
+
+  public get caveLayer2ReturnedOnce(): boolean {
+    return this.state.caveLayer2ReturnedOnce;
   }
 
   public get collectedFragments(): readonly string[] {
@@ -449,7 +483,33 @@ export class SimWorld {
   }
 
   public get merchantCaveLineSeen(): number {
-    return this.state.merchantCaveLineSeen;
+    let count = 0;
+    for (const id of ["merchant_cave_1", "merchant_cave_2", "merchant_cave_3"]) {
+      if (this.state.seenContextualDialogues.includes(id)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  public get seenContextualDialogues(): readonly string[] {
+    return this.state.seenContextualDialogues;
+  }
+
+  public get beachDrift(): BeachDriftState | null {
+    return this.state.beachDrift !== null ? { ...this.state.beachDrift } : null;
+  }
+
+  public get driftMissDays(): number {
+    return this.state.driftMissDays;
+  }
+
+  public get surfaceAnomaly(): SurfaceAnomalyState | null {
+    return this.state.surfaceAnomaly !== null ? { ...this.state.surfaceAnomaly } : null;
+  }
+
+  public pickDriftRelic(cell: Cell): CommandResult {
+    return driftAndAnomalies.pickDriftRelic(this.ctx, cell);
   }
 
   public caveExitLandingCell(): Cell {
@@ -486,6 +546,18 @@ export class SimWorld {
 
   public exitCave(): CommandResult {
     return cave.exitCave(this.ctx);
+  }
+
+  public caveUnsealLayer2(cell: Cell): CommandResult {
+    return cave.caveUnsealLayer2(this.ctx, cell);
+  }
+
+  public enterCaveLayer2(): CommandResult {
+    return cave.enterCaveLayer2(this.ctx);
+  }
+
+  public exitCaveLayer2(): CommandResult {
+    return cave.exitCaveLayer2(this.ctx);
   }
 
   public caveMove(dx: number, dy: number): CommandResult {

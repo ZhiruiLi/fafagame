@@ -14,7 +14,10 @@ export type SfxId =
   | "sleep"
   | "tuantuanHit"
   | "fragmentPickup"
-  | "ladderStep";
+  | "ladderStep"
+  | "sealBreak"
+  | "toddlerHit"
+  | "toddlerStep";
 
 interface SfxSpec {
   readonly file: string;
@@ -110,6 +113,24 @@ const SFX_SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     pitchJitter: 0.04,
     gain: 0.75,
     cooldownMs: 110,
+  },
+  sealBreak: {
+    file: "assets/audio/sfx/sfx-seal-break.ogg",
+    pitchJitter: 0,
+    gain: 0.9,
+    cooldownMs: 150,
+  },
+  toddlerHit: {
+    file: "assets/audio/sfx/sfx-toddler-hit.ogg",
+    pitchJitter: 0.04,
+    gain: 0.85,
+    cooldownMs: 90,
+  },
+  toddlerStep: {
+    file: "assets/audio/sfx/sfx-toddler-step.ogg",
+    pitchJitter: 0.05,
+    gain: 0.72,
+    cooldownMs: 180,
   },
 };
 

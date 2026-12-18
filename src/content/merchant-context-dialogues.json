@@ -1,0 +1,57 @@
+{
+  "dialogues": [
+    { "id": "merchant_cave_1", "tier": 1, "order": 1, "requiresCaveReturnedOnce": true },
+    {
+      "id": "merchant_cave_2",
+      "tier": 1,
+      "order": 2,
+      "requiresCaveReturnedOnce": true,
+      "requiresPreviousInTierSeen": true
+    },
+    {
+      "id": "merchant_cave_3",
+      "tier": 1,
+      "order": 3,
+      "requiresCaveReturnedOnce": true,
+      "requiresPreviousInTierSeen": true
+    },
+    { "id": "merchant_cave2_1", "tier": 2, "order": 1, "requiresCaveLayer2ReturnedOnce": true },
+    {
+      "id": "merchant_cave2_2",
+      "tier": 2,
+      "order": 2,
+      "requiresCaveLayer2ReturnedOnce": true,
+      "requiresPreviousInTierSeen": true
+    },
+    {
+      "id": "merchant_cave2_3",
+      "tier": 2,
+      "order": 3,
+      "requiresCaveLayer2ReturnedOnce": true,
+      "requiresPreviousInTierSeen": true
+    },
+    {
+      "id": "merchant_relic_1",
+      "tier": 3,
+      "order": 1,
+      "requiresCaveReturnedOnce": true,
+      "requiresCarryingAnyRelic": true
+    },
+    {
+      "id": "merchant_relic_2",
+      "tier": 3,
+      "order": 2,
+      "requiresCaveReturnedOnce": true,
+      "requiresCarryingAnyRelic": true,
+      "requiresPreviousInTierSeen": true
+    },
+    {
+      "id": "merchant_relic_3",
+      "tier": 3,
+      "order": 3,
+      "requiresCaveReturnedOnce": true,
+      "requiresCarryingAnyRelic": true,
+      "requiresPreviousInTierSeen": true
+    }
+  ]
+}

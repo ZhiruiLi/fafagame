@@ -15,6 +15,7 @@ import {
   type BuildingProgress,
   type PlacedBuilding,
 } from "./buildings.js";
+import { clearSurfaceAnomalyInCells } from "./drift-and-anomalies.js";
 import {
   floorExists,
   retargetFurniture,
@@ -337,6 +338,7 @@ export function orderBuilding(ctx: WorldContext, kind: BuildingKind, anchor: Cel
   }
   ctx.state.gold -= def.price;
   ctx.state.sites.push(makeSite(ctx, def, anchor, "ordered", 0));
+  clearSurfaceAnomalyInCells(ctx, footprintCells(def, anchor));
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
@@ -373,6 +375,7 @@ export function relocateBuilding(ctx: WorldContext, id: string, anchor: Cell): C
   site.anchor = { ...anchor };
   site.stage = "ordered";
   site.daysRemaining = 0;
+  clearSurfaceAnomalyInCells(ctx, footprintCells(def, anchor));
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
@@ -399,6 +402,7 @@ export function orderHouseUpgrade(ctx: WorldContext, anchor: Cell): CommandResul
   ctx.state.homeSite.job = "upgrade";
   ctx.state.homeSite.jobAnchor = { ...anchor };
   ctx.state.homeSite.jobPrice = house.price;
+  clearSurfaceAnomalyInCells(ctx, footprintCells(house, anchor));
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
