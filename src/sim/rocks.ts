@@ -61,6 +61,38 @@ export function parseRockLayout(raw: unknown): readonly Cell[] {
   return cells;
 }
 
+export function parseCaveEntranceCell(raw: unknown, rocks: readonly Cell[]): Cell {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid rocks.json root.");
+  }
+  const entry = raw["caveEntranceCell"];
+  if (entry === undefined) {
+    const fallback = rocks[3] ?? rocks[0];
+    if (fallback === undefined) {
+      throw new Error("Missing caveEntranceCell in rocks.json.");
+    }
+    return { x: fallback.x, y: fallback.y };
+  }
+  if (!isRecord(entry)) {
+    throw new Error("caveEntranceCell must be an object.");
+  }
+  const x = entry["x"];
+  const y = entry["y"];
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    !Number.isInteger(x) ||
+    !Number.isInteger(y)
+  ) {
+    throw new Error("caveEntranceCell x and y must be integers.");
+  }
+  const cell: Cell = { x, y };
+  if (!rocks.some((candidate) => sameCell(candidate, cell))) {
+    throw new Error(`caveEntranceCell (${String(x)},${String(y)}) must exist in rocks.json cells.`);
+  }
+  return cell;
+}
+
 function key(cell: Cell): string {
   return cellKey(cell);
 }

@@ -3,12 +3,15 @@ import {
   findBehavior,
   formatText,
   type BuildingKind,
+  type CaveTradeOfferDef,
+  type FurniturePlane,
   type ItemDef,
   type SimWorld,
 } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { drawItemSlot } from "./item-slot-button.js";
 import { describeItemBehaviors, type ItemTooltipOverlay } from "./item-tooltip.js";
+import { drawLoreModal, type ActiveLoreModal } from "./modal-lore.js";
 import { IconKind, iconToImageKey, resolveItemIcon } from "./ui-icon.js";
 import type { HitRegionRegistry } from "./ui-layout.js";
 import {
@@ -26,6 +29,7 @@ export enum ModalKind {
   Bag = "Bag",
   Shop = "Shop",
   Shipping = "Shipping",
+  Lore = "Lore",
 }
 
 export interface ModalCallbacks {
@@ -50,10 +54,13 @@ export interface ModalCallbacks {
   onEditBuildings(): void;
   onDemolish(id: string): void;
   onRelocate(id: string): void;
+  onTradeOffer?(offerId: string): void;
+  onTakeLoreFurniture?(plane: FurniturePlane, x: number, y: number): void;
 }
 
 export class ModalLayer {
   private activeKind: ModalKind = ModalKind.None;
+  private activeLore: ActiveLoreModal | null = null;
   private heldSlot: number | null = null;
   private packDenyUntil = 0;
   private shopScrollY = 0;
@@ -87,6 +94,15 @@ export class ModalLayer {
     this.open(ModalKind.Shipping, world);
   }
 
+  public openLore(
+    world: SimWorld,
+    loreId: string,
+    placedRef?: { readonly plane: FurniturePlane; readonly x: number; readonly y: number },
+  ): void {
+    this.activeLore = placedRef !== undefined ? { loreId, placedRef } : { loreId };
+    this.open(ModalKind.Lore, world);
+  }
+
   public refreshActive(world: SimWorld): void {
     if (this.activeKind === ModalKind.None) {
       return;
@@ -103,6 +119,7 @@ export class ModalLayer {
       return false;
     }
     this.activeKind = ModalKind.None;
+    this.activeLore = null;
     this.heldSlot = null;
     this.shopScrollRect = null;
     return true;
@@ -185,6 +202,22 @@ export class ModalLayer {
         pressedRegionId,
         nowSec,
       );
+    } else if (this.activeKind === ModalKind.Lore && this.activeLore !== null) {
+      tooltip.setCursorStack(null, 0);
+      tooltip.clearIfOwner("modal");
+      drawLoreModal(ctx, assets, hits, world, this.activeLore, {
+        logicalW,
+        logicalH,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+        onClose: () => {
+          this.close();
+        },
+        onTakeFurniture: (plane, x, y) => {
+          this.callbacks.onTakeLoreFurniture?.(plane, x, y);
+        },
+      });
     } else if (this.activeKind === ModalKind.Shipping) {
       tooltip.setCursorStack(null, 0);
       this.drawShippingWindow(
@@ -946,6 +979,7 @@ export class ModalLayer {
     const pending = world.buildings.filter((site) => site.stage !== "built");
     const showUpgrade = world.home.kind === "tent" && world.home.job === "none";
     const offers = world.shopListings();
+    const caveTrades = world.caveTradeOffers();
     const sellItems: ItemDef[] = [];
     for (const def of world.catalog.items) {
       if (findBehavior(def, "sellable") !== null) {
@@ -955,8 +989,12 @@ export class ModalLayer {
 
     const rowHeightBuy = 66;
     const rowHeightSell = 62;
+    const rowHeightTrade = 66;
     const buildRows = buildOffers.length + pending.length + (showUpgrade ? 1 : 0) + 1;
+    const tradeSectionH =
+      caveTrades.length > 0 ? 26 + caveTrades.length * (rowHeightTrade + 8) + 6 : 0;
     const totalContentH =
+      tradeSectionH +
       (buildRows > 0 ? 26 + buildRows * (54 + 8) : 0) +
       26 +
       offers.length * (rowHeightBuy + 8) +
@@ -971,6 +1009,37 @@ export class ModalLayer {
     ctx.clip();
 
     let rowY = scrollRect.y - this.shopScrollY;
+    if (caveTrades.length > 0) {
+      ctx.font = uiFont(15, 600);
+      ctx.fillStyle = UI_COLORS.inkMuted;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText(p.shopTradeHeader, scrollRect.x, rowY);
+      rowY += 26;
+      for (const trade of caveTrades) {
+        const cardRect: Rect = {
+          x: scrollRect.x,
+          y: rowY,
+          width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
+          height: rowHeightTrade,
+        };
+        this.drawCaveTradeRow(
+          ctx,
+          assets,
+          skins,
+          hits,
+          world,
+          trade,
+          cardRect,
+          scrollRect,
+          pointerX,
+          pointerY,
+          pressedRegionId,
+        );
+        rowY += rowHeightTrade + 8;
+      }
+      rowY += 6;
+    }
     if (buildRows > 0) {
       ctx.font = uiFont(15, 600);
       ctx.fillStyle = UI_COLORS.inkMuted;
@@ -1164,6 +1233,92 @@ export class ModalLayer {
       const thumbY =
         scrollRect.y + (this.shopScrollY / this.shopScrollMax) * (scrollRect.height - thumbH);
       drawPill(ctx, { x: trackX, y: thumbY, width: 5, height: thumbH }, "rgba(122, 101, 88, 0.45)");
+    }
+  }
+
+  private drawCaveTradeRow(
+    ctx: CanvasRenderingContext2D,
+    assets: AssetCache,
+    skins: UiSkinCache,
+    hits: HitRegionRegistry,
+    world: SimWorld,
+    offer: CaveTradeOfferDef,
+    cardRect: Rect,
+    clipRect: Rect,
+    pointerX: number,
+    pointerY: number,
+    pressedRegionId: string | null,
+  ): void {
+    const def = world.catalog.find(offer.resultItemId);
+    if (def === null) {
+      return;
+    }
+    const p = world.text.prompts;
+    drawCard(ctx, cardRect);
+
+    const iconImg = assets.getImage(iconToImageKey(resolveItemIcon(def.icon)));
+    ctx.drawImage(iconImg, cardRect.x + 12, cardRect.y + 13, 40, 40);
+
+    const ownedOnce = offer.oncePerSave && world.ownsCaveTradeResult(offer.resultItemId);
+    let hasMaterials = world.gold >= offer.goldCost;
+    const parts: string[] = [];
+    for (const mat of offer.materials) {
+      const matDef = world.catalog.find(mat.itemId);
+      const have = world.count(mat.itemId);
+      if (have < mat.count) {
+        hasMaterials = false;
+      }
+      parts.push(`${matDef?.name ?? mat.itemId} ${String(have)}/${String(mat.count)}`);
+    }
+    if (offer.goldCost > 0) {
+      parts.push(`${String(offer.goldCost)} 金`);
+    }
+
+    ctx.font = uiFont(15, 700);
+    ctx.fillStyle = UI_COLORS.ink;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(def.name, cardRect.x + 62, cardRect.y + 13);
+
+    ctx.font = uiFont(12, 600);
+    ctx.fillStyle = hasMaterials ? UI_COLORS.inkMuted : UI_COLORS.berry;
+    ctx.fillText(parts.join(" · "), cardRect.x + 62, cardRect.y + 37);
+
+    const btnW = 78;
+    const btnRect: Rect = {
+      x: cardRect.x + cardRect.width - btnW - 12,
+      y: cardRect.y + Math.round((cardRect.height - 34) / 2),
+      width: btnW,
+      height: 34,
+    };
+    const disabled = ownedOnce || !hasMaterials;
+    const regionId = `shop-trade-${offer.id}`;
+    const visibleInScroll =
+      cardRect.y + cardRect.height >= clipRect.y && cardRect.y <= clipRect.y + clipRect.height;
+    const hovered =
+      !disabled &&
+      visibleInScroll &&
+      pointInRect(pointerX, pointerY, clipRect) &&
+      pointInRect(pointerX, pointerY, btnRect);
+
+    skins.drawButton(ctx, btnRect, ownedOnce ? p.owned : p.tradeAction, {
+      primary: !disabled,
+      disabled,
+      hovered,
+      pressed: !disabled && pressedRegionId === regionId,
+      fontSize: 13,
+    });
+
+    if (!disabled && visibleInScroll) {
+      hits.add({
+        id: regionId,
+        rect: btnRect,
+        cursor: "pointer",
+        onLeftClick: () => {
+          this.callbacks.onUiClick?.();
+          this.callbacks.onTradeOffer?.(offer.id);
+        },
+      });
     }
   }
 
@@ -1529,6 +1684,11 @@ export class ModalLayer {
     }
     const def = world.catalog.find(stack.id);
     if (def === null) {
+      return;
+    }
+    const lore = findBehavior(def, "lore");
+    if (lore !== null) {
+      this.openLore(world, lore.loreId);
       return;
     }
     if (findBehavior(def, "food") !== null) {

@@ -1,5 +1,11 @@
 import type { Balance, GameText } from "./balance.js";
 import type { BuildingDef, BuildingKind, PlacedBuilding } from "./buildings.js";
+import type {
+  CaveLayerDef,
+  CaveLayerState,
+  CaveMonsterDef,
+  CaveTradeOfferDef,
+} from "./cave-rules.js";
 import type { DialogueBook } from "./dialogue-flow.js";
 import type { BarnAnimal } from "./farm-rules.js";
 import type { InteriorGrid, PlacedFurniture } from "./interiors.js";
@@ -26,7 +32,11 @@ export interface ContentBundle {
   readonly buildings: readonly BuildingDef[];
   readonly interiors: readonly InteriorGrid[];
   readonly rocks: readonly Cell[];
+  readonly caveEntranceCell: Cell;
   readonly shopOffers: readonly ShopOfferRule[];
+  readonly caveLayer1: CaveLayerDef;
+  readonly caveMonsters: readonly CaveMonsterDef[];
+  readonly caveTrades: readonly CaveTradeOfferDef[];
 }
 
 export const SHIPPING_BOX_SLOTS = 12;
@@ -73,6 +83,14 @@ export interface WorldState {
   restTold: boolean;
   openingStay: boolean;
   faintHintSeen: boolean;
+  caveRevealed: boolean;
+  caveEntrancePending: boolean;
+  collectedFragments: string[];
+  caveDay: number;
+  caveState: CaveLayerState | null;
+  caveReturnedOnce: boolean;
+  merchantCaveLineSeen: number;
+  merchantCaveLineDay: number;
 }
 
 export interface WorldContext {
@@ -156,5 +174,13 @@ export function createInitialState(
     restTold: false,
     openingStay: true,
     faintHintSeen: false,
+    caveRevealed: false,
+    caveEntrancePending: false,
+    collectedFragments: [],
+    caveDay: 0,
+    caveState: null,
+    caveReturnedOnce: false,
+    merchantCaveLineSeen: 0,
+    merchantCaveLineDay: -1,
   };
 }

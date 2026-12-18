@@ -57,7 +57,9 @@
     "cropWatered": "生长 {0}/{1} · 今日已浇水",
     "bushEmpty": "果子摘过了，过两天再长",
     "useRodToFish": "需持有钓竿才能钓鱼",
-    "fishAtPier": "去海边木栈桥处抛竿"
+    "fishAtPier": "去海边木栈桥处抛竿",
+    "caveRevealed": "石块下露出了一处洞口",
+    "caveDropPartial": "背包满了，部分掉落未拾取。"
   },
   "prompts": {
     "merchantName": "远航商人",
@@ -115,7 +117,33 @@
     "ship": "打开",
     "place": "摆放",
     "smash": "砸开",
-    "pickShell": "拾取"
+    "pickShell": "拾取",
+    "enterCave": "进入",
+    "exitCave": "上去",
+    "mineOre": "开采",
+    "hitMonster": "敲击",
+    "pickFragment": "拾取",
+    "inspectLore": "查看",
+    "takeToBag": "收回背包",
+    "shopTradeHeader": "矿石打造",
+    "tradeAction": "兑换"
+  },
+  "lore": {
+    "relic_clay_ball": {
+      "title": "泥团子",
+      "hint": "圆滚滚的一团泥，捏着挺软。",
+      "body": "一团泥，捏得圆圆的。边上本来好像有个角，现在摸不到了。表面有几道浅浅的指印，一道压着一道。"
+    },
+    "relic_small_tent": {
+      "title": "小帐篷",
+      "hint": "捏的小帐篷，和住的那座很像。",
+      "body": "一个小小的帐篷，捏得很用心，门口也朝着海。底下压着好几个一样的，有的捏歪了，有的又被揉回去了。最上面这个最新。"
+    },
+    "relic_pair_bowls": {
+      "title": "一对碗",
+      "hint": "两只小碗，摆在一起，干干净净。",
+      "body": "两只小碗，并排摆着，擦得很干净。一只碗底有用过的浅痕。另一只一直是新的，像是一直在等人来用。"
+    }
   },
   "reasons": {
     "notEnoughStamina": "体力不够，吃点食物或回帐篷睡觉。",

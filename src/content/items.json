@@ -183,7 +183,52 @@
       "maxStack": 1,
       "behaviors": [
         { "type": "tool", "action": "smash", "reach": "single" },
+        { "type": "weapon", "damage": 1 },
         { "type": "buyable", "price": 150 }
+      ]
+    },
+    {
+      "id": "cave_ore",
+      "name": "旧铜矿",
+      "icon": "item-cave-ore",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 18 }]
+    },
+    {
+      "id": "cave_crystal",
+      "name": "微光陶晶",
+      "icon": "item-cave-crystal",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 60 }]
+    },
+    {
+      "id": "relic_clay_ball",
+      "name": "泥团子",
+      "icon": "item-relic-clay-ball",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "relic_clay_ball" }
+      ]
+    },
+    {
+      "id": "relic_small_tent",
+      "name": "小帐篷",
+      "icon": "item-relic-small-tent",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "relic_small_tent" }
+      ]
+    },
+    {
+      "id": "relic_pair_bowls",
+      "name": "一对碗",
+      "icon": "item-relic-pair-bowls",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "relic_pair_bowls" }
       ]
     },
     {

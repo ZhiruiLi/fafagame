@@ -194,7 +194,7 @@ describe("shipping box dual-pane commands and 6th slot rod reservation fix", () 
     expect(world.save().ok).toBe(true);
 
     const raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
-    expect(raw["version"]).toBe(8);
+    expect(raw["version"]).toBe(9);
     raw["shipping"] = [
       { id: "taro", count: 250, quality: "gold" },
       { id: "shell_pearl", count: 10, quality: "normal" },

@@ -18,6 +18,8 @@ import {
 } from "../sim/index.js";
 import type { AreaDirector } from "./area-director.js";
 import type { AudioManager } from "./audio-manager.js";
+import { CAVE_ORIGIN } from "./cave-area-adapter.js";
+import { describeCaveCellAction, pickCaveKeyboardTarget } from "./cave-interaction.js";
 import type { FishingHooks, FxAndFishing } from "./fx-and-fishing.js";
 import { PALETTE } from "./palette.js";
 import { TentInterior } from "./tent-interior.js";
@@ -32,6 +34,7 @@ import {
   fishBobberHome,
   inReach,
   interiorGridPoint,
+  raycastPointerCaveCell,
   raycastPointerCell,
   worldToCell,
   yawTowardCell,
@@ -55,6 +58,7 @@ export interface InteractionContext {
   readonly syncPoseToSim: () => void;
   readonly followCamera: () => void;
   readonly beginWake: (firstFaint: boolean) => void;
+  readonly onCaveMonsterHit?: (monsterId: string, nowSec: number) => void;
   readonly onBuildingPlaced: (kind: BuildingKind, anchor: Cell) => void;
 }
 
@@ -220,6 +224,30 @@ export class InteractionRouter {
         this.editModeState = false;
         this.placementState = { kind, relocateId: id, debug: false, intent: "edit" };
       },
+      onTradeOffer: (offerId) => {
+        const world = this.ctx.getWorld();
+        if (world === null) {
+          return;
+        }
+        const res = world.tradeOffer(offerId);
+        if (!res.ok) {
+          this.showFailure(res.reason);
+          return;
+        }
+        this.ctx.audio.playSfx("coin");
+        this.ctx.getUi().modals.refreshActive(world);
+        this.ctx.showHeldTool();
+      },
+      onTakeLoreFurniture: (plane, x, y) => {
+        const world = this.ctx.getWorld();
+        if (world === null) {
+          return;
+        }
+        const res = world.takeFurniture(plane, x, y);
+        if (!res.ok) {
+          this.showFailure(res.reason);
+        }
+      },
     };
   }
 
@@ -361,6 +389,19 @@ export class InteractionRouter {
 
   public tryMouseCell(): Cell | null {
     const metrics = this.ctx.platform.getViewportMetrics();
+    const world = this.ctx.getWorld();
+    if (world?.areaKind === "cave") {
+      return raycastPointerCaveCell(
+        this.pointerVpX,
+        this.pointerVpY,
+        metrics.width,
+        metrics.height,
+        this.ctx.camera,
+        CAVE_ORIGIN,
+        world.caveLayer1.width,
+        world.caveLayer1.height,
+      );
+    }
     return raycastPointerCell(
       this.pointerVpX,
       this.pointerVpY,
@@ -774,6 +815,10 @@ export class InteractionRouter {
     if (!this.ctx.fx.isShadeIdle) {
       return;
     }
+    if (world.areaKind === "cave") {
+      this.useInCave(world, fromKeyboard);
+      return;
+    }
     if (world.indoors) {
       this.useInside();
       return;
@@ -843,6 +888,27 @@ export class InteractionRouter {
       return;
     }
 
+    if (terrain === Terrain.CaveEntrance) {
+      this.ctx.audio.playLadderSequence(false);
+      this.ctx.fx.shadeThen(() => {
+        const entered = world.enterCave();
+        if (!entered.ok) {
+          this.showFailure(entered.reason);
+          return;
+        }
+        const spawn = world.caveState?.playerCell ?? world.caveLayer1.spawnCell;
+        this.ctx.playerNode.position.set(
+          CAVE_ORIGIN.x + spawn.x + 0.5,
+          0,
+          CAVE_ORIGIN.z + spawn.y + 0.5,
+        );
+        this.ctx.playerNode.rotation.set(0, 0, 0);
+        this.ctx.syncPoseToSim();
+        this.ctx.areas.applyVisibility(world, () => undefined);
+      });
+      return;
+    }
+
     if (terrain === Terrain.Rock) {
       this.triggerSwing();
       const smashed = world.smashRock(cell);
@@ -851,6 +917,11 @@ export class InteractionRouter {
           this.ctx.audio.playSfx("rockHit");
         } else {
           this.ctx.audio.playSfx("rockBreak");
+          if (world.terrainAt(cell) === Terrain.CaveEntrance) {
+            this.ctx
+              .getUi()
+              .toasts.push(world.text.feedback.caveRevealed, IconKind.Alert, UI_COLORS.terracotta);
+          }
         }
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.35, 0)), PALETTE.dirt, 8);
         this.checkRollover(prevDay, smashed);
@@ -1179,9 +1250,131 @@ export class InteractionRouter {
     if (held !== null) {
       this.finishInterior(world.placeFurniture(best.plane, best.x, best.y));
     } else {
-      this.finishInterior(world.takeFurniture(best.plane, best.x, best.y));
+      const buildingId = world.location === "tent" ? world.home.id : world.location;
+      const piece = world
+        .furnitureIn(buildingId)
+        .find((entry) => entry.plane === best.plane && entry.x === best.x && entry.y === best.y);
+      const def = piece !== undefined ? world.catalog.find(piece.itemId) : null;
+      const lore = def !== null ? findBehavior(def, "lore") : null;
+      if (lore !== null) {
+        this.ctx.getUi().openLore(world, lore.loreId, {
+          plane: best.plane,
+          x: best.x,
+          y: best.y,
+        });
+      } else {
+        this.finishInterior(world.takeFurniture(best.plane, best.x, best.y));
+      }
     }
     return true;
+  }
+
+  private useInCave(world: SimWorld, fromKeyboard: boolean): void {
+    const cave = world.caveState;
+    if (cave === null) {
+      return;
+    }
+    const playerCell = cave.playerCell;
+    const mouseCell = this.tryMouseCell();
+    const target = fromKeyboard
+      ? pickCaveKeyboardTarget(world, playerCell, this.ctx.playerNode.rotation.y, mouseCell)
+      : mouseCell !== null
+        ? describeCaveCellAction(world, playerCell, mouseCell)
+        : null;
+    if (target === null) {
+      return;
+    }
+
+    const dx = target.cell.x - playerCell.x;
+    const dy = target.cell.y - playerCell.y;
+    if (dx !== 0 || dy !== 0) {
+      this.ctx.playerNode.rotation.set(0, Math.atan2(dx, dy), 0);
+    }
+
+    const targetWorldPos = new Vector3(
+      CAVE_ORIGIN.x + target.cell.x + 0.5,
+      0.35,
+      CAVE_ORIGIN.z + target.cell.y + 0.5,
+    );
+    const prevDay = world.day;
+
+    if (target.kind === "exit") {
+      if (!target.actionable) {
+        return;
+      }
+      this.ctx.audio.playLadderSequence(true);
+      this.ctx.fx.shadeThen(() => {
+        const exited = world.exitCave();
+        if (!exited.ok) {
+          this.showFailure(exited.reason);
+          return;
+        }
+        const landing = world.caveExitLandingCell();
+        this.ctx.playerNode.position.copy(cellCenter(landing));
+        this.ctx.playerNode.rotation.set(0, 0, 0);
+        this.ctx.syncPoseToSim();
+        this.ctx.areas.applyVisibility(world, () => undefined);
+      });
+      return;
+    }
+
+    if (target.kind === "monster") {
+      this.triggerSwing();
+      const res = world.caveHitMonster(target.cell);
+      if (res.ok) {
+        this.ctx.audio.playSfx("tuantuanHit");
+        this.ctx.fx.spawnBurst(targetWorldPos, PALETTE.dirt, 7);
+        this.handleCaveTurnResult(world, prevDay, res);
+      } else {
+        this.showFailure(res.reason);
+      }
+      return;
+    }
+
+    if (target.kind === "ore") {
+      this.triggerSwing();
+      const res = world.caveMineOre(target.cell);
+      if (res.ok) {
+        this.ctx.audio.playSfx("rockBreak");
+        this.ctx.fx.spawnBurst(targetWorldPos, PALETTE.sand, 8);
+        this.handleCaveTurnResult(world, prevDay, res);
+      } else {
+        if (res.reason === RejectReason.BadCell) {
+          this.ctx.audio.playSfx("rockHit");
+        }
+        this.showFailure(res.reason);
+      }
+      return;
+    }
+
+    // fragment
+    this.triggerSwing();
+    const res = world.cavePickFragment(target.cell);
+    if (res.ok) {
+      this.ctx.audio.playSfx("fragmentPickup");
+      this.ctx.fx.spawnBurst(targetWorldPos, "#FFE2B0", 8);
+      this.handleCaveTurnResult(world, prevDay, res);
+    } else {
+      this.showFailure(res.reason);
+    }
+  }
+
+  private handleCaveTurnResult(world: SimWorld, prevDay: number, res: CommandResult): void {
+    const nowSec = this.ctx.getNowSec();
+    for (const ev of res.caveEvents) {
+      if (ev.kind === "monsterHit") {
+        this.ctx.onCaveMonsterHit?.(ev.monsterId, nowSec);
+      } else if (ev.kind === "playerHit") {
+        this.ctx
+          .getUi()
+          .toasts.push(`-${String(ev.damage)} 体力`, IconKind.Alert, UI_COLORS.terracotta);
+      } else if (ev.kind === "dropPartial") {
+        this.ctx
+          .getUi()
+          .toasts.push(world.text.feedback.caveDropPartial, IconKind.Alert, UI_COLORS.terracotta);
+      }
+    }
+    this.checkRollover(prevDay, res);
   }
 
   private useInside(): void {

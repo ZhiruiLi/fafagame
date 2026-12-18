@@ -229,6 +229,9 @@ export function reservedCells(ctx: WorldContext, ignoreId: string | null): Cell[
   for (const site of ctx.state.sites) {
     pushSite(site, false);
   }
+  if (ctx.state.caveRevealed) {
+    cells.push({ ...ctx.content.caveEntranceCell });
+  }
   return cells;
 }
 

@@ -22,6 +22,10 @@ export interface CostTable {
   readonly fish: number;
   readonly smash: number;
   readonly pickShell: number;
+  readonly caveMove: number;
+  readonly caveHit: number;
+  readonly caveMine: number;
+  readonly cavePickFragment: number;
 }
 
 export interface Balance {
@@ -68,6 +72,14 @@ export interface FeedbackText {
   readonly bushEmpty: string;
   readonly useRodToFish: string;
   readonly fishAtPier: string;
+  readonly caveRevealed: string;
+  readonly caveDropPartial: string;
+}
+
+export interface LoreTextEntry {
+  readonly title: string;
+  readonly hint: string;
+  readonly body: string;
 }
 
 export interface PromptText {
@@ -140,6 +152,15 @@ export interface PromptText {
   readonly place: string;
   readonly smash: string;
   readonly pickShell: string;
+  readonly enterCave: string;
+  readonly exitCave: string;
+  readonly mineOre: string;
+  readonly hitMonster: string;
+  readonly pickFragment: string;
+  readonly inspectLore: string;
+  readonly takeToBag: string;
+  readonly shopTradeHeader: string;
+  readonly tradeAction: string;
 }
 
 export interface WelcomeText {
@@ -179,10 +200,11 @@ export interface GameText {
   readonly items: NamedText;
   readonly feedback: FeedbackText;
   readonly prompts: PromptText;
+  readonly lore: Readonly<Record<string, LoreTextEntry>>;
   readonly reasons: ReadonlyMap<string, string>;
 }
 
-function parseCostTable(obj: Record<string, unknown>): CostTable {
+function parseCostTable(obj: Record<string, unknown>, isMinute: boolean): CostTable {
   return {
     till: readInt(obj, "till"),
     plant: readInt(obj, "plant"),
@@ -192,6 +214,10 @@ function parseCostTable(obj: Record<string, unknown>): CostTable {
     fish: readInt(obj, "fish"),
     smash: requireInt(obj, "smash", "balance cost"),
     pickShell: requireInt(obj, "pickShell", "balance cost"),
+    caveMove: readInt(obj, "caveMove", isMinute ? 1 : 0),
+    caveHit: readInt(obj, "caveHit", isMinute ? 2 : 4),
+    caveMine: readInt(obj, "caveMine", isMinute ? 5 : 6),
+    cavePickFragment: readInt(obj, "cavePickFragment", isMinute ? 2 : 0),
   };
 }
 
@@ -229,8 +255,8 @@ export function parseBalance(raw: unknown): Balance {
     dayMinutes: readInt(raw, "dayMinutes"),
     taroGrowthDays: readInt(raw, "taroGrowthDays"),
     fruitRegrowDays: readInt(raw, "fruitRegrowDays"),
-    staminaCost: parseCostTable(readObject(raw, "staminaCost", "balance.json")),
-    minuteCost: parseCostTable(readObject(raw, "minuteCost", "balance.json")),
+    staminaCost: parseCostTable(readObject(raw, "staminaCost", "balance.json"), false),
+    minuteCost: parseCostTable(readObject(raw, "minuteCost", "balance.json"), true),
     shells: parseShellRules(raw),
   };
 }
@@ -331,6 +357,8 @@ export function parseGameText(raw: unknown): GameText {
       bushEmpty: readString(feedbackRaw, "bushEmpty"),
       useRodToFish: readString(feedbackRaw, "useRodToFish"),
       fishAtPier: readString(feedbackRaw, "fishAtPier"),
+      caveRevealed: readString(feedbackRaw, "caveRevealed", "石块下露出了一处洞口"),
+      caveDropPartial: readString(feedbackRaw, "caveDropPartial", "背包满了，部分掉落未拾取。"),
     },
     prompts: {
       merchantName: readString(promptsRaw, "merchantName"),
@@ -402,9 +430,39 @@ export function parseGameText(raw: unknown): GameText {
       place: readString(promptsRaw, "place"),
       smash: readString(promptsRaw, "smash"),
       pickShell: readString(promptsRaw, "pickShell"),
+      enterCave: readString(promptsRaw, "enterCave", "进入"),
+      exitCave: readString(promptsRaw, "exitCave", "上去"),
+      mineOre: readString(promptsRaw, "mineOre", "开采"),
+      hitMonster: readString(promptsRaw, "hitMonster", "敲击"),
+      pickFragment: readString(promptsRaw, "pickFragment", "拾取"),
+      inspectLore: readString(promptsRaw, "inspectLore", "查看"),
+      takeToBag: readString(promptsRaw, "takeToBag", "收回背包"),
+      shopTradeHeader: readString(promptsRaw, "shopTradeHeader", "矿石打造"),
+      tradeAction: readString(promptsRaw, "tradeAction", "兑换"),
     },
+    lore: parseLoreTable(optionalObject(raw, "lore")),
     reasons: readStringMap(raw, "reasons"),
   };
+}
+
+function parseLoreTable(
+  raw: Record<string, unknown> | null,
+): Readonly<Record<string, LoreTextEntry>> {
+  const result: Record<string, LoreTextEntry> = {};
+  if (raw === null) {
+    return result;
+  }
+  for (const [key, value] of Object.entries(raw)) {
+    if (!isRecord(value)) {
+      continue;
+    }
+    result[key] = {
+      title: readString(value, "title"),
+      hint: readString(value, "hint"),
+      body: readString(value, "body"),
+    };
+  }
+  return result;
 }
 
 export function formatText(template: string, ...args: readonly (string | number)[]): string {

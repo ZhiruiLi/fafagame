@@ -9,6 +9,8 @@ import {
   type ContentBundle,
 } from "../sim/index.js";
 import { placeStretch, tintGhost } from "./building-scene.js";
+import { CAVE_ORIGIN } from "./cave-area-adapter.js";
+import { describeCaveCellAction, pickCaveKeyboardTarget } from "./cave-interaction.js";
 import { PropFactory } from "./props.js";
 import { setClayColor } from "./shaders.js";
 import { TentInterior } from "./tent-interior.js";
@@ -114,6 +116,47 @@ export class WorldIndicators {
     this.badges.length = 0;
     const p = world.text.prompts;
 
+    if (world.areaKind === "cave") {
+      if (state.blocking || world.caveState === null) {
+        this.selectionFrame.visible = false;
+        return;
+      }
+      const playerCell = world.caveState.playerCell;
+      const hovered = state.mouseActive ? state.hoveredCell : null;
+      const target =
+        hovered !== null
+          ? describeCaveCellAction(world, playerCell, hovered)
+          : pickCaveKeyboardTarget(world, playerCell, state.playerYaw, null);
+
+      if (target?.actionable !== true) {
+        this.selectionFrame.visible = false;
+        return;
+      }
+      this.selectionFrame.visible = true;
+      const pulse = 1 + Math.sin(nowSec * 6.25) * 0.03;
+      this.selectionFrame.scale.set(pulse, 1, pulse);
+      const worldPos = new Vector3(
+        CAVE_ORIGIN.x + target.cell.x + 0.5,
+        0.075,
+        CAVE_ORIGIN.z + target.cell.y + 0.5,
+      );
+      this.selectionFrame.position.copy(worldPos);
+      setClayColor(this.selectionMat, "#FFE57F");
+      if (target.label.length > 0) {
+        this.badges.push({
+          id: "cave-target",
+          worldPos: worldPos.clone().add(new Vector3(0, 0.55, 0)),
+          text: target.label,
+          accent: UI_COLORS.terracotta,
+          icon: null,
+          keyHint: null,
+          pulse: false,
+          darkBg: true,
+        });
+      }
+      return;
+    }
+
     if (world.indoors) {
       this.selectionFrame.visible = false;
       if (state.blocking) {
@@ -201,6 +244,9 @@ export class WorldIndicators {
     }
 
     const terrain = world.terrainAt(cell);
+    if (terrain === Terrain.CaveEntrance) {
+      return { text: p.enterCave, actionable: true };
+    }
     if (terrain === Terrain.Rock) {
       if (heldAction(world) === "smash") {
         return { text: p.smash, actionable: true };

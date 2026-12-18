@@ -1,4 +1,5 @@
 import { hasBuilt, isShippingCell, shippingCell } from "./building-manager.js";
+import type { CaveTradeOfferDef } from "./cave-rules.js";
 import type { ShopOffer } from "./dialogue-flow.js";
 import { canPlantCrop, qualityPrice, seasonsOrAll, type CropRules } from "./farm-rules.js";
 import { BOAT_CELL } from "./island-map.js";
@@ -657,6 +658,65 @@ export function unequipPack(ctx: WorldContext): CommandResult {
 
   inventory.resize(inventory.baseSlots, null);
   give(ctx, previous, 1);
+  ctx.touch();
+  return ctx.done(RejectReason.None, true);
+}
+
+export function ownsCaveTradeResult(ctx: WorldContext, itemId: string): boolean {
+  return ctx.state.inventory.count(itemId) > 0 || ctx.state.inventory.equippedPack === itemId;
+}
+
+export function caveTradeOffers(ctx: WorldContext): readonly CaveTradeOfferDef[] {
+  if (
+    !ctx.state.caveRevealed &&
+    ctx.state.inventory.count("cave_ore") === 0 &&
+    ctx.state.inventory.count("cave_crystal") === 0
+  ) {
+    return [];
+  }
+  return ctx.content.caveTrades;
+}
+
+export function tradeOffer(ctx: WorldContext, offerId: string): CommandResult {
+  if (!ctx.merchantPresent()) {
+    return ctx.reject(RejectReason.MerchantAbsent);
+  }
+  const offer = ctx.content.caveTrades.find((entry) => entry.id === offerId);
+  if (offer === undefined) {
+    return ctx.reject(RejectReason.MissingItem);
+  }
+  if (offer.oncePerSave && ownsCaveTradeResult(ctx, offer.resultItemId)) {
+    return ctx.reject(RejectReason.NotUnlocked);
+  }
+  if (ctx.state.gold < offer.goldCost) {
+    return ctx.reject(RejectReason.NotEnoughGold);
+  }
+  for (const mat of offer.materials) {
+    if (ctx.state.inventory.count(mat.itemId) < mat.count) {
+      return ctx.reject(RejectReason.MissingItem);
+    }
+  }
+  // Check capacity after tentatively accounting for slots freed by removing materials.
+  const resultDef = ctx.content.catalog.find(offer.resultItemId);
+  if (resultDef === null) {
+    return ctx.reject(RejectReason.MissingItem);
+  }
+  const inv = ctx.state.inventory;
+  let willFreeSlot = false;
+  for (const mat of offer.materials) {
+    if (inv.count(mat.itemId) === mat.count) {
+      willFreeSlot = true;
+      break;
+    }
+  }
+  if (!willFreeSlot && !canGive(ctx, offer.resultItemId, offer.resultCount)) {
+    return ctx.reject(RejectReason.InventoryFull);
+  }
+  for (const mat of offer.materials) {
+    inv.tryRemove(mat.itemId, mat.count);
+  }
+  ctx.state.gold -= offer.goldCost;
+  give(ctx, offer.resultItemId, offer.resultCount);
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }

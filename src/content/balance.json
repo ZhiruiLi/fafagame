@@ -12,7 +12,11 @@
     "forage": 4,
     "fish": 10,
     "smash": 8,
-    "pickShell": 2
+    "pickShell": 2,
+    "caveMove": 0,
+    "caveHit": 4,
+    "caveMine": 6,
+    "cavePickFragment": 0
   },
   "minuteCost": {
     "till": 10,
@@ -22,7 +26,11 @@
     "forage": 10,
     "fish": 30,
     "smash": 10,
-    "pickShell": 5
+    "pickShell": 5,
+    "caveMove": 1,
+    "caveHit": 2,
+    "caveMine": 5,
+    "cavePickFragment": 2
   },
   "shells": {
     "cap": 5,

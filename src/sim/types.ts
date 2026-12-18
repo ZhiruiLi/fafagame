@@ -37,6 +37,7 @@ export enum Terrain {
   Barn = "Barn",
   Shipping = "Shipping",
   Rock = "Rock",
+  CaveEntrance = "CaveEntrance",
 }
 
 export type ItemQuality = "normal" | "silver" | "gold" | "iridium";
@@ -44,7 +45,13 @@ export type ItemQuality = "normal" | "silver" | "gold" | "iridium";
 export type AreaKind = "outdoor" | "indoor" | "cave";
 
 export function areaKindOf(location: string): AreaKind {
-  return location === "outdoors" ? "outdoor" : "indoor";
+  if (location === "outdoors") {
+    return "outdoor";
+  }
+  if (location.startsWith("cave_")) {
+    return "cave";
+  }
+  return "indoor";
 }
 
 export enum RodGiftState {
@@ -161,7 +168,50 @@ export interface SaveDto {
   furniture?: readonly SaveFurnitureDto[];
   rocks?: readonly Cell[];
   shells?: readonly SaveShellDto[];
+  caveRevealed?: boolean;
+  caveEntrancePending?: boolean;
+  collectedFragments?: readonly string[];
+  caveDay?: number;
+  caveState?: SaveCaveLayerDto | undefined;
+  caveReturnedOnce?: boolean;
+  merchantCaveLineSeen?: number;
 }
+
+export type CaveOreKind = "clay" | "crystal";
+
+export interface SaveCaveOreDto {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly kind: CaveOreKind;
+}
+
+export interface SaveCaveMonsterDto {
+  readonly id: string;
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly hp: number;
+}
+
+export interface SaveCaveLayerDto {
+  readonly playerCell: Cell;
+  readonly ores: readonly SaveCaveOreDto[];
+  readonly monsters: readonly SaveCaveMonsterDto[];
+}
+
+export type CaveTurnEvent =
+  | {
+      readonly kind: "monsterHit";
+      readonly monsterId: string;
+      readonly cell: Cell;
+      readonly damage: number;
+      readonly killed: boolean;
+    }
+  | { readonly kind: "playerHit"; readonly monsterId: string; readonly damage: number }
+  | { readonly kind: "oreMined"; readonly cell: Cell; readonly oreKind: CaveOreKind }
+  | { readonly kind: "fragmentPicked"; readonly itemId: string; readonly cell: Cell }
+  | { readonly kind: "dropPartial" };
 
 export interface SaveShellDto {
   readonly x: number;
@@ -220,6 +270,7 @@ export class CommandResult {
   public talkId: string | null = null;
   public fainted = false;
   public firstFaint = false;
+  public caveEvents: readonly CaveTurnEvent[] = [];
 
   private constructor(ok: boolean, reason: RejectReason, lines: readonly string[]) {
     this.ok = ok;
@@ -244,6 +295,11 @@ export class CommandResult {
   public withFaint(first: boolean): this {
     this.fainted = true;
     this.firstFaint = first;
+    return this;
+  }
+
+  public withCaveEvents(events: readonly CaveTurnEvent[]): this {
+    this.caveEvents = events;
     return this;
   }
 }
