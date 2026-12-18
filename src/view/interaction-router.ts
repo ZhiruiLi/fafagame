@@ -17,6 +17,7 @@ import {
   type FurniturePlane,
 } from "../sim/index.js";
 import type { AreaDirector } from "./area-director.js";
+import type { AudioManager } from "./audio-manager.js";
 import type { FishingHooks, FxAndFishing } from "./fx-and-fishing.js";
 import { PALETTE } from "./palette.js";
 import { TentInterior } from "./tent-interior.js";
@@ -43,6 +44,7 @@ export interface InteractionContext {
   readonly camera: OrthographicCamera;
   readonly playerNode: Object3D;
   readonly areas: AreaDirector;
+  readonly audio: AudioManager;
   readonly fx: FxAndFishing;
   readonly getUi: () => UiRoot;
   readonly getWorld: () => SimWorld | null;
@@ -103,6 +105,10 @@ export class InteractionRouter {
           this.ctx.getUi().toggleBag(world);
         }
       },
+      isMuted: () => this.ctx.audio.isMuted,
+      onToggleMute: () => {
+        this.ctx.audio.toggleMute();
+      },
     };
   }
 
@@ -137,6 +143,18 @@ export class InteractionRouter {
       },
       onSell: (itemId, count) => {
         this.onSellItem(itemId, count);
+      },
+      onShippingDeposit: (bagSlot, count) => {
+        this.onShippingDeposit(bagSlot, count);
+      },
+      onShippingWithdraw: (shippingIndex, count) => {
+        this.onShippingWithdraw(shippingIndex, count);
+      },
+      onShippingDepositAll: () => {
+        this.onShippingDepositAll();
+      },
+      onUiClick: () => {
+        this.ctx.audio.playUiClick();
       },
       onBuild: (kind) => {
         const ui = this.ctx.getUi();
@@ -226,6 +244,7 @@ export class InteractionRouter {
   }
 
   public onKeyDown(code: string, repeat: boolean): void {
+    this.ctx.audio.unlock();
     const ui = this.ctx.getUi();
     if (!ui.isBlockingWorld) {
       this.pressedKeys.add(code);
@@ -241,9 +260,12 @@ export class InteractionRouter {
     if (code === "Escape") {
       if (this.placementState !== null) {
         this.placementState = null;
+        this.ctx.audio.playUiClick();
         return;
       }
-      ui.handleEscape();
+      if (ui.handleEscape()) {
+        this.ctx.audio.playUiClick();
+      }
       return;
     }
     if (code === "KeyI" && !ui.isDialogueOpen) {
@@ -278,6 +300,7 @@ export class InteractionRouter {
   }
 
   public onPointerDown(x: number, y: number, button: number, shiftKey: boolean): void {
+    this.ctx.audio.unlock();
     const ui = this.ctx.getUi();
     this.mouseActiveState = true;
     this.pointerVpX = x;
@@ -350,7 +373,11 @@ export class InteractionRouter {
     }
     const count = Math.max(1, world.hotbarSlots);
     const index = ((slot % count) + count) % count;
+    const changed = index !== world.selectedSlot;
     world.selectSlot(index);
+    if (changed) {
+      this.ctx.audio.playUiClick();
+    }
     this.ctx.showHeldTool();
     this.ctx.getUi().modals.refreshActive(world);
   }
@@ -431,6 +458,8 @@ export class InteractionRouter {
       case RejectReason.NotUnlocked:
       case RejectReason.IllegalSite:
       case RejectReason.UnderConstruction:
+      case RejectReason.ShippingFull:
+      case RejectReason.NotSellable:
         ui.toasts.push(world.describe(reason), IconKind.Alert, UI_COLORS.berry);
         break;
     }
@@ -577,6 +606,7 @@ export class InteractionRouter {
     const world = this.ctx.getWorld();
     if (world === null) return;
     world.sortBag();
+    this.ctx.audio.playUiClick();
     this.ctx.showHeldTool();
     this.ctx.getUi().modals.refreshActive(world);
   }
@@ -613,7 +643,9 @@ export class InteractionRouter {
     const world = this.ctx.getWorld();
     if (world === null) return;
     const res = world.buy(itemId, 1);
-    if (!res.ok) {
+    if (res.ok) {
+      this.ctx.audio.playSfx("coin");
+    } else {
       this.showFailure(res.reason);
     }
     this.ctx.getUi().modals.refreshActive(world);
@@ -623,10 +655,65 @@ export class InteractionRouter {
     const world = this.ctx.getWorld();
     if (world === null) return;
     const res = world.sell(itemId, count);
-    if (!res.ok) {
+    if (res.ok) {
+      this.ctx.audio.playSfx("coin");
+    } else {
       this.showFailure(res.reason);
     }
     this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onShippingDeposit(bagSlot: number, count: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.depositToShippingBox(bagSlot, count);
+    const ui = this.ctx.getUi();
+    if (!res.ok) {
+      this.showFailure(res.reason);
+    } else {
+      this.ctx.audio.playUiClick();
+      if (res.partial) {
+        ui.toasts.push(`出货箱满了，已放入 ${res.moved} 个。`, IconKind.Alert, UI_COLORS.berry);
+      }
+    }
+    this.ctx.showHeldTool();
+    ui.modals.refreshActive(world);
+  }
+
+  private onShippingWithdraw(shippingIndex: number, count: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.withdrawFromShippingBox(shippingIndex, count);
+    const ui = this.ctx.getUi();
+    if (!res.ok) {
+      this.showFailure(res.reason);
+    } else {
+      this.ctx.audio.playUiClick();
+      if (res.partial) {
+        ui.toasts.push(`背包满了，仅取回 ${res.moved} 个。`, IconKind.Alert, UI_COLORS.berry);
+      }
+    }
+    this.ctx.showHeldTool();
+    ui.modals.refreshActive(world);
+  }
+
+  private onShippingDepositAll(): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.depositAllShippable();
+    const ui = this.ctx.getUi();
+    if (!res.ok) {
+      if (res.reason === RejectReason.ShippingFull) {
+        this.showFailure(res.reason);
+      }
+    } else {
+      this.ctx.audio.playUiClick();
+      if (res.partial) {
+        ui.toasts.push("出货箱满了，部分物品未放入。", IconKind.Alert, UI_COLORS.berry);
+      }
+    }
+    this.ctx.showHeldTool();
+    ui.modals.refreshActive(world);
   }
 
   private onEatSlot(slot: number): void {
@@ -731,10 +818,12 @@ export class InteractionRouter {
     }
 
     const terrain = world.terrainAt(cell);
-    if (world.shellAt(cell) !== null) {
+    const shellId = world.shellAt(cell);
+    if (shellId !== null) {
       this.triggerSwing();
       const picked = world.pickShell(cell);
       if (picked.ok) {
+        this.ctx.audio.playShellPickup(shellId);
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sand, 6);
         this.checkRollover(prevDay, picked);
       } else {
@@ -747,9 +836,17 @@ export class InteractionRouter {
       this.triggerSwing();
       const smashed = world.smashRock(cell);
       if (smashed.ok) {
+        if (world.terrainAt(cell) === Terrain.Rock) {
+          this.ctx.audio.playSfx("rockHit");
+        } else {
+          this.ctx.audio.playSfx("rockBreak");
+        }
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.35, 0)), PALETTE.dirt, 8);
         this.checkRollover(prevDay, smashed);
       } else {
+        if (smashed.reason === RejectReason.BadCell) {
+          this.ctx.audio.playSfx("rockHit");
+        }
         this.showFailure(smashed.reason);
       }
       return;
@@ -762,6 +859,7 @@ export class InteractionRouter {
       }
       const forage = world.forage(cell);
       if (forage.ok) {
+        this.ctx.audio.playHarvest();
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.35, 0)), PALETTE.berry, 6);
         this.checkRollover(prevDay, forage);
       } else {
@@ -774,6 +872,7 @@ export class InteractionRouter {
       this.triggerSwing();
       const harvest = world.harvest(cell);
       if (harvest.ok) {
+        this.ctx.audio.playHarvest();
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.25, 0)), PALETTE.clay, 8);
         this.checkRollover(prevDay, harvest);
       } else {
@@ -786,6 +885,7 @@ export class InteractionRouter {
       this.triggerSwing();
       const refill = world.refillCan(cell);
       if (refill.ok) {
+        this.ctx.audio.playSfx("water");
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sea, 8);
       } else {
         this.showFailure(refill.reason);
@@ -803,14 +903,8 @@ export class InteractionRouter {
       return;
     }
 
-    if (world.isShippingCell(cell)) {
-      this.triggerSwing();
-      const shipped = world.shipHeld(cell);
-      if (shipped.ok) {
-        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.3, 0)), PALETTE.clay, 6);
-      } else {
-        this.showFailure(shipped.reason);
-      }
+    if (world.canOpenShippingBox(cell)) {
+      this.ctx.getUi().openShipping(world);
       return;
     }
 
@@ -885,6 +979,7 @@ export class InteractionRouter {
       this.triggerSwing();
       const till = world.till(cell);
       if (till.ok) {
+        this.ctx.audio.playSfx("till");
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.12, 0)), PALETTE.dirt, 7);
         this.checkRollover(prevDay, till);
       } else {
@@ -905,6 +1000,7 @@ export class InteractionRouter {
       this.triggerSwing();
       const water = world.water(cell);
       if (water.ok) {
+        this.ctx.audio.playSfx("water");
         this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.sea, 8);
         this.checkRollover(prevDay, water);
       } else {
@@ -944,6 +1040,7 @@ export class InteractionRouter {
     this.triggerSwing();
     const plant = world.plant(cell);
     if (plant.ok) {
+      this.ctx.audio.playSfx("plant");
       this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.leafLight, 6);
       this.checkRollover(prevDay, plant);
     } else {
@@ -1106,7 +1203,24 @@ export class InteractionRouter {
       }
     }
     if (nearest !== undefined && best < 0.8) {
-      this.finishInterior(world.useInteriorCell(nearest.cell));
+      const before = world.interiorPlot(nearest.cell);
+      const wasTilled = before?.tilled === true;
+      const hadCrop = before?.hasCrop === true;
+      const wasWatered = before?.watered === true;
+      const res = world.useInteriorCell(nearest.cell);
+      this.finishInterior(res);
+      if (res.ok) {
+        const after = world.interiorPlot(nearest.cell);
+        if (hadCrop && after?.hasCrop !== true) {
+          this.ctx.audio.playHarvest();
+        } else if (!wasTilled && after?.tilled === true) {
+          this.ctx.audio.playSfx("till");
+        } else if (!hadCrop && after?.hasCrop === true) {
+          this.ctx.audio.playSfx("plant");
+        } else if (!wasWatered && after?.watered === true) {
+          this.ctx.audio.playSfx("water");
+        }
+      }
       return;
     }
     const residents = world.animalsAt(world.location);
@@ -1122,8 +1236,13 @@ export class InteractionRouter {
     const world = this.ctx.getWorld();
     if (world === null) return;
     this.ctx.syncPoseToSim();
+    const goldBefore = world.gold;
     const sleep = world.sleep();
     if (sleep.ok) {
+      this.ctx.audio.playSfx("sleep");
+      if (world.gold > goldBefore) {
+        this.ctx.audio.playSfx("coin");
+      }
       this.ctx.beginWake(false);
     } else {
       this.showFailure(sleep.reason);

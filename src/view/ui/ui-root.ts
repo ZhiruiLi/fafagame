@@ -166,6 +166,12 @@ export class UiRoot {
     this.modals.openShop(world);
   }
 
+  public openShipping(world: SimWorld): void {
+    this.dialogue.hide();
+    this.dialogueLines = [];
+    this.modals.openShipping(world);
+  }
+
   public handleEscape(): boolean {
     if (this.welcome.isOpen) {
       return this.welcome.handleEscape();

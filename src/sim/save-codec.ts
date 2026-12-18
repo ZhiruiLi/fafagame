@@ -36,7 +36,7 @@ import {
   type SaveTileDto,
   type Tile,
 } from "./types.js";
-import { createDefaultHome, type WorldContext } from "./world-state.js";
+import { createDefaultHome, type ShippingEntry, type WorldContext } from "./world-state.js";
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.trunc(value)));
@@ -66,7 +66,20 @@ const codecCore = {
     if (dto.wateringCharges !== undefined) {
       ctx.state.wateringCharges = dto.wateringCharges;
     }
-    ctx.state.shipping = (dto.shipping ?? []).map((stack) => ({ ...stack }));
+    const shipping: ShippingEntry[] = [];
+    for (const stack of dto.shipping ?? []) {
+      if (stack.id.length === 0 || stack.count <= 0) {
+        continue;
+      }
+      const maxStack = Math.max(1, ctx.content.catalog.find(stack.id)?.maxStack ?? 99);
+      let remaining = stack.count;
+      while (remaining > 0) {
+        const chunk = Math.min(maxStack, remaining);
+        shipping.push({ id: stack.id, count: chunk, quality: stack.quality });
+        remaining -= chunk;
+      }
+    }
+    ctx.state.shipping = shipping;
   },
 
   loadSlotAndPose(ctx: WorldContext, dto: SaveDto): void {

@@ -13,6 +13,7 @@ import type { PlatformApi, SmokeMode } from "../platform/platform-api.js";
 import type { BuildingKind, ContentBundle, SimWorld } from "../sim/index.js";
 import { AreaDirector } from "./area-director.js";
 import type { AssetCache } from "./asset-cache.js";
+import { AudioManager } from "./audio-manager.js";
 import { AutosaveController } from "./autosave-controller.js";
 import { FxAndFishing } from "./fx-and-fishing.js";
 import { InteractionRouter } from "./interaction-router.js";
@@ -35,6 +36,7 @@ export class IslandGame {
   private readonly playerNode = new Group();
 
   private readonly areas: AreaDirector;
+  private readonly audio = new AudioManager();
   private readonly worldScene: WorldScene;
   private readonly indicators: WorldIndicators;
   private readonly fx: FxAndFishing;
@@ -89,6 +91,7 @@ export class IslandGame {
       camera: this.camera,
       playerNode: this.playerNode,
       areas: this.areas,
+      audio: this.audio,
       fx: this.fx,
       getUi: () => this.ui,
       getWorld: () => this.simWorld,
@@ -196,6 +199,7 @@ export class IslandGame {
     this.unsubscribeInput = null;
     this.unsubscribePageHide?.();
     this.unsubscribePageHide = null;
+    this.audio.dispose();
     this.renderer.dispose();
   }
 
@@ -288,12 +292,17 @@ export class IslandGame {
     }
 
     this.syncPoseToSim();
+    this.audio.updateEnvironment(world.indoors, world.pose.z);
     if (!blocking) {
       const dayBefore = world.day;
+      const goldBefore = world.gold;
       const tick = world.advanceClock(deltaSec);
       if (!tick.ok) {
         this.router.showFailure(tick.reason);
       } else if (world.day > dayBefore) {
+        if (world.gold > goldBefore) {
+          this.audio.playSfx("coin");
+        }
         this.beginWake(false);
       }
     }
@@ -312,6 +321,9 @@ export class IslandGame {
       },
       onEnterInside: () => {
         this.indicators.hideSelection();
+      },
+      onDoorTransition: () => {
+        this.audio.playSfx("doorOpen");
       },
     });
 

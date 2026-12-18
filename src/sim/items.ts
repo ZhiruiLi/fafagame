@@ -149,7 +149,7 @@ export function stackQuality(stack: Pick<ItemStack, "quality">): ItemQuality {
   return stack.quality ?? "normal";
 }
 
-function sameGoods(stack: ItemStack, id: string, quality: ItemQuality): boolean {
+export function sameGoods(stack: ItemStack, id: string, quality: ItemQuality): boolean {
   return stack.id === id && stackQuality(stack) === quality;
 }
 

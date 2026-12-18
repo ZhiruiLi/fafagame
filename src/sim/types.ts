@@ -18,6 +18,8 @@ export enum RejectReason {
   NotUnlocked = "NotUnlocked",
   IllegalSite = "IllegalSite",
   UnderConstruction = "UnderConstruction",
+  ShippingFull = "ShippingFull",
+  NotSellable = "NotSellable",
 }
 
 export enum Terrain {
@@ -114,6 +116,13 @@ export interface SaveGoodsDto {
   readonly id: string;
   readonly count: number;
   readonly quality: ItemQuality;
+}
+
+export interface ShippingTransferResult {
+  readonly ok: boolean;
+  readonly reason: RejectReason;
+  readonly moved: number;
+  readonly partial: boolean;
 }
 
 export interface SaveDto {

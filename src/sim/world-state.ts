@@ -29,6 +29,8 @@ export interface ContentBundle {
   readonly shopOffers: readonly ShopOfferRule[];
 }
 
+export const SHIPPING_BOX_SLOTS = 12;
+
 export interface ShippingEntry {
   id: string;
   count: number;
