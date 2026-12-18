@@ -2726,6 +2726,7 @@ export class IslandGame {
     waterGeo.rotateX(-Math.PI / 2);
     const waterMesh = new Mesh(waterGeo, this.waterMat);
     waterMesh.position.set(SimWorld.width / 2, 0.025, shoreZ - shoreOverlap + oceanDepth / 2);
+    waterMesh.renderOrder = 1;
     this.outdoors.add(waterMesh);
 
     // Covers X in [-10, 38], Z in [-8, 26] under outer forest & island.

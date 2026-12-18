@@ -146,9 +146,13 @@ describe("playtest environment polish", () => {
     const nw = clampOutdoorCameraFocus(0, 0, halfW, halfH, pitchRad, 0.55);
     const se = clampOutdoorCameraFocus(28, 23, halfW, halfH, pitchRad, 0.55);
 
-    expect(nw.x).toBeCloseTo(6.2, 2);
-    expect(se.x).toBeCloseTo(21.8, 2);
+    expect(nw.x).toBeCloseTo(8.0, 2);
+    expect(se.x).toBeCloseTo(20.0, 2);
     expect(nw.z).toBeCloseTo(5.5, 1);
     expect(se.z).toBeCloseTo(17.5, 1);
+
+    // Ultrawide viewports center horizontally on the island midpoint.
+    const ultrawide = clampOutdoorCameraFocus(2, 10, 16, halfH, pitchRad, 0.55);
+    expect(ultrawide.x).toBeCloseTo(14.0, 2);
   });
 });

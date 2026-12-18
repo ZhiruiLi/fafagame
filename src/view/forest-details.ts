@@ -1,24 +1,28 @@
 import {
   BufferAttribute,
   Color,
+  DataTexture,
   DoubleSide,
   Group,
+  LinearFilter,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
+  RGBAFormat,
+  SRGBColorSpace,
   ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
   type Object3D,
 } from "three";
-import { sameCell, type Cell } from "../sim/index.js";
+import { SimWorld, sameCell, type Cell } from "../sim/index.js";
 import { addClayBall, addClayBox, addClayCapsule, addClayCylinder } from "./clay-kit.js";
 import type { PropFactory } from "./props.js";
 import { createClayMaterial } from "./shaders.js";
 
-const COVER_MIN_X = -1.8;
-const COVER_MAX_X = 29.8;
+const COVER_MIN_X = 0;
+const COVER_MAX_X = SimWorld.width;
 const COVER_MIN_Z = -2.15;
 const COVER_MAX_Z = 23.85;
 
@@ -88,6 +92,9 @@ export interface PeekGapSpec {
 
 export const PEEK_GAP_CELLS: readonly PeekGapSpec[] = [
   { cell: { x: 2, y: 13 }, offsetX: 0.24, offsetZ: -0.28, scale: 0.68 },
+  { cell: { x: 2, y: 18 }, offsetX: -0.42, offsetZ: 0.22, scale: 0.62 },
+  { cell: { x: 3, y: 18 }, offsetX: 0.36, offsetZ: 0.18, scale: 0.66 },
+  { cell: { x: 3, y: 19 }, offsetX: 0.26, offsetZ: -0.14, scale: 0.72 },
   { cell: { x: 9, y: 21 }, offsetX: 0.28, offsetZ: 0.16, scale: 0.7 },
 ];
 
@@ -298,6 +305,7 @@ export class ForestDetails {
     this.mistMat = createForestMistMaterial();
 
     this.buildOuterCanopy(props, rng);
+    this.buildOuterBeachStrips();
     this.buildForestMist();
     this.buildMossyStoneArch();
     const lantern = this.buildForestLantern();
@@ -314,10 +322,66 @@ export class ForestDetails {
     }
 
     const pulse = 0.5 + 0.5 * Math.sin(nowSec * 1.4);
-    const scale = 0.92 + pulse * 0.2;
+    const scale = 0.94 + pulse * 0.18;
     this.lanternWickMesh.scale.set(scale, scale, scale);
-    this.lanternWickMat.color.set("#FFD27D").multiplyScalar(0.85 + pulse * 0.3);
-    this.lanternGlowMat.opacity = 0.16 + pulse * 0.14;
+    this.lanternWickMat.color.set("#FFE09A").multiplyScalar(0.92 + pulse * 0.24);
+    this.lanternGlowMat.opacity = 0.26 + pulse * 0.18;
+  }
+
+  private buildOuterBeachStrips(): void {
+    // Seamless beach extension for ultrawide viewports on X in [-10, 0] and [28, 38], Z in [18.2, 23.0].
+    // Matches tex-island-ground.png edge sand (#E3C18C) and fades softly into dark forest grass toward north.
+    const texHeight = 32;
+    const data = new Uint8Array(texHeight * 4);
+    const grass = new Color("#446B50");
+    const mid = new Color("#7F9C63");
+    const sand = new Color("#E3C18C");
+    const tmp = new Color();
+    for (let row = 0; row < texHeight; row += 1) {
+      // PlaneGeometry UV v=0 is south (+Z=23.0) and v=1 is north (+Z=18.2) after rotateX(-PI/2).
+      const tSouth = 1 - row / (texHeight - 1);
+      let alpha = 1;
+      if (tSouth < 0.28) {
+        const k = tSouth / 0.28;
+        tmp.copy(grass).lerp(mid, k);
+        alpha = k * k;
+      } else if (tSouth < 0.42) {
+        const k = (tSouth - 0.28) / 0.14;
+        tmp.copy(mid).lerp(sand, k);
+      } else {
+        tmp.copy(sand);
+      }
+      data[row * 4] = Math.round(tmp.r * 255);
+      data[row * 4 + 1] = Math.round(tmp.g * 255);
+      data[row * 4 + 2] = Math.round(tmp.b * 255);
+      data[row * 4 + 3] = Math.round(alpha * 255);
+    }
+    const stripTex = new DataTexture(data, 1, texHeight, RGBAFormat);
+    stripTex.colorSpace = SRGBColorSpace;
+    stripTex.magFilter = LinearFilter;
+    stripTex.minFilter = LinearFilter;
+    stripTex.needsUpdate = true;
+
+    const stripMat = new MeshStandardMaterial({
+      map: stripTex,
+      roughness: 1.0,
+      metalness: 0.0,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+
+    const stripDepth = 4.8;
+    const stripCenterZ = 18.2 + stripDepth * 0.5;
+    for (const centerX of [-5, SimWorld.width + 5]) {
+      const geo = new PlaneGeometry(10, stripDepth);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new Mesh(geo, stripMat);
+      mesh.position.set(centerX, 0.02, stripCenterZ);
+      mesh.receiveShadow = true;
+      mesh.renderOrder = 0;
+      this.group.add(mesh);
+    }
   }
 
   private buildOuterCanopy(props: PropFactory, rng: () => number): void {
@@ -483,34 +547,41 @@ export class ForestDetails {
     root.position.set(2.5, 0, 3.5);
     root.rotation.set(0, 0.35, 0);
 
-    const post = addClayCylinder(root, 0.085, 1.32, "#6B513D", { x: 0, y: 0.64, z: 0 });
+    const post = addClayCylinder(root, 0.085, 1.46, "#6B513D", { x: 0, y: 0.71, z: 0 });
     post.rotation.z = 0.09;
     post.rotation.x = -0.04;
 
-    const arm = addClayCylinder(root, 0.042, 0.44, "#6B513D", { x: 0.14, y: 1.18, z: 0.02 });
+    const arm = addClayCylinder(root, 0.042, 0.48, "#6B513D", { x: 0.16, y: 1.32, z: 0.04 });
     arm.rotation.z = Math.PI / 2 - 0.12;
 
-    // Rounded tin lantern hanging at arm end
+    // Rounded open-cage tin lantern hanging at arm end so the warm wick shines through
     const lantern = new Group();
-    lantern.position.set(0.32, 0.96, 0.02);
-    addClayCylinder(lantern, 0.018, 0.16, "#5A5450", { x: 0, y: 0.16, z: 0 });
-    addClayBall(lantern, 0.12, "#5A5450", { x: 0, y: 0.08, z: 0 }, { x: 1.0, y: 0.42, z: 1.0 });
-    addClayCylinder(lantern, 0.095, 0.15, "#5A5450", { x: 0, y: -0.02, z: 0 });
-    addClayBall(lantern, 0.1, "#5A5450", { x: 0, y: -0.1, z: 0 }, { x: 1.0, y: 0.38, z: 1.0 });
+    lantern.position.set(0.35, 1.1, 0.04);
+    addClayCylinder(lantern, 0.018, 0.16, "#5A5450", { x: 0, y: 0.18, z: 0 });
+    addClayBall(lantern, 0.13, "#5A5450", { x: 0, y: 0.1, z: 0 }, { x: 1.0, y: 0.42, z: 1.0 });
+    addClayBall(lantern, 0.11, "#5A5450", { x: 0, y: -0.11, z: 0 }, { x: 1.0, y: 0.38, z: 1.0 });
+    for (let i = 0; i < 4; i += 1) {
+      const angle = (i * Math.PI) / 2 + Math.PI / 4;
+      addClayCylinder(lantern, 0.013, 0.19, "#5A5450", {
+        x: Math.cos(angle) * 0.096,
+        y: -0.005,
+        z: Math.sin(angle) * 0.096,
+      });
+    }
 
-    const wickMat = new MeshBasicMaterial({ color: "#FFD27D" });
-    const wickMesh = new Mesh(new SphereGeometry(0.068, 14, 10), wickMat);
-    wickMesh.position.set(0, -0.01, 0);
+    const wickMat = new MeshBasicMaterial({ color: "#FFE09A" });
+    const wickMesh = new Mesh(new SphereGeometry(0.086, 14, 10), wickMat);
+    wickMesh.position.set(0, -0.005, 0);
     lantern.add(wickMesh);
 
     const glowMat = new MeshBasicMaterial({
       color: "#FFD27D",
       transparent: true,
-      opacity: 0.22,
+      opacity: 0.34,
       depthWrite: false,
     });
-    const glowHalo = new Mesh(new SphereGeometry(0.18, 14, 10), glowMat);
-    glowHalo.position.set(0, -0.01, 0);
+    const glowHalo = new Mesh(new SphereGeometry(0.26, 14, 10), glowMat);
+    glowHalo.position.set(0, -0.005, 0);
     lantern.add(glowHalo);
 
     root.add(lantern);
