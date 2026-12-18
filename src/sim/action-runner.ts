@@ -1,12 +1,7 @@
 import { advancedSites } from "./building-manager.js";
 import type { BuildingProgress, InteriorPlot } from "./buildings.js";
-import {
-  advanceAnimals,
-  isMerchantDay,
-  qualityPrice,
-  seasonOf,
-  type BarnAnimal,
-} from "./farm-rules.js";
+import { shippingEstimatedGold } from "./commerce-and-bag.js";
+import { advanceAnimals, isMerchantDay, seasonOf, type BarnAnimal } from "./farm-rules.js";
 import { growOvernight, growPlots, sprinkle } from "./farming-actions.js";
 import {
   applySave,
@@ -186,12 +181,7 @@ function phaseShippingPayout(
   nextDay: number,
 ): { readonly shippedGold: number; readonly nextShipping: SaveGoodsDto[] } {
   const merchantMorning = isMerchantDay(nextDay);
-  let shippedGold = 0;
-  if (merchantMorning) {
-    for (const stack of ctx.state.shipping) {
-      shippedGold += qualityPrice(ctx.sellPrice(stack.id), stack.quality) * stack.count;
-    }
-  }
+  const shippedGold = merchantMorning ? shippingEstimatedGold(ctx) : 0;
   const nextShipping = merchantMorning ? [] : ctx.state.shipping.map((stack) => ({ ...stack }));
   return { shippedGold, nextShipping };
 }

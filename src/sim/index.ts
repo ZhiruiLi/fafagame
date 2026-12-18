@@ -66,6 +66,8 @@ export {
 } from "./interiors.js";
 export { SimDebug } from "./sim-debug.js";
 export { SimWorld, createContentBundle, type ContentBundle } from "./sim-world.js";
+export { SHIPPING_BOX_SLOTS } from "./world-state.js";
+export { daysUntilNextMerchant, qualityPrice } from "./farm-rules.js";
 export {
   CommandResult,
   RejectReason,
@@ -75,10 +77,13 @@ export {
   sameCell,
   type AreaKind,
   type Cell,
+  type ItemQuality,
   type Pose,
   type SaveDto,
+  type SaveGoodsDto,
   type SaveSlotDto,
   type SaveStorage,
   type SaveTileDto,
+  type ShippingTransferResult,
   type Tile,
 } from "./types.js";

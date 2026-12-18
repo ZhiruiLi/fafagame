@@ -75,7 +75,9 @@ import {
   type AreaKind,
   type Cell,
   type Pose,
+  type SaveGoodsDto,
   type SaveStorage,
+  type ShippingTransferResult,
   type Tile,
 } from "./types.js";
 import {
@@ -687,6 +689,34 @@ export class SimWorld {
     return commerce.shipHeld(this.ctx, cell);
   }
 
+  public shippingSlots(): readonly SaveGoodsDto[] {
+    return commerce.shippingSlots(this.ctx);
+  }
+
+  public shippingCapacity(): number {
+    return commerce.shippingCapacity();
+  }
+
+  public shippingEstimatedGold(): number {
+    return commerce.shippingEstimatedGold(this.ctx);
+  }
+
+  public canOpenShippingBox(cell: Cell): boolean {
+    return commerce.canOpenShippingBox(this.ctx, cell);
+  }
+
+  public depositToShippingBox(bagSlot: number, count: number): ShippingTransferResult {
+    return commerce.depositToShippingBox(this.ctx, bagSlot, count);
+  }
+
+  public withdrawFromShippingBox(shippingIndex: number, count: number): ShippingTransferResult {
+    return commerce.withdrawFromShippingBox(this.ctx, shippingIndex, count);
+  }
+
+  public depositAllShippable(options?: { readonly includeFood?: boolean }): ShippingTransferResult {
+    return commerce.depositAllShippable(this.ctx, options);
+  }
+
   public animalCount(home: string): number {
     return livestock.animalCount(this.ctx, home);
   }
@@ -943,6 +973,10 @@ function reasonKey(reason: RejectReason): string {
       return "illegalSite";
     case RejectReason.UnderConstruction:
       return "underConstruction";
+    case RejectReason.ShippingFull:
+      return "shippingFull";
+    case RejectReason.NotSellable:
+      return "notSellable";
     case RejectReason.None:
       return "";
   }

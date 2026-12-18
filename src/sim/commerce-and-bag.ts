@@ -1,16 +1,18 @@
-import { hasBuilt, isShippingCell } from "./building-manager.js";
+import { hasBuilt, isShippingCell, shippingCell } from "./building-manager.js";
 import type { ShopOffer } from "./dialogue-flow.js";
 import { canPlantCrop, qualityPrice, seasonsOrAll, type CropRules } from "./farm-rules.js";
 import { BOAT_CELL } from "./island-map.js";
-import { findBehavior, stackQuality, type CropDef, type ItemDef } from "./items.js";
+import { findBehavior, sameGoods, stackQuality, type CropDef, type ItemDef } from "./items.js";
 import {
   RejectReason,
   RodGiftState,
   type Cell,
   type CommandResult,
   type ItemQuality,
+  type SaveGoodsDto,
+  type ShippingTransferResult,
 } from "./types.js";
-import type { WorldContext } from "./world-state.js";
+import { SHIPPING_BOX_SLOTS, type WorldContext } from "./world-state.js";
 
 function toCropRules(crop: CropDef): CropRules {
   return {
@@ -160,15 +162,20 @@ export function wouldUseReservedRodSlot(
   itemId: string,
   count: number,
   maxStack: number,
+  quality: ItemQuality = "normal",
 ): boolean {
-  if (ctx.state.rodGift === RodGiftState.Delivered || itemId === "fishing_rod") {
+  if (
+    ctx.state.rodGift === RodGiftState.Delivered ||
+    itemId === "fishing_rod" ||
+    ctx.state.inventory.count("fishing_rod") > 0
+  ) {
     return false;
   }
   const { inventory } = ctx.state;
   let room = 0;
   for (let i = 0; i < inventory.capacity; i += 1) {
     const slot = inventory.slot(i);
-    if (slot?.id === itemId) {
+    if (slot !== null && sameGoods(slot, itemId, quality)) {
       room += Math.max(0, maxStack - slot.count);
     }
   }
@@ -186,6 +193,33 @@ export function wouldUseReservedRodSlot(
   return empty - slotsNeeded < 1;
 }
 
+function maxReceivableCount(
+  ctx: WorldContext,
+  itemId: string,
+  maxStack: number,
+  quality: ItemQuality,
+): number {
+  const { inventory } = ctx.state;
+  let room = 0;
+  let empty = 0;
+  for (let i = 0; i < inventory.capacity; i += 1) {
+    const slot = inventory.slot(i);
+    if (slot === null) {
+      empty += 1;
+    } else if (sameGoods(slot, itemId, quality)) {
+      room += Math.max(0, maxStack - slot.count);
+    }
+  }
+  const reserve =
+    ctx.state.rodGift !== RodGiftState.Delivered &&
+    itemId !== "fishing_rod" &&
+    inventory.count("fishing_rod") === 0
+      ? 1
+      : 0;
+  const usableEmpty = Math.max(0, empty - reserve);
+  return room + usableEmpty * maxStack;
+}
+
 export function canGive(
   ctx: WorldContext,
   itemId: string,
@@ -196,7 +230,7 @@ export function canGive(
   if (def === null || !ctx.state.inventory.canAdd(itemId, count, def.maxStack, quality)) {
     return false;
   }
-  return !wouldUseReservedRodSlot(ctx, itemId, count, def.maxStack);
+  return !wouldUseReservedRodSlot(ctx, itemId, count, def.maxStack, quality);
 }
 
 export function give(
@@ -369,6 +403,185 @@ export function sell(ctx: WorldContext, itemId: string, count: number): CommandR
   return ctx.done(RejectReason.None, true);
 }
 
+function shippingTransferFail(ctx: WorldContext, reason: RejectReason): ShippingTransferResult {
+  ctx.state.lastReject = reason;
+  return { ok: false, reason, moved: 0, partial: false };
+}
+
+function canUseShippingBoxNow(ctx: WorldContext): boolean {
+  return ctx.state.placeId === "outdoors" && !ctx.state.isFishing && ctx.inReach(shippingCell(ctx));
+}
+
+function addToShippingBox(
+  ctx: WorldContext,
+  itemId: string,
+  count: number,
+  quality: ItemQuality,
+): number {
+  const maxStack = Math.max(1, ctx.content.catalog.find(itemId)?.maxStack ?? 99);
+  let remaining = count;
+  for (const entry of ctx.state.shipping) {
+    if (remaining <= 0) {
+      break;
+    }
+    if (entry.id !== itemId || entry.quality !== quality || entry.count >= maxStack) {
+      continue;
+    }
+    const moved = Math.min(maxStack - entry.count, remaining);
+    entry.count += moved;
+    remaining -= moved;
+  }
+  while (remaining > 0 && ctx.state.shipping.length < SHIPPING_BOX_SLOTS) {
+    const chunk = Math.min(maxStack, remaining);
+    ctx.state.shipping.push({ id: itemId, count: chunk, quality });
+    remaining -= chunk;
+  }
+  return count - remaining;
+}
+
+export function shippingSlots(ctx: WorldContext): readonly SaveGoodsDto[] {
+  return ctx.state.shipping.map((stack) => ({ ...stack }));
+}
+
+export function shippingCapacity(): number {
+  return SHIPPING_BOX_SLOTS;
+}
+
+export function shippingEstimatedGold(ctx: WorldContext): number {
+  let total = 0;
+  for (const stack of ctx.state.shipping) {
+    total += qualityPrice(sellPrice(ctx, stack.id), stack.quality) * stack.count;
+  }
+  return total;
+}
+
+export function canOpenShippingBox(ctx: WorldContext, cell: Cell): boolean {
+  return (
+    ctx.state.placeId === "outdoors" &&
+    !ctx.state.isFishing &&
+    isShippingCell(ctx, cell) &&
+    ctx.inReach(cell)
+  );
+}
+
+export function depositToShippingBox(
+  ctx: WorldContext,
+  bagSlot: number,
+  count: number,
+): ShippingTransferResult {
+  if (!canUseShippingBoxNow(ctx)) {
+    return shippingTransferFail(ctx, RejectReason.BadCell);
+  }
+  const slot = ctx.state.inventory.slot(bagSlot);
+  if (slot === null) {
+    return shippingTransferFail(ctx, RejectReason.MissingItem);
+  }
+  const requested = Math.trunc(count);
+  if (requested < 1) {
+    return shippingTransferFail(ctx, RejectReason.BadCell);
+  }
+  if (sellPrice(ctx, slot.id) <= 0) {
+    return shippingTransferFail(ctx, RejectReason.NotSellable);
+  }
+  const want = Math.min(slot.count, requested);
+  const moved = addToShippingBox(ctx, slot.id, want, stackQuality(slot));
+  if (moved <= 0) {
+    return shippingTransferFail(ctx, RejectReason.ShippingFull);
+  }
+  ctx.state.inventory.tryRemoveFromSlot(bagSlot, moved);
+  const partial = moved < want;
+  const reason = partial ? RejectReason.ShippingFull : RejectReason.None;
+  ctx.state.lastReject = reason;
+  ctx.touch();
+  return { ok: true, reason, moved, partial };
+}
+
+export function withdrawFromShippingBox(
+  ctx: WorldContext,
+  shippingIndex: number,
+  count: number,
+): ShippingTransferResult {
+  if (!canUseShippingBoxNow(ctx)) {
+    return shippingTransferFail(ctx, RejectReason.BadCell);
+  }
+  if (shippingIndex < 0 || shippingIndex >= ctx.state.shipping.length) {
+    return shippingTransferFail(ctx, RejectReason.MissingItem);
+  }
+  const requested = Math.trunc(count);
+  if (requested < 1) {
+    return shippingTransferFail(ctx, RejectReason.BadCell);
+  }
+  const entry = ctx.state.shipping[shippingIndex];
+  if (entry === undefined) {
+    return shippingTransferFail(ctx, RejectReason.MissingItem);
+  }
+  const maxStack = Math.max(1, ctx.content.catalog.find(entry.id)?.maxStack ?? 99);
+  const want = Math.min(entry.count, requested);
+  const room = maxReceivableCount(ctx, entry.id, maxStack, entry.quality);
+  const moved = Math.min(want, room);
+  if (moved <= 0) {
+    return shippingTransferFail(ctx, RejectReason.InventoryFull);
+  }
+  ctx.state.inventory.tryAdd(entry.id, moved, maxStack, entry.quality);
+  entry.count -= moved;
+  if (entry.count <= 0) {
+    ctx.state.shipping.splice(shippingIndex, 1);
+  }
+  const partial = moved < want;
+  const reason = partial ? RejectReason.InventoryFull : RejectReason.None;
+  ctx.state.lastReject = reason;
+  ctx.touch();
+  return { ok: true, reason, moved, partial };
+}
+
+export function depositAllShippable(
+  ctx: WorldContext,
+  options?: { readonly includeFood?: boolean },
+): ShippingTransferResult {
+  if (!canUseShippingBoxNow(ctx)) {
+    return shippingTransferFail(ctx, RejectReason.BadCell);
+  }
+  const includeFood = options?.includeFood === true;
+  const { inventory } = ctx.state;
+  let eligible = 0;
+  let totalMoved = 0;
+  let anyLeftover = false;
+
+  for (let i = 0; i < inventory.capacity; i += 1) {
+    const slot = inventory.slot(i);
+    if (slot === null || sellPrice(ctx, slot.id) <= 0) {
+      continue;
+    }
+    if (!includeFood) {
+      const def = ctx.content.catalog.find(slot.id);
+      if (def !== null && findBehavior(def, "food") !== null) {
+        continue;
+      }
+    }
+    const want = slot.count;
+    eligible += want;
+    const moved = addToShippingBox(ctx, slot.id, want, stackQuality(slot));
+    if (moved > 0) {
+      inventory.tryRemoveFromSlot(i, moved);
+      totalMoved += moved;
+    }
+    if (moved < want) {
+      anyLeftover = true;
+    }
+  }
+
+  if (eligible === 0) {
+    return shippingTransferFail(ctx, RejectReason.MissingItem);
+  }
+  if (totalMoved === 0) {
+    return shippingTransferFail(ctx, RejectReason.ShippingFull);
+  }
+  const reason = anyLeftover ? RejectReason.ShippingFull : RejectReason.None;
+  ctx.state.lastReject = reason;
+  ctx.touch();
+  return { ok: true, reason, moved: totalMoved, partial: anyLeftover };
+}
+
 export function shipHeld(ctx: WorldContext, cell: Cell): CommandResult {
   if (!isShippingCell(ctx, cell) || !ctx.inReach(cell)) {
     return ctx.reject(RejectReason.BadCell);
@@ -377,16 +590,11 @@ export function shipHeld(ctx: WorldContext, cell: Cell): CommandResult {
   if (slot === null || sellPrice(ctx, slot.id) <= 0) {
     return ctx.reject(RejectReason.MissingItem);
   }
-  const quality = stackQuality(slot);
-  const existing = ctx.state.shipping.find(
-    (stack) => stack.id === slot.id && stack.quality === quality,
-  );
-  if (existing !== undefined) {
-    existing.count += slot.count;
-  } else {
-    ctx.state.shipping.push({ id: slot.id, count: slot.count, quality });
+  const moved = addToShippingBox(ctx, slot.id, slot.count, stackQuality(slot));
+  if (moved <= 0) {
+    return ctx.reject(RejectReason.ShippingFull);
   }
-  ctx.state.inventory.tryRemoveFromSlot(ctx.state.selectedSlot, slot.count);
+  ctx.state.inventory.tryRemoveFromSlot(ctx.state.selectedSlot, moved);
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
