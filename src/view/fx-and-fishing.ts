@@ -78,13 +78,17 @@ export class FxAndFishing {
     };
   }
 
-  public shadeThen(atBlack: () => void, hold: string | null = null): void {
+  public shadeThen(atBlack: () => void, hold: string | null = null): boolean {
+    if (this.shadePhase !== "Idle") {
+      return false;
+    }
     this.shadeAction = atBlack;
     this.shadeHold = hold;
     this.shadeShowLabel = false;
     this.shadeAlpha = 0;
     this.shadePhase = "Out";
     this.shadeTime = 0;
+    return true;
   }
 
   public tickShade(deltaSec: number): void {

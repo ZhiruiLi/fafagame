@@ -1281,7 +1281,7 @@ export class ModalLayer {
     ctx.fillText(def.name, cardRect.x + 62, cardRect.y + 13);
 
     ctx.font = uiFont(12, 600);
-    ctx.fillStyle = hasMaterials ? UI_COLORS.inkMuted : UI_COLORS.berry;
+    ctx.fillStyle = ownedOnce || hasMaterials ? UI_COLORS.inkMuted : UI_COLORS.berry;
     ctx.fillText(parts.join(" · "), cardRect.x + 62, cardRect.y + 37);
 
     const btnW = 78;

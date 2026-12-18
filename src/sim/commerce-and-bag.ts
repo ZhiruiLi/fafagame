@@ -677,6 +677,35 @@ export function caveTradeOffers(ctx: WorldContext): readonly CaveTradeOfferDef[]
   return ctx.content.caveTrades;
 }
 
+function freedSlotsAfterMaterials(
+  ctx: WorldContext,
+  materials: readonly { readonly itemId: string; readonly count: number }[],
+): number {
+  const { inventory } = ctx.state;
+  const remaining = new Map<string, number>();
+  for (const mat of materials) {
+    remaining.set(mat.itemId, (remaining.get(mat.itemId) ?? 0) + mat.count);
+  }
+  let freed = 0;
+  for (let i = 0; i < inventory.capacity; i += 1) {
+    const slot = inventory.slot(i);
+    if (slot === null) {
+      continue;
+    }
+    const need = remaining.get(slot.id) ?? 0;
+    if (need <= 0) {
+      continue;
+    }
+    if (slot.count <= need) {
+      freed += 1;
+      remaining.set(slot.id, need - slot.count);
+    } else {
+      remaining.set(slot.id, 0);
+    }
+  }
+  return freed;
+}
+
 export function tradeOffer(ctx: WorldContext, offerId: string): CommandResult {
   if (!ctx.merchantPresent()) {
     return ctx.reject(RejectReason.MerchantAbsent);
@@ -696,20 +725,31 @@ export function tradeOffer(ctx: WorldContext, offerId: string): CommandResult {
       return ctx.reject(RejectReason.MissingItem);
     }
   }
-  // Check capacity after tentatively accounting for slots freed by removing materials.
+  // Check exact post-deduction capacity (including reserved rod slot) before mutating.
   const resultDef = ctx.content.catalog.find(offer.resultItemId);
   if (resultDef === null) {
     return ctx.reject(RejectReason.MissingItem);
   }
   const inv = ctx.state.inventory;
-  let willFreeSlot = false;
-  for (const mat of offer.materials) {
-    if (inv.count(mat.itemId) === mat.count) {
-      willFreeSlot = true;
-      break;
+  const freedSlots = freedSlotsAfterMaterials(ctx, offer.materials);
+  const reserve =
+    ctx.state.rodGift !== RodGiftState.Delivered &&
+    offer.resultItemId !== "fishing_rod" &&
+    inv.count("fishing_rod") === 0
+      ? 1
+      : 0;
+  let existingRoom = 0;
+  let currentEmpty = 0;
+  for (let i = 0; i < inv.capacity; i += 1) {
+    const slot = inv.slot(i);
+    if (slot === null) {
+      currentEmpty += 1;
+    } else if (sameGoods(slot, offer.resultItemId, "normal")) {
+      existingRoom += Math.max(0, resultDef.maxStack - slot.count);
     }
   }
-  if (!willFreeSlot && !canGive(ctx, offer.resultItemId, offer.resultCount)) {
+  const usableEmpty = Math.max(0, currentEmpty + freedSlots - reserve);
+  if (existingRoom + usableEmpty * resultDef.maxStack < offer.resultCount) {
     return ctx.reject(RejectReason.InventoryFull);
   }
   for (const mat of offer.materials) {
