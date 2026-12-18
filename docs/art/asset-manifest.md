@@ -20,13 +20,13 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 
 ## 统计总览
 
-| 优先级 | 阶段定位                                             | 3D 模型（`.glb`） | 2D 图标/立绘/UI（`.png`） | 音频（`.ogg`，可选增强） | 状态             |
-| ------ | ---------------------------------------------------- | ----------------- | ------------------------- | ------------------------ | ---------------- |
-| **P0** | 当前第一圈种田/采集/钓鱼/商船/背包闭环               | 29 项             | 29 项                     | —                        | 已入库并接入     |
-| **P1** | 近期计划：对话演出、黑板任务系统、斧头商品与砍树开图 | 8 项              | 11 项                     | 10 项（核心交互音效）    | 待生产，玩法未定 |
-| **P2** | 中期路线图：地洞采矿与防身武器                       | 见下方 P2 表      | 见下方 P2 表              | 2 项（环境/昼夜音乐）    | 预留，玩法未定   |
-| **P3** | 已定规格：季节作物、洒水器、工具升级和养殖           | 252 项            | 74 项                     | —                        | 已交付，部分接入 |
-| **P4** | 已批准规格：建筑门洞、商人下单建造、工地与独立室内   | 11 项             | 4 项                      | —                        | 已交付，已接入   |
+| 优先级 | 阶段定位                                                                 | 3D 模型（`.glb`） | 2D 图标/立绘/UI（`.png`） | 音频（`.ogg`，可选增强） | 状态                                   |
+| ------ | ------------------------------------------------------------------------ | ----------------- | ------------------------- | ------------------------ | -------------------------------------- |
+| **P0** | 当前第一圈种田/采集/钓鱼/商船/背包闭环                                   | 29 项             | 29 项                     | —                        | 已入库并接入                           |
+| **P1** | 近期计划：对话演出、黑板任务系统、斧头商品与砍树开图                     | 8 项              | 11 项                     | 10 项（核心交互音效）    | 待生产，玩法未定                       |
+| **P2** | 中期路线图：地洞采矿与防身武器（第 1 层 MVP 已锁定，见下方 Cave MVP 节） | 见下方 P2 表      | 见下方 P2 / Cave MVP 表   | 见下方 P2 / Cave MVP 表  | 部分锁定（MVP 图标与音效已产出待入库） |
+| **P3** | 已定规格：季节作物、洒水器、工具升级和养殖                               | 252 项            | 74 项                     | —                        | 已交付，部分接入                       |
+| **P4** | 已批准规格：建筑门洞、商人下单建造、工地与独立室内                       | 11 项             | 4 项                      | —                        | 已交付，已接入                         |
 
 ---
 
@@ -187,17 +187,17 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 
 > 灌溉、洒水器和畜舍已经改到下面的 P3。这里只留还没写进规格的地洞和武器。
 
-| 资产路径                                             | 路线图阶段              | 类别与规格                                           | 画面效果简述                                                                                              |
-| ---------------------------------------------------- | ----------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `public/assets/models/props/prop-cave-entrance.glb`  | 地洞                    | 3D 场景入口（`1.90×1.65×1.40m`，`1,200–2,200 tris`） | 嵌在北侧树林岩壁间的圆拱形石洞入口，洞口支着原木矿架并挂一盏摇曳暖黄风灯。                                |
-| `public/assets/models/props/prop-ore-copper.glb`     | 地洞                    | 3D 单格矿石（`0.72×0.58×0.72m`，`300–550 tris`）     | 深灰圆角岩块中嵌着几簇暖橙铜矿结晶块。                                                                    |
-| `public/assets/models/held/held-pickaxe.glb`         | 地洞                    | 3D 手持工具（长 `0.60m`，`250–450 tris`）            | 原木手柄配双头微弯深铁十字矿镐。                                                                          |
-| `public/assets/icons/items/icon-item-pickaxe.png`    | 地洞                    | `256 × 256 px` PNG                                   | `45°` 对角木柄十字矿镐图标。                                                                              |
-| `public/assets/icons/items/icon-item-copper-ore.png` | 地洞                    | `256 × 256 px` PNG                                   | 带暖橙金属光泽切面的原矿石图标。                                                                          |
-| `public/assets/models/held/held-short-sword.glb`     | 地洞 / `WeaponBehavior` | 3D 手持武器（长 `0.65m`，`260–480 tris`）            | 圆钝不血腥的冒险短剑：暖棕缠绳剑柄、黄铜圆护手、宽厚银灰剑身（对应现有 `IconKind.Sword`）。               |
-| `public/assets/icons/items/icon-item-sword.png`      | 地洞 / `WeaponBehavior` | `256 × 256 px` PNG                                   | `45°` 对角放置的圆角冒险短剑，黄铜护手配明亮宽剑刃（替换 `src/view/ui/ui-icon.ts` 的 `IconKind.Sword`）。 |
-| `public/assets/audio/bgm/bgm-island-day.ogg`         | 氛围音乐                | `60–90s` 循环立体声 OGG                              | 阳光海风下的轻快原声吉他与马林巴琴旋律，舒缓不抢戏。                                                      |
-| `public/assets/audio/bgm/amb-sea-waves.ogg`          | 环境底噪                | `30–45s` 循环立体声 OGG                              | 柔和规律的沙滩浅浪拍岸与偶发海鸥远鸣环境音。                                                              |
+| 资产路径                                             | 路线图阶段               | 类别与规格                                       | 画面效果简述                                                                                                                                                                              |
+| ---------------------------------------------------- | ------------------------ | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public/assets/models/props/prop-cave-entrance.glb`  | 地洞（第 1 层 MVP 锁定） | 3D 地面入口（`0.96×0.55×0.96m`，占位 `1×1m` 格） | 砸开 `(22, 19)` 指定石块后露出的地面土坑石框 + 旧木梯：深暗坑底、圆润粘土石框与坑沿土唇、微倾旧木梯露出梯顶，外侧可配一盏暖黄小风灯。MVP 阶段先用程序化粘土模型，不采用旧的岩壁圆拱方案。 |
+| `public/assets/models/props/prop-ore-copper.glb`     | 地洞                     | 3D 单格矿石（`0.72×0.58×0.72m`，`300–550 tris`） | 深灰圆角岩块中嵌着几簇暖橙铜矿结晶块。                                                                                                                                                    |
+| `public/assets/models/held/held-pickaxe.glb`         | 地洞                     | 3D 手持工具（长 `0.60m`，`250–450 tris`）        | 原木手柄配双头微弯深铁十字矿镐。                                                                                                                                                          |
+| `public/assets/icons/items/icon-item-pickaxe.png`    | 地洞                     | `256 × 256 px` PNG                               | `45°` 对角木柄十字矿镐图标。                                                                                                                                                              |
+| `public/assets/icons/items/icon-item-copper-ore.png` | 地洞                     | `256 × 256 px` PNG                               | 带暖橙金属光泽切面的原矿石图标。                                                                                                                                                          |
+| `public/assets/models/held/held-short-sword.glb`     | 地洞 / `WeaponBehavior`  | 3D 手持武器（长 `0.65m`，`260–480 tris`）        | 圆钝不血腥的冒险短剑：暖棕缠绳剑柄、黄铜圆护手、宽厚银灰剑身（对应现有 `IconKind.Sword`）。                                                                                               |
+| `public/assets/icons/items/icon-item-sword.png`      | 地洞 / `WeaponBehavior`  | `256 × 256 px` PNG                               | `45°` 对角放置的圆角冒险短剑，黄铜护手配明亮宽剑刃（替换 `src/view/ui/ui-icon.ts` 的 `IconKind.Sword`）。                                                                                 |
+| `public/assets/audio/bgm/bgm-island-day.ogg`         | 氛围音乐                 | `60–90s` 循环立体声 OGG                          | 阳光海风下的轻快原声吉他与马林巴琴旋律，舒缓不抢戏。                                                                                                                                      |
+| `public/assets/audio/bgm/amb-sea-waves.ogg`          | 环境底噪                 | `30–45s` 循环立体声 OGG                          | 柔和规律的沙滩浅浪拍岸与偶发海鸥远鸣环境音。                                                                                                                                              |
 
 ---
 
@@ -279,6 +279,35 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 | `public/assets/icons/items/icon-item-shell-pearl.png`   | 珠母贝 | `256×256` 8-bit RGBA PNG |
 
 斧头图标 `public/assets/icons/items/icon-item-axe.png` 仍未入库，物品栏继续用粘土占位，不回退成红感叹号。
+
+---
+
+## 地洞第 1 层（Cave MVP）图标与增量音频（已产出，待实现阶段走 Git LFS 入库）
+
+> 对应规格：`docs/design/specs/2026-12-18-cave-mvp-design.md`、`docs/design/specs/2026-12-18-cave-mvp-art-and-audio-brief.md`。本版采矿与敲击「团团」沿用已有锤子（`hammer`），不新增矿镐或短剑资产；洞口、矿石、团团与 3 件碎片在 3D 场景中使用程序化粘土模型（`MeshStandardMaterial`）。
+
+### Cave MVP-A. 256×256 粘土 UI 图标（5 张，Git LFS）
+
+统一规格：`256 × 256 px` 8-bit RGBA 直通透明 PNG（透明区 `RGB = 0`）、主体最长边 `208 px`（四周留白 `≥ 24 px`）、`#3A2A28` 深暖褐圆润外描边、单一连通主体、零白边/色晕。`items.json` 中的 `icon` 字段必须带 `item-` 前缀以匹配 `src/view/asset-cache.ts` 的 `isItemImageKey`。
+
+| 资产路径（Git LFS）                                        | 对应物品 ID        | `items.json` `icon` 字段 | 体积 / 实测主体 (W×H)   | 用途与画面要点                                                               |
+| ---------------------------------------------------------- | ------------------ | ------------------------ | ----------------------- | ---------------------------------------------------------------------------- |
+| `public/assets/icons/items/icon-item-cave-ore.png`         | `cave_ore`         | `item-cave-ore`          | `65.9 KB` / `208 × 197` | 旧铜矿：深暖灰圆润粘土岩块嵌氧化旧铜矿脉与极轻铜绿点缀                       |
+| `public/assets/icons/items/icon-item-cave-crystal.png`     | `cave_crystal`     | `item-cave-crystal`      | `46.7 KB` / `175 × 208` | 微光陶晶：暖陶土底座上长出 4 根圆润切面浅青白 `#9FD3C7` 晶簇，温润不刺眼     |
+| `public/assets/icons/items/icon-item-relic-clay-ball.png`  | `relic_clay_ball`  | `item-relic-clay-ball`   | `43.4 KB` / `208 × 205` | 泥团子（E1 碎片）：圆滚滚、过分光滑的温暖泥土色粘土团，带 3 处柔和浅手指压痕 |
+| `public/assets/icons/items/icon-item-relic-small-tent.png` | `relic_small_tent` | `item-relic-small-tent`  | `39.4 KB` / `208 × 183` | 小帐篷（E1 碎片）：3/4 视角迷你手作粘土帐篷，底部略带叠压感                  |
+| `public/assets/icons/items/icon-item-relic-pair-bowls.png` | `relic_pair_bowls` | `item-relic-pair-bowls`  | `26.4 KB` / `208 × 94`  | 一对碗（E1 碎片）：两只并排紧凑放置、干净规整的温暖手作小陶碗                |
+
+### Cave MVP-B. 地洞增量 OGG Vorbis 音频（4 条，Git LFS）
+
+统一规格：`44.1 kHz` OGG Vorbis（`libvorbis -q:a 5`）、零削波、零 DC offset、`> 6 kHz` 能量 `0.0%`、SFX 头部静音 `< 1 ms`。
+
+| 资产路径（Git LFS）                               | 声道 / 时长 / 体积            | 峰值 / RMS (dBFS)  | 触发用途与播放建议（对齐 `src/view/audio-manager.ts`）                                                                             |
+| ------------------------------------------------- | ----------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `public/assets/audio/bgm/amb-cave-kiln.ogg`       | `2ch` / `15.00s` / `165.7 KB` | `-8.11` / `-22.05` | 洞内常驻陶窑环境底噪（无缝循环）；`loop: true`，增益 `0.40–0.50`，进出洞 `0.5s` 与 `amb-sea-waves.ogg` 交叉淡入淡出                |
+| `public/assets/audio/sfx/sfx-tuantuan-hit.ogg`    | `1ch` / `0.18s` / `5.1 KB`    | `-3.91` / `-17.09` | 锤子敲击「团团」命中闷墩粘土声；`pitchJitter: 0.06`，`gain: 0.85`，`cooldownMs: 90`                                                |
+| `public/assets/audio/sfx/sfx-fragment-pickup.ogg` | `1ch` / `0.44s` / `5.7 KB`    | `-4.44` / `-17.72` | 拾取 3 件 E1 叙事碎片轻碰陶铃微鸣；`pitchJitter: 0.02`，`gain: 0.78`，`cooldownMs: 200`，`singleInstance: true`                    |
+| `public/assets/audio/sfx/sfx-ladder-step.ogg`     | `1ch` / `0.16s` / `5.3 KB`    | `-4.42` / `-19.55` | 进出地洞旧木梯踩踏轻响（黑屏期可连播 2–3 步）；`pitchJitter: 0.04`，`gain: 0.75`，`cooldownMs: 110`，上梯可设 `playbackRate: 1.06` |
 
 ## 单项资产交付自检清单（供生成 AI 逐项核对）
 
