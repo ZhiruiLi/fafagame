@@ -25,6 +25,14 @@ import {
   type InteriorPlot,
   type PlacedBuilding,
 } from "./buildings.js";
+import { assertRockConstraints, parseRockLayout } from "./rocks.js";
+import {
+  eligibleSandCells,
+  isEligibleSand,
+  refreshBeachShells,
+  type BeachShell,
+} from "./shells.js";
+import { parseShopOffers, type ShopOfferRule } from "./shop-offers.js";
 import {
   floorExists,
   parseInteriors,
@@ -103,6 +111,7 @@ import {
   type SaveDto,
   type SaveFurnitureDto,
   type SavePlotDto,
+  type SaveShellDto,
   type SaveSlotDto,
   type SaveStorage,
   type SaveTileDto,
@@ -116,6 +125,8 @@ export interface ContentBundle {
   readonly dialogues: DialogueBook;
   readonly buildings: readonly BuildingDef[];
   readonly interiors: readonly InteriorGrid[];
+  readonly rocks: readonly Cell[];
+  readonly shopOffers: readonly ShopOfferRule[];
 }
 
 export function createContentBundle(raw: {
@@ -125,14 +136,21 @@ export function createContentBundle(raw: {
   readonly dialogues: unknown;
   readonly buildings: unknown;
   readonly interiors: unknown;
+  readonly rocks: unknown;
+  readonly shopOffers: unknown;
 }): ContentBundle {
+  const buildings = parseBuildings(raw.buildings);
+  const rocks = parseRockLayout(raw.rocks);
+  assertRockConstraints(rocks, buildings);
   return {
     balance: parseBalance(raw.balance),
     text: parseGameText(raw.strings),
     catalog: ItemCatalog.parse(raw.items),
     dialogues: DialogueBook.parse(raw.dialogues),
-    buildings: parseBuildings(raw.buildings),
+    buildings,
     interiors: parseInteriors(raw.interiors),
+    rocks,
+    shopOffers: parseShopOffers(raw.shopOffers),
   };
 }
 
@@ -207,6 +225,9 @@ export class SimWorld {
   private siteSeq = 1;
   private placeId = "outdoors";
   private shipping: { id: string; count: number; quality: ItemQuality }[] = [];
+  private shellsValue: BeachShell[] = [];
+  private readonly rockLayout: readonly Cell[];
+  private readonly shopOfferRules: readonly ShopOfferRule[];
   private animalSeq = 1;
   private random01: () => number = Math.random;
 
@@ -230,6 +251,8 @@ export class SimWorld {
     this.dialogues = content.dialogues;
     this.buildingDefs = content.buildings;
     this.interiorGrids = content.interiors;
+    this.rockLayout = content.rocks;
+    this.shopOfferRules = content.shopOffers;
     this.inventory = new Inventory(content.catalog.baseSlots, content.catalog.hotbarSlots);
     this.staminaValue = content.balance.staminaMax;
     this.tiles = [];
@@ -285,7 +308,8 @@ export class SimWorld {
         dto.version !== 4 &&
         dto.version !== 5 &&
         dto.version !== 6 &&
-        dto.version !== 7
+        dto.version !== 7 &&
+        dto.version !== 8
       ) {
         throw new Error("Unsupported save version.");
       }
@@ -327,6 +351,7 @@ export class SimWorld {
       world.restoreSites(dto);
       world.restoreHome(dto);
       world.shipping = (dto.shipping ?? []).map((stack) => ({ ...stack }));
+      world.restoreRocksAndShells(dto);
       return { world, loadFailed: false };
     } catch {
       return { world: SimWorld.createNew(content, storage), loadFailed: true };
@@ -545,6 +570,35 @@ export class SimWorld {
     return this.merchantPresent && this.dayValue >= 8 && this.goldValue >= 100;
   }
 
+  public get hammerOffered(): boolean {
+    return this.offerAllows("hammer");
+  }
+
+  public canBuyMore(itemId: string): boolean {
+    return itemId !== "hammer" || this.count("hammer") < 1;
+  }
+
+  public rockCells(): readonly Cell[] {
+    return this.rockLayout.filter((cell) => this.terrainAt(cell) === Terrain.Rock);
+  }
+
+  public smashedRockCells(): readonly Cell[] {
+    return this.rockLayout.filter((cell) => this.terrainAt(cell) === Terrain.Soil);
+  }
+
+  public get beachShells(): readonly BeachShell[] {
+    return this.shellsValue.map((shell) => ({ ...shell }));
+  }
+
+  public shellAt(cell: Cell): string | null {
+    const found = this.shellsValue.find((shell) => shell.x === cell.x && shell.y === cell.y);
+    return found === undefined ? null : found.itemId;
+  }
+
+  public eligibleSandCount(): number {
+    return eligibleSandCells(this.shellsValue, this.balance.shells.spacing).length;
+  }
+
   public get staminaMax(): number {
     return this.balance.staminaMax;
   }
@@ -696,7 +750,7 @@ export class SimWorld {
       if (buy === null) {
         continue;
       }
-      if (def.id === "axe" && !this.axeOffered) {
+      if (!this.offerAllows(def.id)) {
         continue;
       }
       const tool = findBehavior(def, "tool");
@@ -939,6 +993,68 @@ export class SimWorld {
         return true;
       },
     );
+  }
+
+  public smashRock(cell: Cell): CommandResult {
+    if (!this.holdingTool("smash")) {
+      return this.reject(RejectReason.BadCell);
+    }
+    return this.work(
+      cell,
+      Terrain.Rock,
+      this.balance.staminaCost.smash,
+      this.balance.minuteCost.smash,
+      (tile) => {
+        tile.terrain = Terrain.Soil;
+        tile.tilled = false;
+        tile.watered = false;
+        tile.hasCrop = false;
+        tile.growth = 0;
+        tile.cropId = "";
+        tile.fruit = false;
+        tile.regrowLeft = 0;
+        tile.sprinkler = null;
+        return true;
+      },
+    );
+  }
+
+  public pickShell(cell: Cell): CommandResult {
+    if (this.isFishingValue) {
+      return this.reject(RejectReason.AlreadyFishing);
+    }
+    if (this.timeMinutesValue >= this.balance.dayMinutes) {
+      this.commitMorning();
+      return this.reject(RejectReason.DayEnded);
+    }
+    if (!this.inReach(cell)) {
+      return this.reject(RejectReason.BadCell);
+    }
+    const index = this.shellsValue.findIndex((shell) => shell.x === cell.x && shell.y === cell.y);
+    const shell = index < 0 ? undefined : this.shellsValue[index];
+    if (shell === undefined) {
+      return this.reject(RejectReason.BadCell);
+    }
+    if (this.staminaValue < this.balance.staminaCost.pickShell) {
+      return this.reject(RejectReason.NotEnoughStamina);
+    }
+    if (!this.canGive(shell.itemId, 1)) {
+      return this.reject(RejectReason.InventoryFull);
+    }
+    this.shellsValue.splice(index, 1);
+    this.give(shell.itemId, 1);
+    this.staminaValue -= this.balance.staminaCost.pickShell;
+    this.timeMinutesValue += this.balance.minuteCost.pickShell;
+    this.touch();
+    if (this.staminaValue === 0) {
+      return this.finishFaint();
+    }
+    if (this.timeMinutesValue >= this.balance.dayMinutes) {
+      return this.commitMorning()
+        ? this.done(RejectReason.DayEnded, true)
+        : this.reject(RejectReason.SaveFailed);
+    }
+    return this.done(RejectReason.None, true);
   }
 
   public refillCan(cell: Cell): CommandResult {
@@ -1468,11 +1584,14 @@ export class SimWorld {
     if (def === null || buy === null || count < 1) {
       return this.reject(RejectReason.BadCell);
     }
-    if (itemId === "axe" && !this.axeOffered) {
+    if (!this.offerAllows(itemId)) {
       return this.reject(RejectReason.BadCell);
     }
     if (!this.shopKeeps(def)) {
       return this.reject(RejectReason.NotUnlocked);
+    }
+    if (!this.canBuyMore(itemId) || (itemId === "hammer" && count > 1)) {
+      return this.reject(RejectReason.BadCell);
     }
     const tool = findBehavior(def, "tool");
     const cost = buy.price * count;
@@ -1644,6 +1763,49 @@ export class SimWorld {
     this.goldValue = Math.max(0, this.goldValue + delta);
   }
 
+  public debugSmashRock(cell: Cell): boolean {
+    const tile = this.rawTile(cell.x, cell.y);
+    if (tile?.terrain !== Terrain.Rock) {
+      return false;
+    }
+    tile.terrain = Terrain.Soil;
+    tile.tilled = false;
+    tile.watered = false;
+    tile.hasCrop = false;
+    tile.growth = 0;
+    tile.cropId = "";
+    tile.fruit = false;
+    tile.regrowLeft = 0;
+    tile.sprinkler = null;
+    this.touch();
+    return true;
+  }
+
+  public debugPlaceShell(cell: Cell, itemId: string): boolean {
+    if (this.shellsValue.length >= this.balance.shells.cap) {
+      return false;
+    }
+    if (!this.balance.shells.weights.some((entry) => entry.itemId === itemId)) {
+      return false;
+    }
+    if (!isEligibleSand(cell, this.shellsValue, this.balance.shells.spacing)) {
+      return false;
+    }
+    this.shellsValue.push({ x: cell.x, y: cell.y, itemId });
+    this.touch();
+    return true;
+  }
+
+  public debugClearShells(): void {
+    this.shellsValue = [];
+    this.touch();
+  }
+
+  public debugRefreshShells(): void {
+    this.shellsValue = refreshBeachShells(this.shellsValue, this.balance.shells, this.random01);
+    this.touch();
+  }
+
   public debugGive(item: string, count: number): boolean {
     if (count <= 0) {
       return false;
@@ -1746,6 +1908,10 @@ export class SimWorld {
 
   public debugSetRodGift(state: RodGiftState): void {
     this.rodValue = state;
+    if (state === RodGiftState.WaitSlot) {
+      this.revisionValue += 1;
+      return;
+    }
     this.touch();
   }
 
@@ -1937,6 +2103,7 @@ export class SimWorld {
       }
     }
     const after = this.capture();
+    const nextShells = refreshBeachShells(this.shellsValue, this.balance.shells, this.random01);
     const next: SaveDto = {
       ...after,
       openingStay: this.restToldValue ? false : captured.openingStay,
@@ -1957,6 +2124,8 @@ export class SimWorld {
       home: this.writeSite(this.homeSite),
       furniture: this.furniture.map((piece) => ({ ...piece })),
       shipping: merchantMorning ? [] : this.shipping.map((stack) => ({ ...stack })),
+      rocks: this.remainingRocks(),
+      shells: nextShells,
     };
 
     if (this.saveStorage !== null && !this.saveStorage.write(serializeSaveDto(next))) {
@@ -2001,7 +2170,9 @@ export class SimWorld {
     }
 
     return {
-      version: 7,
+      version: 8,
+      rocks: this.remainingRocks(),
+      shells: this.shellsValue.map((shell) => ({ ...shell })),
       day: this.dayValue,
       timeMinutes: this.timeMinutesValue,
       stamina: this.staminaValue,
@@ -2072,10 +2243,112 @@ export class SimWorld {
     this.restoreSites(dto);
     this.restoreHome(dto);
     this.shipping = (dto.shipping ?? []).map((stack) => ({ ...stack }));
+    this.restoreRocksAndShells(dto);
     this.animalSeq = this.animals.reduce((max, animal) => {
       const parsed = Number.parseInt(animal.id.replace("animal-", ""), 10);
       return Number.isFinite(parsed) ? Math.max(max, parsed + 1) : max;
     }, 1);
+  }
+
+  private remainingRocks(): Cell[] {
+    return this.rockLayout
+      .filter((cell) => this.terrainAt(cell) === Terrain.Rock)
+      .map((cell) => ({ x: cell.x, y: cell.y }));
+  }
+
+  private offerAllows(itemId: string): boolean {
+    if (itemId === "axe") {
+      return this.axeOffered;
+    }
+    const rule = this.shopOfferRules.find((entry) => entry.itemId === itemId);
+    if (rule === undefined) {
+      return true;
+    }
+    if (rule.requiresMerchant && !this.merchantPresent) {
+      return false;
+    }
+    if (this.dayValue < rule.minDay) {
+      return false;
+    }
+    return rule.minGold === null || this.goldValue >= rule.minGold;
+  }
+
+  private mapTerrain(x: number, y: number): Terrain {
+    let terrain = Terrain.Tree;
+    if (x >= 1 && x <= 26 && y >= 0 && y <= 2) terrain = Terrain.Water;
+    if (x >= 1 && x <= 26 && y >= 3 && y <= 4) terrain = Terrain.Sand;
+    if (x >= 4 && x <= 22 && y >= 5 && y <= 20) terrain = Terrain.Clearing;
+    if (x >= 8 && x <= 11 && y >= 8 && y <= 11) terrain = Terrain.Soil;
+    if ((x === 6 || x === 7) && (y === 6 || y === 7)) terrain = Terrain.Pond;
+    if (x === SimWorld.shippingCell.x && y === SimWorld.shippingCell.y) terrain = Terrain.Shipping;
+    if (x === SimWorld.tentCell.x && y === SimWorld.tentCell.y) terrain = Terrain.Tent;
+    if (x === SimWorld.fishingCell.x && y === SimWorld.fishingCell.y) terrain = Terrain.Fishing;
+    if (SimWorld.bushes.some((bush) => bush.x === x && bush.y === y)) terrain = Terrain.Bush;
+    return terrain;
+  }
+
+  private rockCellOccupied(cell: Cell): boolean {
+    if (this.reservedCells(null).some((taken) => sameCell(taken, cell))) {
+      return true;
+    }
+    const tile = this.rawTile(cell.x, cell.y);
+    if (tile === null) {
+      return true;
+    }
+    if (tile.tilled || tile.hasCrop) {
+      return true;
+    }
+    return tile.sprinkler !== null && tile.sprinkler.length > 0;
+  }
+
+  private dropOccupiedRocks(): void {
+    for (const cell of this.rockLayout) {
+      if (!this.rockCellOccupied(cell)) {
+        continue;
+      }
+      const tile = this.rawTile(cell.x, cell.y);
+      if (tile === null) {
+        continue;
+      }
+      tile.terrain = this.mapTerrain(cell.x, cell.y);
+    }
+  }
+
+  private clearRockTile(tile: Tile): void {
+    tile.terrain = Terrain.Rock;
+    tile.tilled = false;
+    tile.watered = false;
+    tile.hasCrop = false;
+    tile.growth = 0;
+    tile.cropId = "";
+    tile.fruit = false;
+    tile.regrowLeft = 0;
+    tile.sprinkler = null;
+  }
+
+  private restoreRocksAndShells(dto: SaveDto): void {
+    if (dto.version < 8) {
+      this.dropOccupiedRocks();
+      this.shellsValue = [];
+      return;
+    }
+    const still = new Set((dto.rocks ?? []).map((cell) => cellKey(cell)));
+    for (const cell of this.rockLayout) {
+      const tile = this.rawTile(cell.x, cell.y);
+      if (tile === null) {
+        continue;
+      }
+      if (still.has(cellKey(cell))) {
+        this.clearRockTile(tile);
+      } else {
+        tile.terrain = Terrain.Soil;
+      }
+    }
+    this.shellsValue = (dto.shells ?? []).map((shell) => ({
+      x: shell.x,
+      y: shell.y,
+      itemId: shell.itemId,
+    }));
   }
 
   private buildMap(): void {
@@ -2111,6 +2384,12 @@ export class SimWorld {
         tile.terrain = Terrain.Bush;
         tile.fruit = true;
         tile.fruitReadyDay = 1;
+      }
+    }
+    for (const rock of this.rockLayout) {
+      const tile = this.rawTile(rock.x, rock.y);
+      if (tile !== null) {
+        tile.terrain = Terrain.Rock;
       }
     }
   }
@@ -3406,6 +3685,22 @@ export class SimDebug {
     this.world.debugPresetAxeShop();
   }
 
+  public smashRock(cell: Cell): boolean {
+    return this.world.debugSmashRock(cell);
+  }
+
+  public placeShell(cell: Cell, itemId: string): boolean {
+    return this.world.debugPlaceShell(cell, itemId);
+  }
+
+  public clearShells(): void {
+    this.world.debugClearShells();
+  }
+
+  public refreshShells(): void {
+    this.world.debugRefreshShells();
+  }
+
   public setRestTold(value: boolean): void {
     this.world.debugSetRestTold(value);
   }
@@ -3602,6 +3897,30 @@ function parseSaveDto(raw: unknown): SaveDto {
     }
     dto.furniture = furniture;
   }
+  if (Array.isArray(raw["rocks"])) {
+    const rocks: Cell[] = [];
+    for (const entry of raw["rocks"]) {
+      if (!isRecord(entry)) {
+        continue;
+      }
+      rocks.push({ x: readInt(entry, "x"), y: readInt(entry, "y") });
+    }
+    dto.rocks = rocks;
+  }
+  if (Array.isArray(raw["shells"])) {
+    const shells: SaveShellDto[] = [];
+    for (const entry of raw["shells"]) {
+      if (!isRecord(entry)) {
+        continue;
+      }
+      shells.push({
+        x: readInt(entry, "x"),
+        y: readInt(entry, "y"),
+        itemId: readString(entry, "itemId"),
+      });
+    }
+    dto.shells = shells;
+  }
   return dto;
 }
 
@@ -3748,6 +4067,8 @@ function serializeSaveDto(dto: SaveDto): string {
       buildings: dto.buildings ?? [],
       ...(dto.home !== undefined ? { home: dto.home } : {}),
       furniture: dto.furniture ?? [],
+      rocks: dto.rocks ?? [],
+      shells: dto.shells ?? [],
     },
     null,
     2,

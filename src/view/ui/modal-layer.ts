@@ -988,8 +988,11 @@ export class ModalLayer {
     ctx.textAlign = "left";
     ctx.fillText(desc, textX, cardRect.y + 45);
 
-    const canAfford = world.gold >= price;
-    const btnLabel = `${world.text.buySeed} · ${formatText(world.text.gold, price)}`;
+    const alreadyOwned = !world.canBuyMore(def.id);
+    const canBuy = !alreadyOwned && world.gold >= price;
+    const btnLabel = alreadyOwned
+      ? world.text.prompts.owned
+      : `${world.text.buySeed} · ${formatText(world.text.gold, price)}`;
     ctx.font = uiFont(15, 600);
     const btnW = Math.max(116, Math.ceil(ctx.measureText(btnLabel).width + 28));
     const btnRect: Rect = {
@@ -1010,11 +1013,11 @@ export class ModalLayer {
       primary: true,
       hovered,
       pressed: pressedRegionId === id,
-      disabled: !canAfford,
+      disabled: !canBuy,
       fontSize: 15,
     });
 
-    if (visible && canAfford) {
+    if (visible && canBuy) {
       hits.add({
         id,
         rect: btnRect,

@@ -1,6 +1,6 @@
 # fafagame 协作规则
 
-当前实现 `docs/design/specs/2026-12-17-house-upgrade-edit-and-furniture-design.md`。没被它改写的门洞、下单工期和养殖仍以 `docs/design/specs/2026-12-17-building-door-and-construction-design.md` 为准。没被这两份改写的种植、灌溉、工具和洒水器仍以 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md` 为准。没被这两份改写的开局、星期和对话仍以 `docs/design/specs/2026-12-16-opening-pacing-and-tent-design.md` 和 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 为准。还没有写进规格的功能先不要写进玩法代码。同时仍然只能有一座住宅。
+当前实现 `docs/design/specs/2026-12-17-rocks-hammer-and-shells-design.md`。没被它改写的住宅升级、拆除搬迁与室内家具仍以 `docs/design/specs/2026-12-17-house-upgrade-edit-and-furniture-design.md` 为准。没被这两份改写的门洞、下单工期和养殖仍以 `docs/design/specs/2026-12-17-building-door-and-construction-design.md` 为准。没被这三份改写的种植、灌溉、工具和洒水器仍以 `docs/design/specs/2026-12-16-stardew-farm-and-livestock-design.md` 为准。没被这些改写的开局、星期和对话仍以 `docs/design/specs/2026-12-16-opening-pacing-and-tent-design.md` 和 `docs/design/specs/2026-12-16-dialogue-quest-blackboard-design.md` 为准。还没有写进规格的功能先不要写进玩法代码。同时仍然只能有一座住宅。
 
 ## 目录
 

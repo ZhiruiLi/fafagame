@@ -98,6 +98,24 @@ function isDebugUiTarget(target: EventTarget | null): boolean {
   return target.closest("[data-debug-panel='true']") !== null;
 }
 
+function isEditableElement(el: Element | null): boolean {
+  if (!(el instanceof HTMLElement)) {
+    return false;
+  }
+  if (el.isContentEditable) {
+    return true;
+  }
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (target instanceof Element && isEditableElement(target)) {
+    return true;
+  }
+  return isEditableElement(document.activeElement);
+}
+
 export class WebPlatform implements PlatformApi {
   public readonly mainCanvas: HTMLCanvasElement;
   public readonly saveStorage: SaveStorage = new BrowserSaveStorage();
@@ -204,7 +222,11 @@ export class WebPlatform implements PlatformApi {
 
   public subscribeInput(callbacks: InputCallbacks): () => void {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (isDebugUiTarget(event.target)) {
+      if (event.code === "F1") {
+        callbacks.onBlur();
+        return;
+      }
+      if (isDebugUiTarget(event.target) || isEditableTarget(event.target)) {
         return;
       }
       if (
@@ -264,6 +286,18 @@ export class WebPlatform implements PlatformApi {
       callbacks.onBlur();
     };
 
+    const onVisibilityChange = (): void => {
+      if (document.visibilityState === "hidden") {
+        callbacks.onBlur();
+      }
+    };
+
+    const onFocusIn = (event: FocusEvent): void => {
+      if (isDebugUiTarget(event.target) || isEditableTarget(event.target)) {
+        callbacks.onBlur();
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     this.mainCanvas.addEventListener("pointermove", onPointerMove);
@@ -273,6 +307,8 @@ export class WebPlatform implements PlatformApi {
     this.mainCanvas.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("resize", onResize);
     window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    document.addEventListener("focusin", onFocusIn);
 
     return () => {
       window.removeEventListener("keydown", onKeyDown);
@@ -284,6 +320,8 @@ export class WebPlatform implements PlatformApi {
       this.mainCanvas.removeEventListener("wheel", onWheel);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }
 

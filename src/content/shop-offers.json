@@ -1,0 +1,3 @@
+{
+  "offers": [{ "itemId": "hammer", "requiresMerchant": true, "minDay": 8 }]
+}

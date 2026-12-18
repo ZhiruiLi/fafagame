@@ -42,6 +42,7 @@ import {
 } from "../sim/index.js";
 import type { AssetCache } from "./asset-cache.js";
 import { addClayBall, addClayCapsule } from "./clay-kit.js";
+import { buildClayRock, buildClayShell } from "./rock-shell-mesh.js";
 import { boxFromCenter, resolveCircleMove, type BoxCollider2D } from "./collision.js";
 import { PALETTE } from "./palette.js";
 import { FarmerView, PropFactory, type ClipPlayer } from "./props.js";
@@ -570,6 +571,9 @@ export class IslandGame {
     }
 
     const blocking = this.ui.isBlockingWorld;
+    if (blocking) {
+      this.pressedKeys.clear();
+    }
     let moving = false;
     if (!blocking && this.fishPhase === "None") {
       moving = this.move(deltaSec);
@@ -659,7 +663,9 @@ export class IslandGame {
   }
 
   private onKeyDown(code: string, repeat: boolean): void {
-    this.pressedKeys.add(code);
+    if (!this.ui.isBlockingWorld) {
+      this.pressedKeys.add(code);
+    }
     if (!this.playing || this.simWorld === null || repeat) {
       if (this.ui.welcome.isOpen && code === "Escape" && !repeat) {
         this.ui.handleEscape();
@@ -957,10 +963,16 @@ export class IslandGame {
     const mouseCell = this.tryMouseCell();
     let target: Cell;
     if (fromKeyboard) {
-      target =
+      const aimed =
         mouseCell !== null && inReach(playerCell, mouseCell)
           ? mouseCell
           : this.facingCell(playerCell);
+      target =
+        this.simWorld.shellAt(playerCell) !== null &&
+        this.simWorld.shellAt(aimed) === null &&
+        mouseCell === null
+          ? playerCell
+          : aimed;
     } else {
       if (mouseCell === null) return;
       if (!inReach(playerCell, mouseCell)) {
@@ -997,6 +1009,30 @@ export class IslandGame {
     }
 
     const terrain = world.terrainAt(cell);
+    if (world.shellAt(cell) !== null) {
+      this.triggerSwing();
+      const picked = world.pickShell(cell);
+      if (picked.ok) {
+        this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sand, 6);
+        this.checkRollover(prevDay, picked);
+      } else {
+        this.showFailure(picked.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Rock) {
+      this.triggerSwing();
+      const smashed = world.smashRock(cell);
+      if (smashed.ok) {
+        this.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.35, 0)), PALETTE.dirt, 8);
+        this.checkRollover(prevDay, smashed);
+      } else {
+        this.showFailure(smashed.reason);
+      }
+      return;
+    }
+
     if (terrain === Terrain.Bush) {
       this.triggerSwing();
       if (!world.fruitReady(cell)) {
@@ -1907,8 +1943,11 @@ export class IslandGame {
         break;
       case RejectReason.MissingSeed:
       case RejectReason.MissingItem:
+        this.ui.hud.cue(HudCue.Hotbar, true, false, this.lastClockSec);
+        break;
       case RejectReason.InventoryFull:
         this.ui.hud.cue(HudCue.Hotbar, true, false, this.lastClockSec);
+        this.ui.toasts.push(this.simWorld.describe(reason), IconKind.Alert, UI_COLORS.berry);
         break;
       case RejectReason.SaveFailed:
         this.ui.toasts.push(this.simWorld.text.saveFailed, IconKind.Alert, UI_COLORS.berry);
@@ -2083,7 +2122,7 @@ export class IslandGame {
       });
     }
 
-    if (blocking || this.fishPhase !== "None") {
+    if (blocking || this.fishPhase !== "None" || this.placement !== null || this.editMode) {
       this.selectionFrame.visible = false;
       return;
     }
@@ -2186,6 +2225,9 @@ export class IslandGame {
     if (sameCell(cell, SimWorld.tentCell) || sameCell(cell, SimWorld.fishingCell)) {
       return true;
     }
+    if (this.simWorld.shellAt(cell) !== null || this.simWorld.terrainAt(cell) === Terrain.Rock) {
+      return true;
+    }
     const t = this.simWorld.terrainAt(cell);
     return (
       t === Terrain.Soil ||
@@ -2223,7 +2265,24 @@ export class IslandGame {
       return { text: p.talkMerchant, actionable: true, icon: IconKind.Merchant };
     }
 
+    const shellId = world.shellAt(cell);
+    if (shellId !== null) {
+      return {
+        text: p.pickShell,
+        actionable: true,
+        icon: resolveItemIcon(world.catalog.find(shellId)?.icon),
+      };
+    }
+
     const terrain = world.terrainAt(cell);
+    if (terrain === Terrain.Rock) {
+      const heldIcon = resolveItemIcon(world.heldDef?.icon);
+      if (this.heldAction() === "smash") {
+        return { text: p.smash, actionable: true, icon: heldIcon };
+      }
+      return { text: p.smash, actionable: false, icon: heldIcon };
+    }
+
     if (terrain === Terrain.Bush) {
       if (world.fruitReady(cell)) {
         return { text: p.forage, actionable: true, icon: IconKind.Fruit };
@@ -2534,6 +2593,21 @@ export class IslandGame {
     this.merchantShown = world.merchantPresent;
 
     this.dynamicGroup.clear();
+    this.buildBlockers();
+
+    for (const rock of world.rockCells()) {
+      const center = cellCenter(rock);
+      const pile = buildClayRock(rock.x, rock.y);
+      pile.position.copy(center);
+      this.dynamicGroup.add(pile);
+    }
+
+    for (const shell of world.beachShells) {
+      const center = cellCenter(shell);
+      const prop = buildClayShell(shell.itemId, shell.x, shell.y);
+      prop.position.copy(center);
+      this.dynamicGroup.add(prop);
+    }
 
     for (let x = 0; x < SimWorld.width; x += 1) {
       for (let y = 0; y < SimWorld.height; y += 1) {
@@ -2646,12 +2720,20 @@ export class IslandGame {
     pier.position.copy(cellCenter(SimWorld.fishingCell));
     this.outdoors.add(pier);
 
+    const sandTint = new Color("#EAD9BC");
     for (let i = 0; i < 7; i += 1) {
       const shell = this.props.model("envBeachDeco");
       shell.position.copy(cellCenter({ x: 3 + i * 2, y: i % 2 === 0 ? 3 : 4 }));
       shell.rotation.set(0, i * 2.4, 0);
-      const scale = 0.7 + (i % 3) * 0.15;
+      const scale = 0.44 + (i % 3) * 0.08;
       shell.scale.set(scale, scale, scale);
+      shell.traverse((obj) => {
+        if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+          const mat = obj.material.clone();
+          mat.color.lerp(sandTint, 0.72);
+          obj.material = mat;
+        }
+      });
       this.outdoors.add(shell);
     }
   }

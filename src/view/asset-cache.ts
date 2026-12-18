@@ -2,6 +2,7 @@ import { Group, Mesh, type AnimationClip, type Object3D, type Texture } from "th
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { PlatformApi } from "../platform/platform-api.js";
+import { createFallbackItemIcon, type OptionalItemIconKey } from "./ui/fallback-icons.js";
 
 const MODEL_FILES = {
   charFarmer: "assets/models/characters/char-farmer.glb",
@@ -118,8 +119,13 @@ const UI_IMAGE_FILES = {
   staminaFrame: "assets/ui/panels/ui-stamina-frame.png",
 } as const;
 
+const OPTIONAL_ITEM_ICON_FILES: Record<OptionalItemIconKey, string> = {
+  iconAxe: "assets/icons/items/icon-item-axe.png",
+};
+
 export type ItemImageKey = `item-${string}`;
-export type UiImageKey = keyof typeof UI_IMAGE_FILES | ItemImageKey;
+export type UiImageKey = keyof typeof UI_IMAGE_FILES | OptionalItemIconKey | ItemImageKey;
+export type UiImageSource = HTMLImageElement | HTMLCanvasElement;
 
 export function isItemImageKey(name: string): name is ItemImageKey {
   return /^item-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name);
@@ -137,14 +143,14 @@ function enableShadows(root: Object3D): void {
 export class AssetCache {
   private readonly platform: PlatformApi;
   private readonly models: ReadonlyMap<ModelKey, GLTF>;
-  private readonly images: Map<UiImageKey, HTMLImageElement>;
+  private readonly images: Map<UiImageKey, UiImageSource>;
   private readonly cropStages = new Map<string, Group | Promise<Group>>();
   public readonly groundTexture: Texture;
 
   private constructor(
     platform: PlatformApi,
     models: ReadonlyMap<ModelKey, GLTF>,
-    images: Map<UiImageKey, HTMLImageElement>,
+    images: Map<UiImageKey, UiImageSource>,
     groundTexture: Texture,
   ) {
     this.platform = platform;
@@ -169,12 +175,28 @@ export class AssetCache {
       }),
     );
 
+    const optionalEntries = await Promise.all(
+      (Object.keys(OPTIONAL_ITEM_ICON_FILES) as OptionalItemIconKey[]).map(async (key) => {
+        try {
+          const img = await platform.loadImage(OPTIONAL_ITEM_ICON_FILES[key]);
+          return [key, img] as const;
+        } catch {
+          return [key, createFallbackItemIcon(platform, key)] as const;
+        }
+      }),
+    );
+
     const groundTexture = await platform.loadTexture(
       "assets/textures/environment/tex-island-ground.png",
       true,
     );
 
-    return new AssetCache(platform, new Map(modelEntries), new Map(imageEntries), groundTexture);
+    return new AssetCache(
+      platform,
+      new Map(modelEntries),
+      new Map<UiImageKey, UiImageSource>([...imageEntries, ...optionalEntries]),
+      groundTexture,
+    );
   }
 
   public cloneModel(key: ModelKey, skinned = false): Object3D {
@@ -193,7 +215,7 @@ export class AssetCache {
     return gltf.animations;
   }
 
-  public getImage(key: UiImageKey): HTMLImageElement {
+  public getImage(key: UiImageKey): UiImageSource {
     const image = this.images.get(key);
     if (image === undefined && isItemImageKey(key)) {
       // The HUD redraws every frame. Only request an item when it first appears.

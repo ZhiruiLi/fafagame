@@ -92,6 +92,7 @@
     "shopBuyHeader": "购入补给",
     "shopSellHeader": "收购岛产",
     "ownedCount": "持有 {0}",
+    "owned": "已拥有",
     "unitPrice": "单价 {0} 金",
     "fruitDesc": "酸甜野果 · 吃掉恢复 +{0} 体力，或售出 {1} 金",
     "fishDesc": "鲜美海鱼 · 吃掉恢复 +{0} 体力，或售出 {1} 金",
@@ -125,7 +126,9 @@
     "refill": "在池塘把水壶灌满",
     "tend": "照料禽畜并收取产物",
     "ship": "放入出货箱，商人日清晨结账",
-    "place": "放置"
+    "place": "放置",
+    "smash": "砸开石块",
+    "pickShell": "捡贝壳"
   },
   "reasons": {
     "notEnoughStamina": "体力不够，吃点食物或回帐篷睡觉。",

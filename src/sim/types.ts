@@ -34,6 +34,7 @@ export enum Terrain {
   Coop = "Coop",
   Barn = "Barn",
   Shipping = "Shipping",
+  Rock = "Rock",
 }
 
 export type ItemQuality = "normal" | "silver" | "gold" | "iridium";
@@ -143,6 +144,14 @@ export interface SaveDto {
   buildings?: readonly SaveBuildingDto[];
   home?: SaveBuildingDto;
   furniture?: readonly SaveFurnitureDto[];
+  rocks?: readonly Cell[];
+  shells?: readonly SaveShellDto[];
+}
+
+export interface SaveShellDto {
+  readonly x: number;
+  readonly y: number;
+  readonly itemId: string;
 }
 
 export interface SaveFurnitureDto {

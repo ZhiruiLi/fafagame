@@ -22,6 +22,7 @@ export class DebugPanel {
   private readonly itemButtonsHost: HTMLDivElement;
   private readonly satchelButtonsHost: HTMLDivElement;
   private readonly guideMetaLine: HTMLDivElement;
+  private readonly rockLine: HTMLDivElement;
   private readonly openingCheckbox: HTMLInputElement;
   private readonly tillCheckbox: HTMLInputElement;
   private readonly plantCheckbox: HTMLInputElement;
@@ -44,6 +45,7 @@ export class DebugPanel {
     this.onPlaceBuilding = onPlaceBuilding;
 
     this.root = document.createElement("div");
+    this.root.dataset["debugPanel"] = "true";
     this.root.dataset["debugPanel"] = "true";
     Object.assign(this.root.style, {
       position: "fixed",
@@ -244,6 +246,69 @@ export class DebugPanel {
       }),
     );
 
+    const rockTitle = document.createElement("div");
+    rockTitle.textContent = "石块与贝壳";
+    rockTitle.style.color = "#CBBBA7";
+    rockTitle.style.fontWeight = "600";
+    rockTitle.style.margin = "8px 0 6px";
+    this.rockLine = document.createElement("div");
+    this.rockLine.style.whiteSpace = "pre-wrap";
+    this.rockLine.style.marginBottom = "6px";
+
+    const rockX = document.createElement("input");
+    rockX.type = "number";
+    rockX.value = "19";
+    rockX.style.width = "48px";
+    const rockY = document.createElement("input");
+    rockY.type = "number";
+    rockY.value = "19";
+    rockY.style.width = "48px";
+    const readCell = (): { x: number; y: number } => ({
+      x: Number.parseInt(rockX.value, 10),
+      y: Number.parseInt(rockY.value, 10),
+    });
+    const rockRow = this.makeRow();
+    rockRow.append(rockX, rockY);
+    rockRow.append(
+      this.makeButton("发锤子", () => {
+        this.getWorld()?.debug.giveItem("hammer", 1);
+      }),
+      this.makeButton("扇贝", () => {
+        this.getWorld()?.debug.giveItem("shell_scallop", 1);
+      }),
+      this.makeButton("螺贝", () => {
+        this.getWorld()?.debug.giveItem("shell_spiral", 1);
+      }),
+      this.makeButton("珠母贝", () => {
+        this.getWorld()?.debug.giveItem("shell_pearl", 1);
+      }),
+    );
+    const rockRowB = this.makeRow();
+    rockRowB.append(
+      this.makeButton("砸开该格", () => {
+        const cell = readCell();
+        this.getWorld()?.debug.smashRock(cell);
+      }),
+      this.makeButton("放扇贝", () => {
+        const cell = readCell();
+        this.getWorld()?.debug.placeShell(cell, "shell_scallop");
+      }),
+      this.makeButton("放螺贝", () => {
+        const cell = readCell();
+        this.getWorld()?.debug.placeShell(cell, "shell_spiral");
+      }),
+      this.makeButton("放珠母贝", () => {
+        const cell = readCell();
+        this.getWorld()?.debug.placeShell(cell, "shell_pearl");
+      }),
+      this.makeButton("清空贝壳", () => {
+        this.getWorld()?.debug.clearShells();
+      }),
+      this.makeButton("刷新贝壳", () => {
+        this.getWorld()?.debug.refreshShells();
+      }),
+    );
+
     this.root.append(
       row1,
       this.livestockButtonsHost,
@@ -260,6 +325,10 @@ export class DebugPanel {
       guideRowC,
       guideRowD,
       guideBtns,
+      rockTitle,
+      this.rockLine,
+      rockRow,
+      rockRowB,
     );
     container.appendChild(this.root);
 
@@ -292,9 +361,15 @@ export class DebugPanel {
           this.refresh();
         }, 120);
       }
-    } else if (this.timerHandle !== 0) {
-      window.clearInterval(this.timerHandle);
-      this.timerHandle = 0;
+    } else {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && this.root.contains(active)) {
+        active.blur();
+      }
+      if (this.timerHandle !== 0) {
+        window.clearInterval(this.timerHandle);
+        this.timerHandle = 0;
+      }
     }
   }
 
@@ -389,6 +464,19 @@ export class DebugPanel {
     const axeText = world.axeOffered ? "斧头：上架" : "斧头：未上架";
     const dateText = world.dateVisible ? "日期：显示" : "日期：隐藏";
     this.guideMetaLine.textContent = `${axeText} | ${dateText} | 星期：${world.weekdayLabel}`;
+    const rocks = world
+      .rockCells()
+      .map((cell) => `${cell.x},${cell.y}`)
+      .join(" ");
+    const opened = world
+      .smashedRockCells()
+      .map((cell) => `${cell.x},${cell.y}`)
+      .join(" ");
+    const shells = world.beachShells
+      .map((shell) => `${shell.itemId}@${shell.x},${shell.y}`)
+      .join(" ");
+    const hammer = world.hammerOffered ? "锤子：上架" : "锤子：未上架";
+    this.rockLine.textContent = `${hammer}\n石块 ${String(world.rockCells().length)}：${rocks}\n已砸开：${opened}\n贝壳：${shells}\n合格沙滩 ${String(world.eligibleSandCount())}`;
   }
 
   private makeRow(): HTMLDivElement {
