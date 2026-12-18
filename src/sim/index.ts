@@ -64,7 +64,8 @@ export {
   type InteriorGrid,
   type PlacedFurniture,
 } from "./interiors.js";
-export { SimDebug, SimWorld, createContentBundle, type ContentBundle } from "./sim-world.js";
+export { SimDebug } from "./sim-debug.js";
+export { SimWorld, createContentBundle, type ContentBundle } from "./sim-world.js";
 export {
   CommandResult,
   RejectReason,
