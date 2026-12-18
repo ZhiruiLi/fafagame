@@ -1,0 +1,1172 @@
+import { Box3, Vector3, type Object3D, type OrthographicCamera } from "three";
+import type { PlatformApi, SmokeMode } from "../platform/platform-api.js";
+import {
+  RejectReason,
+  RodGiftState,
+  SimWorld,
+  Terrain,
+  findBehavior,
+  floorExists,
+  footprintCells,
+  sameCell,
+  wallSide,
+  type BuildingKind,
+  type Cell,
+  type CommandResult,
+  type ContentBundle,
+  type FurniturePlane,
+} from "../sim/index.js";
+import type { AreaDirector } from "./area-director.js";
+import type { FishingHooks, FxAndFishing } from "./fx-and-fishing.js";
+import { PALETTE } from "./palette.js";
+import { TentInterior } from "./tent-interior.js";
+import { HudCue, type HudCallbacks } from "./ui/hud-view.js";
+import type { ModalCallbacks } from "./ui/modal-layer.js";
+import { IconKind } from "./ui/ui-icon.js";
+import type { UiRoot } from "./ui/ui-root.js";
+import { UI_COLORS } from "./ui/ui-theme.js";
+import {
+  cellCenter,
+  facingCell,
+  fishBobberHome,
+  inReach,
+  interiorGridPoint,
+  raycastPointerCell,
+  worldToCell,
+  yawTowardCell,
+} from "./world-coords.js";
+import type { PlacementMode } from "./world-indicators.js";
+
+export interface InteractionContext {
+  readonly platform: PlatformApi;
+  readonly content: ContentBundle;
+  readonly camera: OrthographicCamera;
+  readonly playerNode: Object3D;
+  readonly areas: AreaDirector;
+  readonly fx: FxAndFishing;
+  readonly getUi: () => UiRoot;
+  readonly getWorld: () => SimWorld | null;
+  readonly isPlaying: () => boolean;
+  readonly getNowSec: () => number;
+  readonly showHeldTool: () => void;
+  readonly playFarmerAction: (name: string) => void;
+  readonly syncPoseToSim: () => void;
+  readonly followCamera: () => void;
+  readonly beginWake: (firstFaint: boolean) => void;
+}
+
+export class InteractionRouter {
+  public readonly pressedKeys = new Set<string>();
+
+  private readonly ctx: InteractionContext;
+
+  private placementState: PlacementMode | null = null;
+  private editModeState = false;
+  private mouseActiveState = false;
+  private pointerVpX = -9999;
+  private pointerVpY = -9999;
+
+  private autoDialogueId: string | null = null;
+  private merchantTalkId: string | null = null;
+  private openShopAfterDialogue = false;
+
+  constructor(ctx: InteractionContext) {
+    this.ctx = ctx;
+  }
+
+  public get placement(): PlacementMode | null {
+    return this.placementState;
+  }
+
+  public get editMode(): boolean {
+    return this.editModeState;
+  }
+
+  public get mouseActive(): boolean {
+    return this.mouseActiveState;
+  }
+
+  public createHudCallbacks(): HudCallbacks {
+    return {
+      onSelectSlot: (slot) => {
+        this.selectSlot(slot);
+      },
+      onQuickUseSlot: (slot) => {
+        this.onHotbarQuickUse(slot);
+      },
+      onHandSlotClicked: () => {
+        this.onHandSlotClicked();
+      },
+      onBagRequested: () => {
+        const world = this.ctx.getWorld();
+        if (world !== null) {
+          this.ctx.getUi().toggleBag(world);
+        }
+      },
+    };
+  }
+
+  public createModalCallbacks(): ModalCallbacks {
+    return {
+      onSelectSlot: (slot) => {
+        this.selectSlot(slot);
+      },
+      onMoveSlot: (from, to) => {
+        this.onMoveSlot(from, to);
+      },
+      onMoveOne: (from, to) => {
+        this.onMoveOne(from, to);
+      },
+      onQuickMove: (slot) => {
+        this.onQuickMove(slot);
+      },
+      onSortBag: () => {
+        this.onSortBag();
+      },
+      onEatSlot: (slot) => {
+        this.onEatSlot(slot);
+      },
+      onEquipPackSlot: (slot) => {
+        this.onEquipPackSlot(slot);
+      },
+      onUnequipPack: () => {
+        this.onUnequipPack();
+      },
+      onBuy: (itemId) => {
+        this.onBuyItem(itemId);
+      },
+      onSell: (itemId, count) => {
+        this.onSellItem(itemId, count);
+      },
+      onBuild: (kind) => {
+        const ui = this.ctx.getUi();
+        ui.modals.close();
+        this.editModeState = false;
+        ui.modals.setEditChrome(null);
+        this.placementState = { kind, relocateId: null, debug: false, intent: "order" };
+      },
+      onCancelBuild: (id) => {
+        const result = this.ctx.getWorld()?.cancelBuilding(id);
+        if (result !== undefined && !result.ok) {
+          this.showFailure(result.reason);
+        }
+      },
+      onMoveBuild: (id) => {
+        const site = this.ctx.getWorld()?.buildings.find((entry) => entry.id === id);
+        if (site === undefined) {
+          return;
+        }
+        this.ctx.getUi().modals.close();
+        this.placementState = { kind: site.kind, relocateId: id, debug: false, intent: "order" };
+      },
+      onUpgradeHouse: () => {
+        const ui = this.ctx.getUi();
+        ui.modals.close();
+        this.editModeState = false;
+        ui.modals.setEditChrome(null);
+        this.placementState = { kind: "house", relocateId: null, debug: false, intent: "upgrade" };
+      },
+      onEditBuildings: () => {
+        const ui = this.ctx.getUi();
+        ui.modals.close();
+        this.placementState = null;
+        this.editModeState = true;
+        ui.modals.setEditChrome(null);
+      },
+      onDemolish: (id) => {
+        const result = this.ctx.getWorld()?.beginDemolish(id);
+        if (result !== undefined && !result.ok) {
+          this.showFailure(result.reason);
+          return;
+        }
+        this.ctx.getUi().modals.setEditChrome(null);
+      },
+      onRelocate: (id) => {
+        const world = this.ctx.getWorld();
+        if (world === null) {
+          return;
+        }
+        const kind =
+          id === world.home.id
+            ? world.home.kind
+            : world.buildings.find((site) => site.id === id)?.kind;
+        if (kind === undefined) {
+          return;
+        }
+        this.ctx.getUi().modals.setEditChrome(null);
+        this.editModeState = false;
+        this.placementState = { kind, relocateId: id, debug: false, intent: "edit" };
+      },
+    };
+  }
+
+  public createFishingHooks(): FishingHooks {
+    return {
+      setBanner: (text, bite, keyHint) => {
+        this.ctx.getUi().hud.setFishBanner(text, bite, keyHint);
+      },
+      playAction: (name) => {
+        this.ctx.playFarmerAction(name);
+      },
+      showFailure: (reason) => {
+        this.showFailure(reason);
+      },
+    };
+  }
+
+  public startDebugPlacement(kind: BuildingKind): void {
+    this.editModeState = false;
+    this.ctx.getUi().modals.setEditChrome(null);
+    this.placementState = {
+      kind,
+      relocateId: null,
+      debug: true,
+      intent: kind === "house" ? "upgrade" : "order",
+    };
+  }
+
+  public onKeyDown(code: string, repeat: boolean): void {
+    const ui = this.ctx.getUi();
+    if (!ui.isBlockingWorld) {
+      this.pressedKeys.add(code);
+    }
+    const world = this.ctx.getWorld();
+    if (!this.ctx.isPlaying() || world === null || repeat) {
+      if (ui.welcome.isOpen && code === "Escape" && !repeat) {
+        ui.handleEscape();
+      }
+      return;
+    }
+
+    if (code === "Escape") {
+      if (this.placementState !== null) {
+        this.placementState = null;
+        return;
+      }
+      ui.handleEscape();
+      return;
+    }
+    if (code === "KeyI" && !ui.isDialogueOpen) {
+      ui.toggleBag(world);
+      return;
+    }
+    if ((code === "Space" || code === "Enter") && ui.isDialogueOpen) {
+      ui.advanceDialogue();
+      return;
+    }
+    if (code === "Space" && !ui.isBlockingWorld) {
+      this.use(true);
+      return;
+    }
+    if (!ui.isBlockingWorld && code.startsWith("Digit")) {
+      const digit = Number.parseInt(code.slice(5), 10);
+      if (digit >= 1 && digit <= 9) {
+        this.selectSlot(digit - 1);
+      }
+    }
+  }
+
+  public onKeyUp(code: string): void {
+    this.pressedKeys.delete(code);
+  }
+
+  public onPointerMove(x: number, y: number): void {
+    this.mouseActiveState = true;
+    this.pointerVpX = x;
+    this.pointerVpY = y;
+    this.ctx.getUi().onPointerMove(x, y);
+  }
+
+  public onPointerDown(x: number, y: number, button: number, shiftKey: boolean): void {
+    const ui = this.ctx.getUi();
+    this.mouseActiveState = true;
+    this.pointerVpX = x;
+    this.pointerVpY = y;
+    const consumed = ui.onPointerDown(x, y, button, shiftKey);
+    if (!consumed && this.ctx.isPlaying() && !ui.isBlockingWorld && this.placementState !== null) {
+      if (button === 2) {
+        this.placementState = null;
+      } else if (button === 0) {
+        this.confirmPlacement();
+      }
+    } else if (!consumed && this.ctx.isPlaying() && !ui.isBlockingWorld && this.editModeState) {
+      if (button === 2) {
+        this.editModeState = false;
+        ui.modals.setEditChrome(null);
+      } else if (button === 0) {
+        this.pickEditTarget();
+      }
+    } else if (!consumed && button === 0 && this.ctx.isPlaying() && !ui.isBlockingWorld) {
+      this.use(false);
+    }
+  }
+
+  public onPointerUp(): void {
+    this.ctx.getUi().onPointerUp();
+  }
+
+  public onWheel(deltaY: number): void {
+    const ui = this.ctx.getUi();
+    if (ui.onWheel(deltaY)) {
+      return;
+    }
+    const world = this.ctx.getWorld();
+    if (this.ctx.isPlaying() && !ui.isBlockingWorld && world !== null) {
+      if (deltaY < 0) {
+        this.selectSlot(world.selectedSlot - 1);
+      } else if (deltaY > 0) {
+        this.selectSlot(world.selectedSlot + 1);
+      }
+    }
+  }
+
+  public onBlur(): void {
+    this.pressedKeys.clear();
+    this.ctx.getUi().onPointerUp();
+  }
+
+  public tryMouseCell(): Cell | null {
+    const metrics = this.ctx.platform.getViewportMetrics();
+    return raycastPointerCell(
+      this.pointerVpX,
+      this.pointerVpY,
+      metrics.width,
+      metrics.height,
+      this.ctx.camera,
+    );
+  }
+
+  public updateMouseReachAfterMove(): void {
+    const hovered = this.tryMouseCell();
+    if (hovered !== null && !inReach(this.playerCell(), hovered)) {
+      this.mouseActiveState = false;
+    }
+  }
+
+  public selectSlot(slot: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) {
+      return;
+    }
+    const count = Math.max(1, world.hotbarSlots);
+    const index = ((slot % count) + count) % count;
+    world.selectSlot(index);
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  public presentAutoDialogue(): void {
+    const world = this.ctx.getWorld();
+    const ui = this.ctx.getUi();
+    if (world === null || ui.isDialogueOpen || this.ctx.fx.isFishing) {
+      return;
+    }
+    const auto = world.takeAutoDialogue();
+    if (auto === null) {
+      return;
+    }
+    this.autoDialogueId = auto.id;
+    this.openShopAfterDialogue = false;
+    ui.startDialogue(world.text.prompts.merchantName, auto.lines, world.text.continue);
+  }
+
+  public onDialogueFinished(): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+
+    if (this.autoDialogueId !== null) {
+      const id = this.autoDialogueId;
+      this.autoDialogueId = null;
+      world.completeAutoDialogue(id);
+      this.presentAutoDialogue();
+      return;
+    }
+
+    if (this.merchantTalkId !== null) {
+      const id = this.merchantTalkId;
+      this.merchantTalkId = null;
+      world.completeMerchantTalk(id);
+    }
+
+    if (this.openShopAfterDialogue && world.merchantPresent) {
+      this.ctx.getUi().openShop(world);
+    }
+    this.openShopAfterDialogue = false;
+  }
+
+  public showFailure(reason: RejectReason): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const ui = this.ctx.getUi();
+    const nowSec = this.ctx.getNowSec();
+    switch (reason) {
+      case RejectReason.NotEnoughStamina:
+        ui.hud.cue(HudCue.Stamina, true, false, nowSec);
+        break;
+      case RejectReason.NotEnoughGold:
+        ui.hud.cue(HudCue.Gold, true, false, nowSec);
+        break;
+      case RejectReason.MissingSeed:
+      case RejectReason.MissingItem:
+        ui.hud.cue(HudCue.Hotbar, true, false, nowSec);
+        break;
+      case RejectReason.InventoryFull:
+        ui.hud.cue(HudCue.Hotbar, true, false, nowSec);
+        ui.toasts.push(world.describe(reason), IconKind.Alert, UI_COLORS.berry);
+        break;
+      case RejectReason.SaveFailed:
+        ui.toasts.push(world.text.saveFailed, IconKind.Alert, UI_COLORS.berry);
+        break;
+      case RejectReason.None:
+      case RejectReason.BadCell:
+      case RejectReason.NoCrop:
+      case RejectReason.NotMature:
+      case RejectReason.MerchantAbsent:
+      case RejectReason.AlreadyFishing:
+      case RejectReason.DayEnded:
+        break;
+      case RejectReason.EmptyCan:
+      case RejectReason.OutOfSeason:
+      case RejectReason.BuildingFull:
+      case RejectReason.NotUnlocked:
+      case RejectReason.IllegalSite:
+      case RejectReason.UnderConstruction:
+        ui.toasts.push(world.describe(reason), IconKind.Alert, UI_COLORS.berry);
+        break;
+    }
+  }
+
+  public runSmokeStep(smokeMode: SmokeMode, frames: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const ui = this.ctx.getUi();
+
+    if (
+      smokeMode !== "dialogue" &&
+      this.autoDialogueId !== null &&
+      ui.isDialogueOpen &&
+      frames <= 4
+    ) {
+      ui.advanceDialogue();
+      return;
+    }
+
+    if (smokeMode === "shop") {
+      if (frames === 6) {
+        world.debug.completeQuest();
+        world.debug.setRodGift(RodGiftState.Delivered);
+        world.debug.setRestTold(true);
+        this.ctx.playerNode.position.copy(cellCenter({ x: 12, y: 4 }));
+        this.ctx.syncPoseToSim();
+        world.debug.giveItem("fruit", 2);
+        world.debug.giveItem("taro", 1);
+        world.debug.addGold(30);
+        this.performOnCell({ x: 12, y: 4 }, SimWorld.boatCell);
+      } else if (frames === 7) {
+        ui.advanceDialogue();
+      }
+    } else if (smokeMode === "farmActions") {
+      if (frames === 8) {
+        ui.handleEscape();
+        this.ctx.playerNode.position.copy(cellCenter({ x: 9, y: 7 }));
+        this.ctx.playerNode.rotation.set(0, Math.PI, 0);
+        this.ctx.syncPoseToSim();
+        this.ctx.followCamera();
+        this.selectSlot(0);
+        this.performOnCell({ x: 9, y: 7 }, { x: 9, y: 8 });
+        this.selectSlot(this.slotHolding("taro_seed"));
+        this.performOnCell({ x: 9, y: 7 }, { x: 9, y: 8 });
+        this.performOnCell({ x: 9, y: 7 }, { x: 10, y: 8 });
+      } else if (frames === 14) {
+        this.selectSlot(this.slotHolding("watering_can"));
+        this.performOnCell({ x: 9, y: 7 }, { x: 9, y: 8 });
+        this.selectSlot(0);
+        this.faceCell({ x: 10, y: 8 });
+      }
+    } else if (smokeMode === "bag" && frames === 6) {
+      world.debug.giveItem("fruit", 2);
+      world.debug.giveItem("satchel", 1);
+      this.selectSlot(this.slotHolding("taro_seed"));
+      ui.toggleBag(world);
+    } else if (smokeMode === "bagExpanded" && frames === 6) {
+      world.debug.giveItem("satchel", 1);
+      world.debug.equipPack("satchel");
+      world.debug.giveItem("fruit", 2);
+      world.debug.giveItem("fish", 1);
+      world.debug.giveItem("taro", 3);
+      world.quickMoveSlot(this.slotHolding("taro_seed"));
+      this.selectSlot(this.slotHolding("watering_can"));
+      ui.toggleBag(world);
+    }
+  }
+
+  private onHandSlotClicked(): void {
+    const world = this.ctx.getWorld();
+    if (world === null) {
+      return;
+    }
+    if (world.heldStack !== null) {
+      for (let i = 0; i < world.hotbarSlots; i += 1) {
+        if (world.bag.slot(i) === null) {
+          this.selectSlot(i);
+          return;
+        }
+      }
+      return;
+    }
+    for (let i = 0; i < world.hotbarSlots; i += 1) {
+      if (world.bag.slot(i) !== null) {
+        this.selectSlot(i);
+        return;
+      }
+    }
+  }
+
+  private onHotbarQuickUse(slot: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) {
+      return;
+    }
+    this.selectSlot(slot);
+    const stack = world.bag.slot(slot);
+    if (stack === null) {
+      return;
+    }
+    const def = world.catalog.find(stack.id);
+    if (def === null) {
+      return;
+    }
+    if (findBehavior(def, "food") !== null) {
+      if (world.stamina >= world.staminaMax) {
+        this.ctx.getUi().hud.cue(HudCue.Stamina, false, true, this.ctx.getNowSec());
+        return;
+      }
+      this.onEatSlot(slot);
+      return;
+    }
+    if (findBehavior(def, "backpack") !== null) {
+      this.onEquipPackSlot(slot);
+    }
+  }
+
+  private onMoveSlot(from: number, to: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    world.moveSlot(from, to);
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onMoveOne(from: number, to: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    world.moveOneFromSlot(from, to);
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onQuickMove(slot: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    world.quickMoveSlot(slot);
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onSortBag(): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    world.sortBag();
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onEquipPackSlot(slot: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.equipPackSlot(slot);
+    if (!res.ok) {
+      this.showFailure(res.reason);
+      this.ctx.getUi().modals.cuePackSlotDenied(this.ctx.getNowSec());
+    }
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onUnequipPack(): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.unequipPack();
+    if (!res.ok) {
+      this.showFailure(res.reason);
+      const ui = this.ctx.getUi();
+      ui.modals.cuePackSlotDenied(this.ctx.getNowSec());
+      if (res.reason === RejectReason.InventoryFull) {
+        ui.toasts.push(world.text.prompts.packUnequipBlocked, IconKind.Bag, UI_COLORS.berry);
+      }
+    }
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onBuyItem(itemId: string): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.buy(itemId, 1);
+    if (!res.ok) {
+      this.showFailure(res.reason);
+    }
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onSellItem(itemId: string, count: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.sell(itemId, count);
+    if (!res.ok) {
+      this.showFailure(res.reason);
+    }
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private onEatSlot(slot: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const res = world.eatSlot(slot);
+    if (res.ok) {
+      const origin = this.ctx.playerNode.position.clone().add(new Vector3(0, 0.8, 0));
+      this.ctx.fx.spawnBurst(origin, PALETTE.leafLight, 6);
+    } else {
+      this.showFailure(res.reason);
+    }
+    this.ctx.getUi().modals.refreshActive(world);
+  }
+
+  private heldAction(): string {
+    const world = this.ctx.getWorld();
+    if (world === null) return "";
+    const stack = world.bag.slot(world.selectedSlot);
+    if (stack === null) return "";
+    const def = world.catalog.find(stack.id);
+    if (def === null) return "";
+    return findBehavior(def, "tool")?.action ?? "";
+  }
+
+  private holdingSeed(): boolean {
+    const world = this.ctx.getWorld();
+    if (world === null) return false;
+    const stack = world.bag.slot(world.selectedSlot);
+    if (stack === null) return false;
+    const def = world.catalog.find(stack.id);
+    return def !== null && findBehavior(def, "seed") !== null;
+  }
+
+  private use(fromKeyboard: boolean): void {
+    const world = this.ctx.getWorld();
+    if (this.ctx.getUi().isBlockingWorld || world === null) {
+      return;
+    }
+    if (this.ctx.fx.isBite) {
+      this.ctx.fx.finishFish(world, true, this.createFishingHooks());
+      return;
+    }
+    if (this.ctx.fx.isFishing) {
+      return;
+    }
+    if (!this.ctx.fx.isShadeIdle) {
+      return;
+    }
+    if (world.indoors) {
+      this.useInside();
+      return;
+    }
+
+    const playerCell = this.playerCell();
+    const mouseCell = this.tryMouseCell();
+    let target: Cell;
+    if (fromKeyboard) {
+      const aimed =
+        mouseCell !== null && inReach(playerCell, mouseCell)
+          ? mouseCell
+          : facingCell(playerCell, this.ctx.playerNode.rotation.y);
+      target =
+        world.shellAt(playerCell) !== null && world.shellAt(aimed) === null && mouseCell === null
+          ? playerCell
+          : aimed;
+    } else {
+      if (mouseCell === null) return;
+      if (!inReach(playerCell, mouseCell)) {
+        this.faceCell(mouseCell);
+        return;
+      }
+      target = mouseCell;
+    }
+
+    this.performOnCell(playerCell, target);
+  }
+
+  private performOnCell(playerCell: Cell, cell: Cell): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const prevDay = world.day;
+
+    if (!sameCell(cell, playerCell)) {
+      this.faceCell(cell);
+    }
+
+    if (sameCell(cell, SimWorld.boatCell) && world.merchantPresent) {
+      this.triggerSwing();
+      const talk = world.talk(cell);
+      if (talk.ok && talk.lines.length > 0) {
+        this.autoDialogueId = null;
+        this.merchantTalkId = talk.talkId;
+        this.openShopAfterDialogue = talk.openShop;
+        this.ctx
+          .getUi()
+          .startDialogue(world.text.prompts.merchantName, talk.lines, world.text.continue);
+      } else if (!talk.ok) {
+        this.showFailure(talk.reason);
+      }
+      return;
+    }
+
+    const terrain = world.terrainAt(cell);
+    if (world.shellAt(cell) !== null) {
+      this.triggerSwing();
+      const picked = world.pickShell(cell);
+      if (picked.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sand, 6);
+        this.checkRollover(prevDay, picked);
+      } else {
+        this.showFailure(picked.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Rock) {
+      this.triggerSwing();
+      const smashed = world.smashRock(cell);
+      if (smashed.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.35, 0)), PALETTE.dirt, 8);
+        this.checkRollover(prevDay, smashed);
+      } else {
+        this.showFailure(smashed.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Bush) {
+      this.triggerSwing();
+      if (!world.fruitReady(cell)) {
+        return;
+      }
+      const forage = world.forage(cell);
+      if (forage.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.35, 0)), PALETTE.berry, 6);
+        this.checkRollover(prevDay, forage);
+      } else {
+        this.showFailure(forage.reason);
+      }
+      return;
+    }
+
+    if (world.isMature(cell)) {
+      this.triggerSwing();
+      const harvest = world.harvest(cell);
+      if (harvest.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.25, 0)), PALETTE.clay, 8);
+        this.checkRollover(prevDay, harvest);
+      } else {
+        this.showFailure(harvest.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Pond && this.heldAction() === "water") {
+      this.triggerSwing();
+      const refill = world.refillCan(cell);
+      if (refill.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sea, 8);
+      } else {
+        this.showFailure(refill.reason);
+      }
+      return;
+    }
+
+    const signId = world.signAt(cell);
+    if (signId !== null) {
+      this.triggerSwing();
+      const cancelled = world.cancelJob(signId);
+      if (!cancelled.ok) {
+        this.showFailure(cancelled.reason);
+      }
+      return;
+    }
+
+    if (world.isShippingCell(cell)) {
+      this.triggerSwing();
+      const shipped = world.shipHeld(cell);
+      if (shipped.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.3, 0)), PALETTE.clay, 6);
+      } else {
+        this.showFailure(shipped.reason);
+      }
+      return;
+    }
+
+    if (terrain === Terrain.Soil || terrain === Terrain.Greenhouse) {
+      if (this.tryPlaceSprinkler(cell, prevDay)) {
+        return;
+      }
+      if (this.handleSoilAction(cell, prevDay)) {
+        return;
+      }
+    }
+
+    if (terrain === Terrain.Fishing || terrain === Terrain.Water) {
+      if (this.heldAction() === "fish") {
+        let fishTarget = cell;
+        if (terrain === Terrain.Water) {
+          if (inReach(playerCell, SimWorld.fishingCell)) {
+            fishTarget = SimWorld.fishingCell;
+          } else {
+            return;
+          }
+        }
+        this.faceCell(fishTarget);
+        const cast = world.beginFishing(fishTarget);
+        if (cast.ok && world.isFishing) {
+          this.ctx.playFarmerAction("fish_cast");
+          this.ctx.fx.startFish(world, this.createFishingHooks());
+          this.ctx.fx.spawnBurst(fishBobberHome(), PALETTE.sea, 6);
+        } else if (cast.fainted || world.day > prevDay) {
+          this.ctx.beginWake(cast.firstFaint);
+        } else if (!cast.ok) {
+          this.showFailure(cast.reason);
+        }
+        return;
+      }
+    }
+
+    if (this.tryUseHeldItemInWorld()) {
+      return;
+    }
+
+    this.triggerSwing();
+  }
+
+  private tryUseHeldItemInWorld(): boolean {
+    const world = this.ctx.getWorld();
+    if (world === null) return false;
+    const def = world.heldDef;
+    if (def === null) return false;
+
+    if (findBehavior(def, "food") !== null) {
+      if (world.stamina >= world.staminaMax) {
+        this.ctx.getUi().hud.cue(HudCue.Stamina, false, true, this.ctx.getNowSec());
+        return true;
+      }
+      this.onEatSlot(world.selectedSlot);
+      return true;
+    }
+    if (findBehavior(def, "backpack") !== null) {
+      this.onEquipPackSlot(world.selectedSlot);
+      return true;
+    }
+    return false;
+  }
+
+  private handleSoilAction(cell: Cell, prevDay: number): boolean {
+    const world = this.ctx.getWorld();
+    if (world === null) return false;
+    const action = this.heldAction();
+
+    if (action === "till" && !world.isTilled(cell)) {
+      this.triggerSwing();
+      const till = world.till(cell);
+      if (till.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.12, 0)), PALETTE.dirt, 7);
+        this.checkRollover(prevDay, till);
+      } else {
+        this.showFailure(till.reason);
+      }
+      return true;
+    }
+
+    if (this.holdingSeed() && world.isTilled(cell) && !world.hasCrop(cell)) {
+      this.plantSeedOnCell(cell, prevDay);
+      return true;
+    }
+
+    if (action === "water") {
+      if (!world.isTilled(cell) || world.isWatered(cell)) {
+        return true;
+      }
+      this.triggerSwing();
+      const water = world.water(cell);
+      if (water.ok) {
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.sea, 8);
+        this.checkRollover(prevDay, water);
+      } else {
+        this.showFailure(water.reason);
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  private tryPlaceSprinkler(cell: Cell, prevDay: number): boolean {
+    const world = this.ctx.getWorld();
+    if (world === null) return false;
+    const held = world.heldDef;
+    const place = held === null ? null : findBehavior(held, "placeable");
+    if (place === null) {
+      return false;
+    }
+    if (place.kind !== "sprinkler") {
+      return false;
+    }
+    this.triggerSwing();
+    const placed = world.placeSprinkler(cell);
+    if (placed.ok) {
+      this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.2, 0)), PALETTE.sea, 6);
+      this.checkRollover(prevDay, placed);
+    } else {
+      this.showFailure(placed.reason);
+    }
+    return true;
+  }
+
+  private plantSeedOnCell(cell: Cell, prevDay: number): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    this.triggerSwing();
+    const plant = world.plant(cell);
+    if (plant.ok) {
+      this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.leafLight, 6);
+      this.checkRollover(prevDay, plant);
+    } else {
+      this.showFailure(plant.reason);
+    }
+  }
+
+  private confirmPlacement(): void {
+    const world = this.ctx.getWorld();
+    const mode = this.placementState;
+    const cell = this.tryMouseCell();
+    if (world === null || mode === null || cell === null) {
+      return;
+    }
+    const result =
+      mode.intent === "upgrade"
+        ? mode.debug
+          ? world.debug.placeHouse(cell)
+          : world.orderHouseUpgrade(cell)
+        : mode.intent === "edit" && mode.relocateId !== null
+          ? world.beginRelocate(mode.relocateId, cell)
+          : mode.debug
+            ? world.debug.placeBuilding(mode.kind, cell)
+            : mode.relocateId !== null
+              ? world.relocateBuilding(mode.relocateId, cell)
+              : world.orderBuilding(mode.kind, cell);
+    if (result.ok) {
+      this.placementState = null;
+    } else {
+      this.showFailure(result.reason);
+    }
+  }
+
+  private pickEditTarget(): void {
+    const world = this.ctx.getWorld();
+    const cell = this.tryMouseCell();
+    if (world === null || cell === null) {
+      return;
+    }
+    const homeDef = this.ctx.content.buildings.find((entry) => entry.id === world.home.kind);
+    if (
+      homeDef !== undefined &&
+      world.home.stage === "built" &&
+      world.home.job === "none" &&
+      footprintCells(homeDef, world.home.anchor).some((spot) => sameCell(spot, cell))
+    ) {
+      this.ctx
+        .getUi()
+        .modals.setEditChrome({ id: world.home.id, name: homeDef.name, canDemolish: false });
+      return;
+    }
+    for (const site of world.buildings) {
+      const def = this.ctx.content.buildings.find((entry) => entry.id === site.kind);
+      if (
+        def === undefined ||
+        site.stage !== "built" ||
+        site.job !== "none" ||
+        !footprintCells(def, site.anchor).some((spot) => sameCell(spot, cell))
+      ) {
+        continue;
+      }
+      this.ctx.getUi().modals.setEditChrome({ id: site.id, name: def.name, canDemolish: true });
+      return;
+    }
+  }
+
+  private tryFurniture(world: SimWorld, pos: Vector3): boolean {
+    const held = world.heldFurniture();
+    const host =
+      world.location === "tent"
+        ? this.ctx.areas.homeView(world).root
+        : this.ctx.areas.getRoom(world.location)?.root;
+    const kind =
+      world.location === "tent"
+        ? world.home.kind
+        : world.buildings.find((site) => site.id === world.location)?.kind;
+    if (host === undefined || kind === undefined) {
+      return false;
+    }
+    const grid = world.interiorOf(kind);
+    if (grid === null) {
+      return false;
+    }
+    host.updateWorldMatrix(true, true);
+    const bounds = new Box3().setFromObject(host);
+    if (bounds.isEmpty()) {
+      return false;
+    }
+    const reach = 0.75 * 0.75;
+    const best = { plane: "floor" as FurniturePlane, x: 0, y: 0, dist: reach + 1 };
+    const nearer = (plane: FurniturePlane, x: number, y: number): void => {
+      const point = interiorGridPoint(bounds, grid, x, y);
+      const dx = pos.x - point.x;
+      const dz = pos.z - point.z;
+      const dist = dx * dx + dz * dz;
+      if (dist > reach || dist > best.dist) {
+        return;
+      }
+      best.plane = plane;
+      best.x = x;
+      best.y = y;
+      best.dist = dist;
+    };
+    if (held !== null) {
+      for (let y = 0; y < grid.depth; y += 1) {
+        for (let x = 0; x < grid.width; x += 1) {
+          const exists =
+            held.plane === "floor" ? floorExists(grid, x, y) : wallSide(grid, x, y) !== null;
+          if (exists) {
+            nearer(held.plane, x, y);
+          }
+        }
+      }
+    } else {
+      for (const piece of world.furnitureIn(
+        world.location === "tent" ? world.home.id : world.location,
+      )) {
+        nearer(piece.plane, piece.x, piece.y);
+      }
+    }
+    if (best.dist > reach) {
+      return false;
+    }
+    if (held !== null) {
+      this.finishInterior(world.placeFurniture(best.plane, best.x, best.y));
+    } else {
+      this.finishInterior(world.takeFurniture(best.plane, best.x, best.y));
+    }
+    return true;
+  }
+
+  private useInside(): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    const pos = this.ctx.playerNode.position;
+    if (this.tryFurniture(world, pos)) {
+      return;
+    }
+    if (world.location === "tent") {
+      if (TentInterior.near(pos, this.ctx.areas.homeView(world).bed)) {
+        this.trySleepInBed();
+      }
+      return;
+    }
+    const room = this.ctx.areas.getRoom(world.location);
+    if (room === undefined) return;
+    if (room.trough !== null && TentInterior.near(pos, room.trough)) {
+      this.finishInterior(world.useInteriorCell({ x: 0, y: 0 }));
+      return;
+    }
+    let nearest = room.plots[0];
+    let best = Number.POSITIVE_INFINITY;
+    for (const plot of room.plots) {
+      const dx = pos.x - plot.point.x;
+      const dz = pos.z - plot.point.z;
+      const dist = dx * dx + dz * dz;
+      if (dist < best) {
+        best = dist;
+        nearest = plot;
+      }
+    }
+    if (nearest !== undefined && best < 0.8) {
+      this.finishInterior(world.useInteriorCell(nearest.cell));
+      return;
+    }
+    const residents = world.animalsAt(world.location);
+    residents.forEach((_animal, index) => {
+      const spot = room.spawn.clone().add(new Vector3((index - 1.5) * 0.7, 0, -0.2));
+      if (TentInterior.near(pos, spot)) {
+        this.finishInterior(world.useInteriorCell({ x: index, y: 1 }));
+      }
+    });
+  }
+
+  private trySleepInBed(): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    this.ctx.syncPoseToSim();
+    const sleep = world.sleep();
+    if (sleep.ok) {
+      this.ctx.beginWake(false);
+    } else {
+      this.showFailure(sleep.reason);
+    }
+  }
+
+  private finishInterior(result: CommandResult): void {
+    if (!result.ok) {
+      this.showFailure(result.reason);
+    }
+  }
+
+  private checkRollover(prevDay: number, result: CommandResult): void {
+    const world = this.ctx.getWorld();
+    if (world === null) return;
+    if (result.fainted || world.day > prevDay) {
+      this.ctx.beginWake(result.firstFaint);
+    }
+  }
+
+  private triggerSwing(): void {
+    this.ctx.playFarmerAction("swing");
+  }
+
+  private faceCell(cell: Cell): void {
+    const yaw = yawTowardCell(this.ctx.playerNode.position.x, this.ctx.playerNode.position.z, cell);
+    if (yaw !== null) {
+      this.ctx.playerNode.rotation.set(0, yaw, 0);
+    }
+  }
+
+  private playerCell(): Cell {
+    return worldToCell(this.ctx.playerNode.position.x, this.ctx.playerNode.position.z);
+  }
+
+  private slotHolding(id: string): number {
+    const world = this.ctx.getWorld();
+    if (world === null) return 0;
+    for (let i = 0; i < world.hotbarSlots; i += 1) {
+      if (world.bag.slot(i)?.id === id) {
+        return i;
+      }
+    }
+    return 0;
+  }
+}
