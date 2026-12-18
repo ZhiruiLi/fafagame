@@ -1,17 +1,13 @@
-import { advanceOvernight, type BuildingProgress, type InteriorPlot } from "./buildings.js";
+import { advancedSites } from "./building-manager.js";
+import type { BuildingProgress, InteriorPlot } from "./buildings.js";
 import {
   advanceAnimals,
-  cropSurvives,
   isMerchantDay,
-  parseSprinklerTier,
   qualityPrice,
   seasonOf,
-  seasonsOrAll,
-  sprinklerOffsets,
   type BarnAnimal,
-  type CropRules,
 } from "./farm-rules.js";
-import { findBehavior, type CropDef } from "./items.js";
+import { growOvernight, growPlots, sprinkle } from "./farming-actions.js";
 import {
   applySave,
   captureSave,
@@ -24,7 +20,6 @@ import { refreshBeachShells, type BeachShell } from "./shells.js";
 import {
   CommandResult,
   RejectReason,
-  Terrain,
   type SaveBuildingDto,
   type SaveDto,
   type SaveGoodsDto,
@@ -127,135 +122,6 @@ export function advanceClock(ctx: WorldContext, realSeconds: number): CommandRes
 
 // --- 6-phase morning pipeline ---
 
-function toCropRules(crop: CropDef): CropRules {
-  return {
-    seasons: seasonsOrAll(crop.seasons),
-    growthDays: crop.growthDays,
-    regrowDays: crop.regrowDays,
-    minYield: crop.minYield,
-    extraChance: crop.extraChance,
-    greenhouseOnly: crop.greenhouseOnly,
-  };
-}
-
-function growOvernight(
-  ctx: WorldContext,
-  tile: SaveTileDto,
-  nextDay: number,
-  seasonChanged: boolean,
-): SaveTileDto {
-  const terrain = ctx.rawTile(tile.x, tile.y)?.terrain ?? Terrain.Tree;
-  const greenhouse = terrain === Terrain.Greenhouse;
-  const farm = terrain === Terrain.Soil || greenhouse;
-  let growth = tile.growth;
-  let hasCrop = tile.hasCrop;
-  let cropId = tile.cropId ?? "";
-  let regrowLeft = tile.regrowLeft ?? 0;
-  if (hasCrop && cropId.length === 0) {
-    cropId = "taro";
-  }
-  const crop = hasCrop ? ctx.content.catalog.findCrop(cropId) : null;
-  if (farm && crop !== null && tile.watered) {
-    if (growth < crop.growthDays) {
-      growth += 1;
-    } else if (regrowLeft > 0) {
-      regrowLeft -= 1;
-    }
-  }
-  if (
-    farm &&
-    crop !== null &&
-    seasonChanged &&
-    !cropSurvives(toCropRules(crop), nextDay, greenhouse)
-  ) {
-    hasCrop = false;
-    growth = 0;
-    cropId = "";
-    regrowLeft = 0;
-  }
-  let fruit = tile.fruit;
-  if (terrain === Terrain.Bush && !fruit && nextDay >= tile.fruitReadyDay) {
-    fruit = true;
-  }
-  return {
-    x: tile.x,
-    y: tile.y,
-    tilled: tile.tilled,
-    watered: false,
-    hasCrop,
-    growth,
-    cropId: cropId.length === 0 ? null : cropId,
-    fruit,
-    fruitReadyDay: tile.fruitReadyDay,
-    regrowLeft,
-    sprinkler: tile.sprinkler ?? null,
-  };
-}
-
-function sprinkle(ctx: WorldContext, cells: readonly SaveTileDto[]): SaveTileDto[] {
-  const watered = new Set<string>();
-  for (const tile of cells) {
-    if (tile.sprinkler === undefined || tile.sprinkler === null || tile.sprinkler.length === 0) {
-      continue;
-    }
-    const def = ctx.content.catalog.find(tile.sprinkler);
-    const place = def !== null ? findBehavior(def, "placeable") : null;
-    const tier = parseSprinklerTier(place?.home ?? "");
-    if (tier === null) {
-      continue;
-    }
-    for (const offset of sprinklerOffsets(tier)) {
-      watered.add(`${tile.x + offset.x},${tile.y + offset.y}`);
-    }
-  }
-  return cells.map((tile) => {
-    const terrain = ctx.rawTile(tile.x, tile.y)?.terrain;
-    const farm = terrain === Terrain.Soil || terrain === Terrain.Greenhouse;
-    if (!farm || !tile.tilled || !watered.has(`${tile.x},${tile.y}`)) {
-      return tile;
-    }
-    return { ...tile, watered: true };
-  });
-}
-
-function growPlots(ctx: WorldContext, plots: readonly InteriorPlot[]): InteriorPlot[] {
-  const next = plots.map((plot) => {
-    const copy = { ...plot, watered: false };
-    const crop = copy.hasCrop ? ctx.content.catalog.findCrop(copy.cropId) : null;
-    if (crop !== null && plot.watered) {
-      if (copy.growth < crop.growthDays) {
-        copy.growth += 1;
-      } else if (copy.regrowLeft > 0) {
-        copy.regrowLeft -= 1;
-      }
-    }
-    return copy;
-  });
-  const watered = new Set<number>();
-  next.forEach((plot, index) => {
-    if (plot.sprinkler === null) {
-      return;
-    }
-    const def = ctx.content.catalog.find(plot.sprinkler);
-    const place = def !== null ? findBehavior(def, "placeable") : null;
-    const tier = parseSprinklerTier(place?.home ?? "");
-    if (tier === null) {
-      return;
-    }
-    const origin = { x: index % 3, y: Math.floor(index / 3) };
-    for (const offset of sprinklerOffsets(tier)) {
-      const x = origin.x + offset.x;
-      const y = origin.y + offset.y;
-      if (x >= 0 && y >= 0 && x <= 2 && y <= 2) {
-        watered.add(y * 3 + x);
-      }
-    }
-  });
-  return next.map((plot, index) =>
-    plot.tilled && watered.has(index) ? { ...plot, watered: true } : plot,
-  );
-}
-
 // Phase 1: outdoor farm & greenhouse crop growth + sprinklers
 function phaseFarmAndGreenhouse(
   ctx: WorldContext,
@@ -280,14 +146,7 @@ function phaseFarmAndGreenhouse(
 // Phase 2: building jobs (demolish / relocate / home upgrade) & overnight construction progress
 function phaseBuildingsAndJobs(ctx: WorldContext): ReadonlyMap<string, BuildingProgress> {
   ctx.resolveJobs();
-  const progress = new Map<string, BuildingProgress>();
-  for (const site of ctx.state.sites) {
-    progress.set(
-      site.id,
-      advanceOvernight({ stage: site.stage, daysRemaining: site.daysRemaining }, site.buildDays),
-    );
-  }
-  return progress;
+  return advancedSites(ctx);
 }
 
 // Phase 3: livestock feeding & egg/milk production, merged into next building snapshots
