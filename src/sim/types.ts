@@ -39,6 +39,12 @@ export enum Terrain {
 
 export type ItemQuality = "normal" | "silver" | "gold" | "iridium";
 
+export type AreaKind = "outdoor" | "indoor" | "cave";
+
+export function areaKindOf(location: string): AreaKind {
+  return location === "outdoors" ? "outdoor" : "indoor";
+}
+
 export enum RodGiftState {
   Inactive = "Inactive",
   Ready = "Ready",
