@@ -1,3 +1,4 @@
+import { BOAT_CELL, SAND_X0, SAND_X1, SAND_Y0, SAND_Y1 } from "./island-map.js";
 import type { Cell } from "./types.js";
 
 export interface BeachShell {
@@ -19,11 +20,11 @@ export interface ShellRules {
   readonly weights: readonly ShellWeight[];
 }
 
-export const SHELL_SAND_X0 = 1;
-export const SHELL_SAND_X1 = 26;
-export const SHELL_SAND_Y0 = 3;
-export const SHELL_SAND_Y1 = 4;
-export const SHELL_BOAT: Cell = { x: 12, y: 3 };
+export const SHELL_SAND_X0 = SAND_X0;
+export const SHELL_SAND_X1 = SAND_X1;
+export const SHELL_SAND_Y0 = SAND_Y0;
+export const SHELL_SAND_Y1 = SAND_Y1;
+export const SHELL_BOAT: Cell = BOAT_CELL;
 
 export function chebyshev(a: Cell, b: Cell): number {
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
