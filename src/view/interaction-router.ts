@@ -1,5 +1,5 @@
 import { Box3, Vector3, type Object3D, type OrthographicCamera } from "three";
-import type { PlatformApi, SmokeMode } from "../platform/platform-api.js";
+import type { GamepadSnapshot, PlatformApi, SmokeMode } from "../platform/platform-api.js";
 import {
   RejectReason,
   RodGiftState,
@@ -19,14 +19,20 @@ import {
 import type { AreaDirector } from "./area-director.js";
 import type { AudioManager } from "./audio-manager.js";
 import { CAVE_ORIGIN } from "./cave-area-adapter.js";
+import { caveFacingCell, type CaveSemanticAction } from "./cave-interaction.js";
+import { CaveStepController } from "./cave-step-controller.js";
 import {
-  caveFacingCell,
-  describeCaveCellAction,
-  pickCaveKeyboardTarget,
-  type CaveSemanticAction,
-} from "./cave-interaction.js";
+  FarmRepeatController,
+  classifyInteriorFarmAction,
+  classifySurfaceFarmAction,
+  interiorCellSignature,
+  surfaceCellSignature,
+} from "./farm-repeat-controller.js";
 import type { FishingHooks, FxAndFishing } from "./fx-and-fishing.js";
+import { SemanticInput, type GridDir, type SemanticFrameEvents } from "./input/semantic-input.js";
+import { LayoutCursorController } from "./layout-cursor.js";
 import { PALETTE } from "./palette.js";
+import { resolveTargetCell, type ResolvedTarget, type TargetArea } from "./target-resolver.js";
 import { TentInterior } from "./tent-interior.js";
 import { HudCue, type HudCallbacks } from "./ui/hud-view.js";
 import type { ModalCallbacks } from "./ui/modal-layer.js";
@@ -73,34 +79,48 @@ export interface InteractionContext {
 }
 
 const CAVE_LADDER_COOLDOWN_SEC = 0.9;
+const FISH_CANCEL_PRIMARY_LOCK_MS = 150;
+const DIALOGUE_CANCEL_PRIMARY_LOCK_MS = 200;
 
-function keyCodeToCaveDirection(code: string): { readonly dx: number; readonly dy: number } | null {
-  if (code === "KeyW" || code === "ArrowUp") return { dx: 0, dy: -1 };
-  if (code === "KeyS" || code === "ArrowDown") return { dx: 0, dy: 1 };
-  if (code === "KeyA" || code === "ArrowLeft") return { dx: -1, dy: 0 };
-  if (code === "KeyD" || code === "ArrowRight") return { dx: 1, dy: 0 };
-  return null;
+export function canContinueOrderingBuilding(
+  world: SimWorld,
+  kind: BuildingKind,
+): { readonly ok: boolean; readonly reason: RejectReason } {
+  const offer = world.buildingOffers().find((entry) => entry.id === kind);
+  if (offer === undefined) {
+    return { ok: false, reason: RejectReason.BuildingFull };
+  }
+  if (world.gold < offer.price) {
+    return { ok: false, reason: RejectReason.NotEnoughGold };
+  }
+  return { ok: true, reason: RejectReason.None };
 }
 
 export class InteractionRouter {
-  public readonly pressedKeys = new Set<string>();
+  public readonly input = new SemanticInput();
+  public readonly caveStep = new CaveStepController();
+  public readonly farmRepeat = new FarmRepeatController();
+  public readonly layoutCursor = new LayoutCursorController();
 
   private readonly ctx: InteractionContext;
 
   private placementState: PlacementMode | null = null;
   private editModeState = false;
-  private mouseActiveState = false;
-  private pointerVpX = -9999;
-  private pointerVpY = -9999;
   private ladderCooldownUntilSec = 0;
-  private bufferedCaveDir: { readonly dx: number; readonly dy: number } | null = null;
 
   private autoDialogueId: string | null = null;
   private merchantTalkId: string | null = null;
   private openShopAfterDialogue = false;
+  private suppressAutoDialogueUntilSec = 0;
+  private ignorePrimaryUntilMs = 0;
+  private lastEvents: SemanticFrameEvents | null = null;
 
   constructor(ctx: InteractionContext) {
     this.ctx = ctx;
+  }
+
+  public get pressedKeys(): ReadonlySet<string> {
+    return this.input.heldKeys;
   }
 
   public get placement(): PlacementMode | null {
@@ -116,7 +136,181 @@ export class InteractionRouter {
   }
 
   public get mouseActive(): boolean {
-    return this.mouseActiveState;
+    return this.input.aim.source === "pointer";
+  }
+
+  public get latestEvents(): SemanticFrameEvents | null {
+    return this.lastEvents;
+  }
+
+  public clearInputState(reason = "transition"): void {
+    this.input.clearInputState(reason);
+    this.caveStep.reset();
+    this.farmRepeat.reset();
+    this.ctx.getUi().onPointerUp();
+  }
+
+  public pollFrame(
+    snapshot: GamepadSnapshot,
+    dtMs: number,
+    nowMs: number,
+  ): {
+    readonly events: SemanticFrameEvents;
+    readonly suppressMoveThisFrame: boolean;
+  } {
+    const events = this.input.pollFrame(snapshot, nowMs);
+    this.lastEvents = events;
+    const ui = this.ctx.getUi();
+    const world = this.ctx.getWorld();
+
+    if (events.gamepadDisconnected) {
+      this.caveStep.reset();
+      this.farmRepeat.reset();
+    }
+
+    // Welcome screen or blocking overlays consume semantic UI navigation first
+    if (ui.welcome.isOpen) {
+      ui.handleSemanticNavigation(
+        events.moveCardinal,
+        dtMs,
+        events.confirmPressed,
+        events.cancelPressed,
+        false,
+      );
+      return { events, suppressMoveThisFrame: true };
+    }
+
+    if (!this.ctx.isPlaying() || world === null) {
+      return { events, suppressMoveThisFrame: true };
+    }
+
+    if (ui.isBlockingWorld) {
+      this.caveStep.reset();
+      this.farmRepeat.reset();
+      if (events.bagPressed && !ui.isDialogueOpen) {
+        ui.toggleBag(world);
+        this.clearInputState("close-bag");
+        return { events, suppressMoveThisFrame: true };
+      }
+      const allowConfirm = nowMs >= this.ignorePrimaryUntilMs && events.confirmPressed;
+      const nav = ui.handleSemanticNavigation(
+        events.moveCardinal,
+        dtMs,
+        allowConfirm,
+        events.cancelPressed,
+        events.quickTransferPressed,
+      );
+      if (nav.closedOverlay) {
+        this.ctx.audio.playUiClick();
+        this.clearInputState("close-overlay");
+      }
+      return { events, suppressMoveThisFrame: true };
+    }
+
+    if (!this.ctx.fx.isShadeIdle) {
+      this.caveStep.reset();
+      this.farmRepeat.reset();
+      return { events, suppressMoveThisFrame: true };
+    }
+
+    // Fishing cancellation & bite hook (Spec 3.3)
+    if (this.ctx.fx.isFishing) {
+      if (events.cancelPressed) {
+        this.cancelFishing(world, nowMs, true);
+        return { events, suppressMoveThisFrame: true };
+      }
+      if (events.anyMoveInput) {
+        this.cancelFishing(world, nowMs, false);
+        return { events, suppressMoveThisFrame: true };
+      }
+      if (events.primaryPressed && nowMs >= this.ignorePrimaryUntilMs) {
+        if (this.ctx.fx.isBite) {
+          this.ctx.fx.finishFish(world, true, this.createFishingHooks());
+          this.ignorePrimaryUntilMs = nowMs + FISH_CANCEL_PRIMARY_LOCK_MS;
+        }
+      }
+      return { events, suppressMoveThisFrame: true };
+    }
+
+    // Layout / Edit mode grid cursor & placement (Spec 3.6 & 4.3)
+    if (this.isLayoutMode) {
+      this.caveStep.reset();
+      this.farmRepeat.reset();
+      this.layoutCursor.update(events.moveCardinal, dtMs);
+      if (events.cancelPressed) {
+        this.exitLayoutMode();
+        this.ctx.audio.playUiClick();
+        return { events, suppressMoveThisFrame: true };
+      }
+      if ((events.confirmPressed || events.primaryPressed) && nowMs >= this.ignorePrimaryUntilMs) {
+        if (this.placementState !== null) {
+          this.confirmPlacement(this.layoutCursor.cell);
+        } else if (this.editModeState) {
+          this.pickEditTarget(this.layoutCursor.cell);
+        }
+      }
+      return { events, suppressMoveThisFrame: true };
+    }
+
+    // Bag toggle
+    if (events.bagPressed) {
+      this.clearInputState("open-bag");
+      ui.toggleBag(world);
+      return { events, suppressMoveThisFrame: true };
+    }
+
+    // Hotbar switching: wheel / LB / RB (wrap) and Digits 1..hotbarSlots (no wrap)
+    for (let i = 0; i < events.prevSlotCount; i += 1) {
+      this.selectSlot(world.selectedSlot - 1);
+    }
+    for (let i = 0; i < events.nextSlotCount; i += 1) {
+      this.selectSlot(world.selectedSlot + 1);
+    }
+    if (events.digitPressed !== null) {
+      this.selectSlotByDigit(events.digitPressed);
+    }
+
+    // Cave evade: Shift / RT (primary) + Gamepad B (secondary when in cave, no modal, no fish, no layout)
+    if (world.areaKind === "cave") {
+      if (events.evadePressed || events.evadeSecondaryPressed) {
+        const dir = events.moveCardinal ?? this.facingCaveDir(world);
+        if (dir !== null) {
+          this.dispatchCaveSemanticAction("evade", dir);
+        }
+      } else if (events.evadeHeld && events.moveJustPressed !== null) {
+        this.dispatchCaveSemanticAction("evade", events.moveJustPressed);
+      }
+    }
+
+    // Primary world action & farm hold-to-repeat (Spec 3.1)
+    if (events.primaryPressed && nowMs >= this.ignorePrimaryUntilMs) {
+      this.farmRepeat.onPrimaryPress();
+      this.use(world, true);
+    }
+    if (events.primaryReleased) {
+      this.farmRepeat.onPrimaryRelease();
+    }
+    if (nowMs >= this.ignorePrimaryUntilMs && this.farmRepeat.tickHold(events.primaryHeld, dtMs)) {
+      this.tryFarmRepeatStep(world);
+    }
+
+    return { events, suppressMoveThisFrame: false };
+  }
+
+  public resolveCurrentTarget(world: SimWorld): ResolvedTarget {
+    const area: TargetArea =
+      world.areaKind === "cave" ? "cave" : world.indoors ? "interior" : "surface";
+    const playerCell =
+      area === "cave" && world.caveState !== null ? world.caveState.playerCell : this.playerCell();
+    const pointerCell = this.input.aim.source === "pointer" ? this.tryMouseCell() : null;
+    return resolveTargetCell(
+      world,
+      area,
+      playerCell,
+      this.ctx.playerNode.rotation.y,
+      this.input.aim.source,
+      pointerCell,
+    );
   }
 
   public createHudCallbacks(): HudCallbacks {
@@ -133,6 +327,7 @@ export class InteractionRouter {
       onBagRequested: () => {
         const world = this.ctx.getWorld();
         if (world !== null) {
+          this.clearInputState("open-bag");
           this.ctx.getUi().toggleBag(world);
         }
       },
@@ -188,11 +383,7 @@ export class InteractionRouter {
         this.ctx.audio.playUiClick();
       },
       onBuild: (kind) => {
-        const ui = this.ctx.getUi();
-        ui.modals.close();
-        this.editModeState = false;
-        ui.modals.setEditChrome(null);
-        this.placementState = { kind, relocateId: null, debug: false, intent: "order" };
+        this.enterPlacementMode({ kind, relocateId: null, debug: false, intent: "order" });
       },
       onCancelBuild: (id) => {
         const result = this.ctx.getWorld()?.cancelBuilding(id);
@@ -205,15 +396,15 @@ export class InteractionRouter {
         if (site === undefined) {
           return;
         }
-        this.ctx.getUi().modals.close();
-        this.placementState = { kind: site.kind, relocateId: id, debug: false, intent: "order" };
+        this.enterPlacementMode({ kind: site.kind, relocateId: id, debug: false, intent: "order" });
       },
       onUpgradeHouse: () => {
-        const ui = this.ctx.getUi();
-        ui.modals.close();
-        this.editModeState = false;
-        ui.modals.setEditChrome(null);
-        this.placementState = { kind: "house", relocateId: null, debug: false, intent: "upgrade" };
+        this.enterPlacementMode({
+          kind: "house",
+          relocateId: null,
+          debug: false,
+          intent: "upgrade",
+        });
       },
       onEditBuildings: () => {
         const ui = this.ctx.getUi();
@@ -221,6 +412,8 @@ export class InteractionRouter {
         this.placementState = null;
         this.editModeState = true;
         ui.modals.setEditChrome(null);
+        this.initLayoutCursor();
+        this.clearInputState("enter-edit");
       },
       onDemolish: (id) => {
         const result = this.ctx.getWorld()?.beginDemolish(id);
@@ -242,9 +435,7 @@ export class InteractionRouter {
         if (kind === undefined) {
           return;
         }
-        this.ctx.getUi().modals.setEditChrome(null);
-        this.editModeState = false;
-        this.placementState = { kind, relocateId: id, debug: false, intent: "edit" };
+        this.enterPlacementMode({ kind, relocateId: id, debug: false, intent: "edit" });
       },
       onTradeOffer: (offerId) => {
         const world = this.ctx.getWorld();
@@ -278,8 +469,8 @@ export class InteractionRouter {
 
   public createFishingHooks(): FishingHooks {
     return {
-      setBanner: (text, bite, keyHint) => {
-        this.ctx.getUi().hud.setFishBanner(text, bite, keyHint);
+      setBanner: (text, bite, keyHint, cancelHint) => {
+        this.ctx.getUi().hud.setFishBanner(text, bite, keyHint, cancelHint ?? "");
       },
       playAction: (name) => {
         this.ctx.playFarmerAction(name);
@@ -287,183 +478,149 @@ export class InteractionRouter {
       showFailure: (reason) => {
         this.showFailure(reason);
       },
+      getKeyHints: () => {
+        const device = this.ctx.platform.getActiveInputDevice();
+        return device === "gamepad"
+          ? { primary: "A", cancel: "B" }
+          : { primary: this.ctx.getWorld()?.text.prompts.keyUse ?? "空格", cancel: "Esc" };
+      },
     };
   }
 
   public startDebugPlacement(kind: BuildingKind): void {
-    this.editModeState = false;
-    this.ctx.getUi().modals.setEditChrome(null);
-    this.placementState = {
+    this.enterPlacementMode({
       kind,
       relocateId: null,
       debug: true,
       intent: kind === "house" ? "upgrade" : "order",
-    };
+    });
   }
 
   public onKeyDown(code: string, repeat: boolean): void {
     this.ctx.audio.unlock();
-    const ui = this.ctx.getUi();
-    if (!ui.isBlockingWorld) {
-      this.pressedKeys.add(code);
-    }
-    const world = this.ctx.getWorld();
-    if (!this.ctx.isPlaying() || world === null || repeat) {
-      if (ui.welcome.isOpen && code === "Escape" && !repeat) {
-        ui.handleEscape();
-      }
+    if (!this.ctx.fx.isShadeIdle && this.ctx.isPlaying()) {
       return;
     }
-
-    if (code === "Escape") {
-      if (this.placementState !== null) {
-        this.placementState = null;
-        this.ctx.audio.playUiClick();
-        return;
-      }
-      if (this.editModeState) {
-        this.editModeState = false;
-        ui.modals.setEditChrome(null);
-        this.ctx.audio.playUiClick();
-        return;
-      }
-      if (ui.handleEscape()) {
-        this.ctx.audio.playUiClick();
-      }
-      return;
-    }
-    if (code === "KeyI" && !ui.isDialogueOpen) {
-      ui.toggleBag(world);
-      return;
-    }
-    if ((code === "Space" || code === "Enter") && ui.isDialogueOpen) {
-      ui.advanceDialogue();
-      return;
-    }
-    if (code === "Space" && !ui.isBlockingWorld && !this.isLayoutMode) {
-      this.use(true);
-      return;
-    }
-    if (!ui.isBlockingWorld && !this.isLayoutMode && world.areaKind === "cave") {
-      if ((code === "ShiftLeft" || code === "ShiftRight") && this.ctx.fx.isShadeIdle) {
-        const heldDir = this.currentHeldCaveDirection();
-        if (heldDir !== null) {
-          this.dispatchCaveSemanticAction("evade", heldDir);
-        } else if (world.caveState !== null) {
-          const faced = caveFacingCell(world.caveState.playerCell, this.ctx.playerNode.rotation.y);
-          this.dispatchCaveSemanticAction("evade", {
-            dx: faced.x - world.caveState.playerCell.x,
-            dy: faced.y - world.caveState.playerCell.y,
-          });
-        }
-        return;
-      }
-      const dir = keyCodeToCaveDirection(code);
-      if (dir !== null) {
-        this.mouseActiveState = false;
-        if (this.isShiftHeld()) {
-          if (this.ctx.fx.isShadeIdle) {
-            this.dispatchCaveSemanticAction("evade", dir);
-          }
-          return;
-        }
-        this.bufferedCaveDir = dir;
-        return;
-      }
-    }
-    if (!ui.isBlockingWorld && code.startsWith("Digit")) {
-      const digit = Number.parseInt(code.slice(5), 10);
-      if (digit >= 1 && digit <= 9) {
-        this.selectSlot(digit - 1);
-      }
-    }
+    this.input.onKeyDown(code, repeat, this.ctx.platform.nowMs());
   }
 
   public onKeyUp(code: string): void {
-    this.pressedKeys.delete(code);
+    this.input.onKeyUp(code, this.ctx.platform.nowMs());
   }
 
   public onPointerMove(x: number, y: number): void {
-    this.mouseActiveState = true;
-    this.pointerVpX = x;
-    this.pointerVpY = y;
+    const movedEnough = this.input.onPointerMove(x, y);
+    if (movedEnough) {
+      this.ctx.platform.notifyInputActivity("kbm");
+    }
     this.ctx.getUi().onPointerMove(x, y);
+
+    if (this.isLayoutMode && movedEnough) {
+      const cell = this.tryMouseCell();
+      this.layoutCursor.onPointerMove(cell, true);
+    }
+
+    const world = this.ctx.getWorld();
+    if (
+      this.input.isPointerDown &&
+      world !== null &&
+      this.ctx.isPlaying() &&
+      !this.ctx.getUi().isBlockingWorld &&
+      !this.isLayoutMode &&
+      !this.ctx.fx.isFishing &&
+      this.ctx.fx.isShadeIdle &&
+      world.areaKind === "outdoor" &&
+      !world.indoors
+    ) {
+      const nowMs = this.ctx.platform.nowMs();
+      const target = this.resolveCurrentTarget(world);
+      if (this.farmRepeat.tryMouseDragCell(target.cell, target.inReach, nowMs)) {
+        this.tryFarmActionOnSurfaceCell(world, target.cell, true);
+      }
+    }
   }
 
   public onPointerDown(x: number, y: number, button: number, shiftKey: boolean): void {
     this.ctx.audio.unlock();
+    const nowMs = this.ctx.platform.nowMs();
+    this.input.onPointerDown(x, y, button, nowMs);
     const ui = this.ctx.getUi();
-    this.mouseActiveState = true;
-    this.pointerVpX = x;
-    this.pointerVpY = y;
+    const world = this.ctx.getWorld();
     const consumed = ui.onPointerDown(x, y, button, shiftKey);
-    if (!consumed && this.ctx.isPlaying() && !ui.isBlockingWorld && this.placementState !== null) {
-      if (button === 2) {
-        this.placementState = null;
-      } else if (button === 0) {
-        this.confirmPlacement();
+
+    if (!consumed && this.ctx.isPlaying() && !ui.isBlockingWorld && world !== null) {
+      if (this.ctx.fx.isFishing) {
+        if (button === 2) {
+          this.cancelFishing(world, nowMs, true);
+        } else if (button === 0 && this.ctx.fx.isBite) {
+          this.ctx.fx.finishFish(world, true, this.createFishingHooks());
+          this.ignorePrimaryUntilMs = nowMs + FISH_CANCEL_PRIMARY_LOCK_MS;
+        }
+        return;
       }
-    } else if (!consumed && this.ctx.isPlaying() && !ui.isBlockingWorld && this.editModeState) {
-      if (button === 2) {
-        this.editModeState = false;
-        ui.modals.setEditChrome(null);
-      } else if (button === 0) {
-        this.pickEditTarget();
+
+      if (this.placementState !== null) {
+        if (button === 2) {
+          this.exitLayoutMode();
+          this.ctx.audio.playUiClick();
+        } else if (button === 0) {
+          const cell = this.tryMouseCell();
+          if (cell !== null) {
+            this.layoutCursor.onPointerMove(cell, true);
+          }
+          this.confirmPlacement(this.layoutCursor.cell);
+        }
+        return;
       }
-    } else if (!consumed && button === 0 && this.ctx.isPlaying() && !ui.isBlockingWorld) {
-      this.use(false);
+
+      if (this.editModeState) {
+        if (button === 2) {
+          this.exitLayoutMode();
+          this.ctx.audio.playUiClick();
+        } else if (button === 0) {
+          const cell = this.tryMouseCell();
+          if (cell !== null) {
+            this.layoutCursor.onPointerMove(cell, true);
+          }
+          this.pickEditTarget(this.layoutCursor.cell);
+        }
+        return;
+      }
+
+      if (button === 0 && nowMs >= this.ignorePrimaryUntilMs) {
+        const target = this.resolveCurrentTarget(world);
+        if (world.areaKind === "outdoor" && !world.indoors) {
+          this.farmRepeat.onMouseDragStart(target.inReach ? target.cell : null, nowMs);
+        }
+        this.use(world, false);
+      }
     }
   }
 
-  public onPointerUp(): void {
+  public onPointerUp(button = 0): void {
+    this.input.onPointerUp(button, this.ctx.platform.nowMs());
+    if (button === 0) {
+      this.farmRepeat.onMouseDragEnd();
+    }
     this.ctx.getUi().onPointerUp();
   }
 
-  public onWheel(deltaY: number): void {
+  public onPointerLeave(): void {
+    this.input.onPointerLeave();
+  }
+
+  public onWheel(deltaPx: number): void {
     const ui = this.ctx.getUi();
-    if (ui.onWheel(deltaY)) {
+    if (ui.onWheel(deltaPx)) {
       return;
     }
-    const world = this.ctx.getWorld();
-    if (this.ctx.isPlaying() && !ui.isBlockingWorld && world !== null) {
-      if (deltaY < 0) {
-        this.selectSlot(world.selectedSlot - 1);
-      } else if (deltaY > 0) {
-        this.selectSlot(world.selectedSlot + 1);
-      }
+    if (this.ctx.isPlaying() && !ui.isBlockingWorld && this.ctx.getWorld() !== null) {
+      this.input.onWheel(deltaPx, this.ctx.platform.nowMs());
     }
   }
 
   public onBlur(): void {
-    this.pressedKeys.clear();
-    this.bufferedCaveDir = null;
-    this.ctx.getUi().onPointerUp();
-  }
-
-  public consumeBufferedCaveDirection(): { readonly dx: number; readonly dy: number } | null {
-    const dir = this.bufferedCaveDir;
-    this.bufferedCaveDir = null;
-    return dir;
-  }
-
-  public clearBufferedCaveDirection(): void {
-    this.bufferedCaveDir = null;
-  }
-
-  public onCaveKeyboardMove(): void {
-    this.mouseActiveState = false;
-  }
-
-  public isShiftHeld(): boolean {
-    return this.pressedKeys.has("ShiftLeft") || this.pressedKeys.has("ShiftRight");
-  }
-
-  private currentHeldCaveDirection(): { readonly dx: number; readonly dy: number } | null {
-    if (this.pressedKeys.has("KeyW") || this.pressedKeys.has("ArrowUp")) return { dx: 0, dy: -1 };
-    if (this.pressedKeys.has("KeyS") || this.pressedKeys.has("ArrowDown")) return { dx: 0, dy: 1 };
-    if (this.pressedKeys.has("KeyA") || this.pressedKeys.has("ArrowLeft")) return { dx: -1, dy: 0 };
-    if (this.pressedKeys.has("KeyD") || this.pressedKeys.has("ArrowRight")) return { dx: 1, dy: 0 };
-    return null;
+    this.clearInputState("blur");
   }
 
   public dispatchCaveSemanticAction(
@@ -488,7 +645,7 @@ export class InteractionRouter {
       const dy = payload.dy ?? 0;
       if (Math.abs(dx) + Math.abs(dy) !== 1) return;
       this.ctx.playerNode.rotation.set(0, Math.atan2(dx, dy), 0);
-      this.bufferedCaveDir = null;
+      this.caveStep.reset();
       const res = world.caveEvade(dx, dy);
       if (res.ok) {
         this.ctx.audio.playSfx("uiClick", -0.15);
@@ -522,7 +679,6 @@ export class InteractionRouter {
       return;
     }
 
-    // action === "hit"
     this.triggerSwing();
     const res = world.caveHitMonster(cell);
     if (res.ok) {
@@ -540,13 +696,16 @@ export class InteractionRouter {
   }
 
   public tryMouseCell(): Cell | null {
+    if (!this.input.aim.isPointerInside) {
+      return null;
+    }
     const metrics = this.ctx.platform.getViewportMetrics();
     const world = this.ctx.getWorld();
     if (world?.areaKind === "cave") {
       const layer = world.currentCaveLayer ?? world.caveLayer1;
       return raycastPointerCaveCell(
-        this.pointerVpX,
-        this.pointerVpY,
+        this.input.aim.x,
+        this.input.aim.y,
         metrics.width,
         metrics.height,
         this.ctx.camera,
@@ -556,24 +715,12 @@ export class InteractionRouter {
       );
     }
     return raycastPointerCell(
-      this.pointerVpX,
-      this.pointerVpY,
+      this.input.aim.x,
+      this.input.aim.y,
       metrics.width,
       metrics.height,
       this.ctx.camera,
     );
-  }
-
-  public updateMouseReachAfterMove(): void {
-    const world = this.ctx.getWorld();
-    const hovered = this.tryMouseCell();
-    const anchor =
-      world?.areaKind === "cave" && world.caveState !== null
-        ? world.caveState.playerCell
-        : this.playerCell();
-    if (hovered !== null && !inReach(anchor, hovered)) {
-      this.mouseActiveState = false;
-    }
   }
 
   public selectSlot(slot: number): void {
@@ -592,10 +739,34 @@ export class InteractionRouter {
     this.ctx.getUi().modals.refreshActive(world);
   }
 
+  public selectSlotByDigit(digit: number): boolean {
+    const world = this.ctx.getWorld();
+    if (world === null) {
+      return false;
+    }
+    if (digit < 1 || digit > world.hotbarSlots) {
+      return false;
+    }
+    const index = digit - 1;
+    const changed = index !== world.selectedSlot;
+    world.selectSlot(index);
+    if (changed) {
+      this.ctx.audio.playUiClick();
+    }
+    this.ctx.showHeldTool();
+    this.ctx.getUi().modals.refreshActive(world);
+    return true;
+  }
+
   public presentAutoDialogue(): void {
     const world = this.ctx.getWorld();
     const ui = this.ctx.getUi();
-    if (world === null || ui.isDialogueOpen || this.ctx.fx.isFishing) {
+    if (
+      world === null ||
+      ui.isDialogueOpen ||
+      this.ctx.fx.isFishing ||
+      this.ctx.getNowSec() < this.suppressAutoDialogueUntilSec
+    ) {
       return;
     }
     const auto = world.takeAutoDialogue();
@@ -604,6 +775,7 @@ export class InteractionRouter {
     }
     this.autoDialogueId = auto.id;
     this.openShopAfterDialogue = false;
+    this.clearInputState("open-dialogue");
     ui.startDialogue(world.text.prompts.merchantName, auto.lines, world.text.continue);
   }
 
@@ -629,6 +801,28 @@ export class InteractionRouter {
       this.ctx.getUi().openShop(world);
     }
     this.openShopAfterDialogue = false;
+  }
+
+  public onDialogueCancelled(): void {
+    const world = this.ctx.getWorld();
+    const nowMs = this.ctx.platform.nowMs();
+    this.ignorePrimaryUntilMs = nowMs + DIALOGUE_CANCEL_PRIMARY_LOCK_MS;
+    this.openShopAfterDialogue = false;
+
+    if (world !== null) {
+      if (this.autoDialogueId !== null) {
+        const id = this.autoDialogueId;
+        this.autoDialogueId = null;
+        world.completeAutoDialogue(id);
+        this.suppressAutoDialogueUntilSec = this.ctx.getNowSec() + 0.5;
+      }
+      if (this.merchantTalkId !== null) {
+        const id = this.merchantTalkId;
+        this.merchantTalkId = null;
+        world.completeMerchantTalk(id);
+      }
+    }
+    this.clearInputState("dialogue-cancel");
   }
 
   public showFailure(reason: RejectReason): void {
@@ -737,6 +931,49 @@ export class InteractionRouter {
       this.selectSlot(this.slotHolding("watering_can"));
       ui.toggleBag(world);
     }
+  }
+
+  private enterPlacementMode(mode: PlacementMode): void {
+    const ui = this.ctx.getUi();
+    ui.modals.close();
+    this.editModeState = false;
+    ui.modals.setEditChrome(null);
+    this.placementState = mode;
+    this.initLayoutCursor();
+    this.clearInputState("enter-placement");
+  }
+
+  private initLayoutCursor(): void {
+    const pointerCell = this.input.aim.source === "pointer" ? this.tryMouseCell() : null;
+    const initial = pointerCell ?? facingCell(this.playerCell(), this.ctx.playerNode.rotation.y);
+    this.layoutCursor.enter(initial);
+  }
+
+  private exitLayoutMode(): void {
+    this.placementState = null;
+    this.editModeState = false;
+    this.layoutCursor.exit();
+    this.ctx.getUi().modals.setEditChrome(null);
+    this.clearInputState("exit-layout");
+  }
+
+  private cancelFishing(world: SimWorld, nowMs: number, clearInputs: boolean): void {
+    this.ctx.fx.finishFish(world, false, this.createFishingHooks());
+    this.ignorePrimaryUntilMs = nowMs + FISH_CANCEL_PRIMARY_LOCK_MS;
+    if (clearInputs) {
+      this.clearInputState("fish-cancel");
+    }
+  }
+
+  private facingCaveDir(world: SimWorld): GridDir | null {
+    if (world.caveState === null) {
+      return null;
+    }
+    const faced = caveFacingCell(world.caveState.playerCell, this.ctx.playerNode.rotation.y);
+    return {
+      dx: faced.x - world.caveState.playerCell.x,
+      dy: faced.y - world.caveState.playerCell.y,
+    };
   }
 
   private onHandSlotClicked(): void {
@@ -971,9 +1208,8 @@ export class InteractionRouter {
     return def !== null && findBehavior(def, "seed") !== null;
   }
 
-  private use(fromKeyboard: boolean): void {
-    const world = this.ctx.getWorld();
-    if (this.ctx.getUi().isBlockingWorld || world === null) {
+  private use(world: SimWorld, fromKeyboardOrGamepad: boolean): void {
+    if (this.ctx.getUi().isBlockingWorld || !this.ctx.fx.isShadeIdle) {
       return;
     }
     if (this.ctx.fx.isBite) {
@@ -983,40 +1219,104 @@ export class InteractionRouter {
     if (this.ctx.fx.isFishing) {
       return;
     }
-    if (!this.ctx.fx.isShadeIdle) {
-      return;
-    }
     if (world.areaKind === "cave") {
-      this.useInCave(world, fromKeyboard);
+      this.useInCave(world, fromKeyboardOrGamepad);
       return;
     }
     if (world.indoors) {
-      this.useInside();
+      this.useInside(false);
       return;
     }
 
     const playerCell = this.playerCell();
-    const mouseCell = this.tryMouseCell();
-    let target: Cell;
-    if (fromKeyboard) {
-      const aimed =
-        mouseCell !== null && inReach(playerCell, mouseCell)
-          ? mouseCell
-          : facingCell(playerCell, this.ctx.playerNode.rotation.y);
-      target =
-        world.shellAt(playerCell) !== null && world.shellAt(aimed) === null && mouseCell === null
-          ? playerCell
-          : aimed;
-    } else {
-      if (mouseCell === null) return;
-      if (!inReach(playerCell, mouseCell)) {
-        this.faceCell(mouseCell);
-        return;
+    const resolved = this.resolveCurrentTarget(world);
+
+    if (resolved.source === "pointer" && !resolved.inReach) {
+      if (fromKeyboardOrGamepad) {
+        // Spec 1.3: Space/A on out-of-reach pointer cell -> no action, no facing change, subtle blocked bump
+        const dx = Math.sign(resolved.cell.x - playerCell.x);
+        const dy = Math.sign(playerCell.y - resolved.cell.y);
+        this.ctx.onCaveBlockedBump?.(dx, dy);
+      } else {
+        this.faceCell(resolved.cell);
       }
-      target = mouseCell;
+      return;
     }
 
-    this.performOnCell(playerCell, target);
+    this.performOnCell(playerCell, resolved.cell);
+  }
+
+  private tryFarmRepeatStep(world: SimWorld): void {
+    if (this.ctx.getUi().isBlockingWorld || !this.ctx.fx.isShadeIdle || this.ctx.fx.isFishing) {
+      this.farmRepeat.stopHold();
+      return;
+    }
+    if (world.areaKind === "cave") {
+      return;
+    }
+    if (world.indoors) {
+      this.useInside(true);
+      return;
+    }
+    const resolved = this.resolveCurrentTarget(world);
+    if (!resolved.inReach) {
+      return;
+    }
+    this.tryFarmActionOnSurfaceCell(world, resolved.cell, true);
+  }
+
+  private tryFarmActionOnSurfaceCell(world: SimWorld, cell: Cell, isRepeat: boolean): void {
+    const kind = classifySurfaceFarmAction(world, cell);
+    if (kind === null) {
+      return;
+    }
+    const beforeSig = surfaceCellSignature(world, cell);
+    if (isRepeat && this.farmRepeat.shouldSkipSignature(beforeSig)) {
+      return;
+    }
+    const playerCell = this.playerCell();
+    if (!sameCell(cell, playerCell)) {
+      this.faceCell(cell);
+    }
+    const prevDay = world.day;
+    let res: CommandResult;
+    this.triggerSwing();
+    if (kind === "harvest") {
+      res = world.harvest(cell);
+      if (res.ok) {
+        this.ctx.audio.playHarvest();
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.25, 0)), PALETTE.clay, 8);
+      }
+    } else if (kind === "till") {
+      res = world.till(cell);
+      if (res.ok) {
+        this.ctx.audio.playSfx("till");
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.12, 0)), PALETTE.dirt, 7);
+      }
+    } else if (kind === "plant") {
+      res = world.plant(cell);
+      if (res.ok) {
+        this.ctx.audio.playSfx("plant");
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.leafLight, 6);
+      }
+    } else {
+      res = world.water(cell);
+      if (res.ok) {
+        this.ctx.audio.playSfx("water");
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.sea, 8);
+      }
+    }
+
+    if (res.ok) {
+      this.farmRepeat.recordSuccessSignature(surfaceCellSignature(world, cell));
+      if (res.fainted || world.day > prevDay) {
+        this.farmRepeat.stopHold();
+        this.ctx.beginWake(res.firstFaint);
+      }
+    } else {
+      this.farmRepeat.stopHold();
+      this.showFailure(res.reason);
+    }
   }
 
   private performOnCell(playerCell: Cell, cell: Cell): void {
@@ -1035,6 +1335,7 @@ export class InteractionRouter {
         this.autoDialogueId = null;
         this.merchantTalkId = talk.talkId;
         this.openShopAfterDialogue = talk.openShop;
+        this.clearInputState("open-dialogue");
         this.ctx
           .getUi()
           .startDialogue(world.text.prompts.merchantName, talk.lines, world.text.continue);
@@ -1096,8 +1397,7 @@ export class InteractionRouter {
       });
       if (started) {
         this.ladderCooldownUntilSec = nowSec + CAVE_LADDER_COOLDOWN_SEC;
-        this.pressedKeys.clear();
-        this.bufferedCaveDir = null;
+        this.clearInputState("enter-cave");
         this.ctx.onCaveTransition?.();
         this.ctx.audio.playLadderSequence(false);
       }
@@ -1146,15 +1446,7 @@ export class InteractionRouter {
     }
 
     if (world.isMature(cell)) {
-      this.triggerSwing();
-      const harvest = world.harvest(cell);
-      if (harvest.ok) {
-        this.ctx.audio.playHarvest();
-        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.25, 0)), PALETTE.clay, 8);
-        this.checkRollover(prevDay, harvest);
-      } else {
-        this.showFailure(harvest.reason);
-      }
+      this.tryFarmActionOnSurfaceCell(world, cell, false);
       return;
     }
 
@@ -1181,6 +1473,7 @@ export class InteractionRouter {
     }
 
     if (world.canOpenShippingBox(cell)) {
+      this.clearInputState("open-shipping");
       this.ctx.getUi().openShipping(world);
       return;
     }
@@ -1189,7 +1482,7 @@ export class InteractionRouter {
       if (this.tryPlaceSprinkler(cell, prevDay)) {
         return;
       }
-      if (this.handleSoilAction(cell, prevDay)) {
+      if (this.handleSoilAction(cell)) {
         return;
       }
     }
@@ -1247,26 +1540,18 @@ export class InteractionRouter {
     return false;
   }
 
-  private handleSoilAction(cell: Cell, prevDay: number): boolean {
+  private handleSoilAction(cell: Cell): boolean {
     const world = this.ctx.getWorld();
     if (world === null) return false;
     const action = this.heldAction();
 
     if (action === "till" && !world.isTilled(cell)) {
-      this.triggerSwing();
-      const till = world.till(cell);
-      if (till.ok) {
-        this.ctx.audio.playSfx("till");
-        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.12, 0)), PALETTE.dirt, 7);
-        this.checkRollover(prevDay, till);
-      } else {
-        this.showFailure(till.reason);
-      }
+      this.tryFarmActionOnSurfaceCell(world, cell, false);
       return true;
     }
 
     if (this.holdingSeed() && world.isTilled(cell) && !world.hasCrop(cell)) {
-      this.plantSeedOnCell(cell, prevDay);
+      this.tryFarmActionOnSurfaceCell(world, cell, false);
       return true;
     }
 
@@ -1274,15 +1559,7 @@ export class InteractionRouter {
       if (!world.isTilled(cell) || world.isWatered(cell)) {
         return true;
       }
-      this.triggerSwing();
-      const water = world.water(cell);
-      if (water.ok) {
-        this.ctx.audio.playSfx("water");
-        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.sea, 8);
-        this.checkRollover(prevDay, water);
-      } else {
-        this.showFailure(water.reason);
-      }
+      this.tryFarmActionOnSurfaceCell(world, cell, false);
       return true;
     }
 
@@ -1311,24 +1588,9 @@ export class InteractionRouter {
     return true;
   }
 
-  private plantSeedOnCell(cell: Cell, prevDay: number): void {
-    const world = this.ctx.getWorld();
-    if (world === null) return;
-    this.triggerSwing();
-    const plant = world.plant(cell);
-    if (plant.ok) {
-      this.ctx.audio.playSfx("plant");
-      this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.16, 0)), PALETTE.leafLight, 6);
-      this.checkRollover(prevDay, plant);
-    } else {
-      this.showFailure(plant.reason);
-    }
-  }
-
-  private confirmPlacement(): void {
+  private confirmPlacement(cell: Cell | null): void {
     const world = this.ctx.getWorld();
     const mode = this.placementState;
-    const cell = this.tryMouseCell();
     if (world === null || mode === null || cell === null) {
       return;
     }
@@ -1345,16 +1607,25 @@ export class InteractionRouter {
               ? world.relocateBuilding(mode.relocateId, cell)
               : world.orderBuilding(mode.kind, cell);
     if (result.ok) {
-      this.placementState = null;
       this.ctx.onBuildingPlaced(mode.kind, cell);
+      // Spec 3.6: continuous placement for shop building orders
+      if (mode.intent === "order" && mode.relocateId === null && !mode.debug) {
+        const cont = canContinueOrderingBuilding(world, mode.kind);
+        if (cont.ok) {
+          return;
+        }
+        this.exitLayoutMode();
+        this.showFailure(cont.reason);
+        return;
+      }
+      this.exitLayoutMode();
     } else {
       this.showFailure(result.reason);
     }
   }
 
-  private pickEditTarget(): void {
+  private pickEditTarget(cell: Cell | null): void {
     const world = this.ctx.getWorld();
-    const cell = this.tryMouseCell();
     if (world === null || cell === null) {
       return;
     }
@@ -1452,6 +1723,7 @@ export class InteractionRouter {
       const def = piece !== undefined ? world.catalog.find(piece.itemId) : null;
       const lore = def !== null ? findBehavior(def, "lore") : null;
       if (lore !== null) {
+        this.clearInputState("open-lore");
         this.ctx.getUi().openLore(world, lore.loreId, {
           plane: best.plane,
           x: best.x,
@@ -1464,18 +1736,28 @@ export class InteractionRouter {
     return true;
   }
 
-  private useInCave(world: SimWorld, fromKeyboard: boolean): void {
+  private useInCave(world: SimWorld, fromKeyboardOrGamepad: boolean): void {
     const cave = world.caveState;
     if (cave === null) {
       return;
     }
     const playerCell = cave.playerCell;
-    const mouseCell = this.tryMouseCell();
-    const target = fromKeyboard
-      ? pickCaveKeyboardTarget(world, playerCell, this.ctx.playerNode.rotation.y, mouseCell)
-      : mouseCell !== null
-        ? describeCaveCellAction(world, playerCell, mouseCell)
-        : null;
+    const resolved = this.resolveCurrentTarget(world);
+    const target = resolved.caveTarget;
+
+    if (resolved.source === "pointer" && !resolved.actionable) {
+      const dx = Math.sign(resolved.cell.x - playerCell.x);
+      const dy = Math.sign(resolved.cell.y - playerCell.y);
+      if (fromKeyboardOrGamepad) {
+        if (!resolved.inReach) {
+          this.ctx.onCaveBlockedBump?.(dx, dy);
+        }
+      } else if (dx !== 0 || dy !== 0) {
+        this.ctx.playerNode.rotation.set(0, Math.atan2(dx, dy), 0);
+      }
+      return;
+    }
+
     if (target === null) {
       return;
     }
@@ -1512,8 +1794,7 @@ export class InteractionRouter {
       });
       if (started) {
         this.ladderCooldownUntilSec = nowSec + CAVE_LADDER_COOLDOWN_SEC;
-        this.pressedKeys.clear();
-        this.bufferedCaveDir = null;
+        this.clearInputState("exit-cave");
         this.ctx.onCaveTransition?.();
         this.ctx.audio.playLadderSequence(true);
       }
@@ -1544,8 +1825,7 @@ export class InteractionRouter {
       });
       if (started) {
         this.ladderCooldownUntilSec = nowSec + CAVE_LADDER_COOLDOWN_SEC;
-        this.pressedKeys.clear();
-        this.bufferedCaveDir = null;
+        this.clearInputState("cave-ladder");
         this.ctx.onCaveTransition?.();
         this.ctx.audio.playLadderSequence(goingUp);
       }
@@ -1565,12 +1845,13 @@ export class InteractionRouter {
         this.travelPaintedDoor(doorId, targets[0].id);
         return;
       }
+      this.clearInputState("open-painted-door");
       this.ctx.audio.playUiClick();
       this.ctx.getUi().openPaintedDoor(world, doorId);
       return;
     }
 
-    this.bufferedCaveDir = null;
+    this.caveStep.reset();
 
     if (target.kind === "unseal") {
       this.triggerSwing();
@@ -1608,7 +1889,6 @@ export class InteractionRouter {
       return;
     }
 
-    // fragment
     this.triggerSwing();
     const res = world.cavePickFragment(target.cell);
     if (res.ok) {
@@ -1645,8 +1925,7 @@ export class InteractionRouter {
     });
     if (started) {
       this.ladderCooldownUntilSec = nowSec + 0.5;
-      this.pressedKeys.clear();
-      this.bufferedCaveDir = null;
+      this.clearInputState("painted-door");
       this.ctx.onCaveTransition?.();
       this.ctx.audio.playSfx("paintedDoorPass");
     }
@@ -1693,22 +1972,22 @@ export class InteractionRouter {
     this.checkRollover(prevDay, res);
   }
 
-  private useInside(): void {
+  private useInside(isRepeat: boolean): void {
     const world = this.ctx.getWorld();
     if (world === null) return;
     const pos = this.ctx.playerNode.position;
-    if (this.tryFurniture(world, pos)) {
+    if (!isRepeat && this.tryFurniture(world, pos)) {
       return;
     }
     if (world.location === "tent") {
-      if (TentInterior.near(pos, this.ctx.areas.homeView(world).bed)) {
+      if (!isRepeat && TentInterior.near(pos, this.ctx.areas.homeView(world).bed)) {
         this.trySleepInBed();
       }
       return;
     }
     const room = this.ctx.areas.getRoom(world.location);
     if (room === undefined) return;
-    if (room.trough !== null && TentInterior.near(pos, room.trough)) {
+    if (!isRepeat && room.trough !== null && TentInterior.near(pos, room.trough)) {
       this.finishInterior(world.useInteriorCell({ x: 0, y: 0 }));
       return;
     }
@@ -1724,13 +2003,24 @@ export class InteractionRouter {
       }
     }
     if (nearest !== undefined && best < 0.8) {
+      if (isRepeat) {
+        if (classifyInteriorFarmAction(world, nearest.cell) === null) {
+          return;
+        }
+        const sig = interiorCellSignature(world, nearest.cell);
+        if (this.farmRepeat.shouldSkipSignature(sig)) {
+          return;
+        }
+      }
       const before = world.interiorPlot(nearest.cell);
       const wasTilled = before?.tilled === true;
       const hadCrop = before?.hasCrop === true;
       const wasWatered = before?.watered === true;
+      const prevDay = world.day;
       const res = world.useInteriorCell(nearest.cell);
       this.finishInterior(res);
       if (res.ok) {
+        this.farmRepeat.recordSuccessSignature(interiorCellSignature(world, nearest.cell));
         const after = world.interiorPlot(nearest.cell);
         if (hadCrop && after?.hasCrop !== true) {
           this.ctx.audio.playHarvest();
@@ -1741,16 +2031,24 @@ export class InteractionRouter {
         } else if (!wasWatered && after?.watered === true) {
           this.ctx.audio.playSfx("water");
         }
+        if (res.fainted || world.day > prevDay) {
+          this.farmRepeat.stopHold();
+          this.ctx.beginWake(res.firstFaint);
+        }
+      } else if (isRepeat) {
+        this.farmRepeat.stopHold();
       }
       return;
     }
-    const residents = world.animalsAt(world.location);
-    residents.forEach((_animal, index) => {
-      const spot = room.spawn.clone().add(new Vector3((index - 1.5) * 0.7, 0, -0.2));
-      if (TentInterior.near(pos, spot)) {
-        this.finishInterior(world.useInteriorCell({ x: index, y: 1 }));
-      }
-    });
+    if (!isRepeat) {
+      const residents = world.animalsAt(world.location);
+      residents.forEach((_animal, index) => {
+        const spot = room.spawn.clone().add(new Vector3((index - 1.5) * 0.7, 0, -0.2));
+        if (TentInterior.near(pos, spot)) {
+          this.finishInterior(world.useInteriorCell({ x: index, y: 1 }));
+        }
+      });
+    }
   }
 
   private trySleepInBed(): void {

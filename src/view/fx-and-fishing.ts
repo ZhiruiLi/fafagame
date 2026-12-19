@@ -19,9 +19,15 @@ interface ClayParticle {
 }
 
 export interface FishingHooks {
-  readonly setBanner: (text: string | null, bite: boolean, keyHint: string) => void;
+  readonly setBanner: (
+    text: string | null,
+    bite: boolean,
+    keyHint: string,
+    cancelHint?: string,
+  ) => void;
   readonly playAction: (name: string) => void;
   readonly showFailure: (reason: RejectReason) => void;
+  readonly getKeyHints?: () => { readonly primary: string; readonly cancel: string };
 }
 
 export class FxAndFishing {
@@ -140,7 +146,8 @@ export class FxAndFishing {
     this.fishTime = 0;
     this.splashCooldown = 0;
     this.fishWait = rngRange(this.rng, 1.5, 3.0);
-    hooks.setBanner(world.text.fishing, false, world.text.prompts.keyUse);
+    const hints = hooks.getKeyHints?.() ?? { primary: world.text.prompts.keyUse, cancel: "Esc" };
+    hooks.setBanner(world.text.fishing, false, hints.primary, hints.cancel);
     this.bobber.position.copy(fishBobberHome());
     this.bobber.visible = true;
     this.biteAlert.visible = false;
@@ -157,24 +164,27 @@ export class FxAndFishing {
 
     if (!world.isFishing) {
       this.fishPhase = "None";
-      hooks.setBanner(null, false, "");
+      hooks.setBanner(null, false, "", "");
       this.bobber.visible = false;
       this.biteAlert.visible = false;
       return;
     }
 
+    const hints = hooks.getKeyHints?.() ?? { primary: world.text.prompts.keyUse, cancel: "Esc" };
     this.fishTime += deltaSec;
     const spot = fishBobberHome();
     if (this.fishPhase === "Wait") {
+      hooks.setBanner(world.text.fishing, false, hints.primary, hints.cancel);
       this.bobber.position.set(spot.x, spot.y + Math.sin(this.fishTime * 5.5) * 0.04, spot.z);
       if (this.fishTime >= this.fishWait) {
         this.fishPhase = "Bite";
         this.fishTime = 0;
-        hooks.setBanner(world.text.bite, true, world.text.prompts.keyUse);
+        hooks.setBanner(world.text.bite, true, hints.primary, "");
         this.biteAlert.visible = true;
         this.spawnBurst(spot, "#FFFFFF", 7);
       }
     } else {
+      hooks.setBanner(world.text.bite, true, hints.primary, "");
       this.bobber.position.set(spot.x, spot.y - 0.06 + Math.sin(this.fishTime * 28) * 0.07, spot.z);
       this.biteAlert.position.set(
         spot.x,
@@ -196,7 +206,7 @@ export class FxAndFishing {
     const spot = fishBobberHome();
     const result = world.resolveFishing(hooked);
     this.fishPhase = "None";
-    hooks.setBanner(null, false, "");
+    hooks.setBanner(null, false, "", "");
     this.bobber.visible = false;
     this.biteAlert.visible = false;
     hooks.playAction("fish_pull");

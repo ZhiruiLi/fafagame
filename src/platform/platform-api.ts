@@ -4,6 +4,18 @@ import type { SaveStorage } from "../sim/index.js";
 
 export type SmokeMode = "none" | "dialogue" | "shop" | "farmActions" | "bag" | "bagExpanded";
 
+export type ActiveInputDevice = "kbm" | "gamepad";
+
+export interface GamepadSnapshot {
+  readonly connected: boolean;
+  readonly justDisconnected: boolean;
+  readonly buttons: readonly boolean[];
+  readonly leftTrigger: number;
+  readonly rightTrigger: number;
+  readonly axisX: number;
+  readonly axisY: number;
+}
+
 export interface LaunchOptions {
   readonly welcomeMode: boolean;
   readonly smokeMode: SmokeMode;
@@ -27,7 +39,8 @@ export interface InputCallbacks {
   onPointerMove(x: number, y: number): void;
   onPointerDown(x: number, y: number, button: number, shiftKey: boolean): void;
   onPointerUp(x: number, y: number, button: number): void;
-  onWheel(deltaY: number): void;
+  onPointerLeave(): void;
+  onWheel(deltaPx: number): void;
   onResize(): void;
   onBlur(): void;
 }
@@ -46,6 +59,9 @@ export interface PlatformApi {
   loadGlb(url: string): Promise<GLTF>;
   subscribeInput(callbacks: InputCallbacks): () => void;
   subscribePageHide(listener: () => void): () => void;
+  pollGamepad(): GamepadSnapshot;
+  getActiveInputDevice(): ActiveInputDevice;
+  notifyInputActivity(device: ActiveInputDevice, nowMs?: number): ActiveInputDevice;
   requestFrame(callback: (timeMs: number) => void): number;
   cancelFrame(handle: number): void;
   nowMs(): number;

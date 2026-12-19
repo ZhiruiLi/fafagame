@@ -9,9 +9,14 @@ import {
   Scene,
   type Camera,
 } from "three";
-import type { Offscreen2DSurface, PlatformApi } from "../../platform/platform-api.js";
+import type {
+  ActiveInputDevice,
+  Offscreen2DSurface,
+  PlatformApi,
+} from "../../platform/platform-api.js";
 import type { FurniturePlane, SimWorld } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
+import type { GridDir } from "../input/semantic-input.js";
 import { DialogueOverlay } from "./dialogue-overlay.js";
 import { FloatingTextLayer } from "./floating-text-layer.js";
 import { HudView, type HudCallbacks } from "./hud-view.js";
@@ -55,6 +60,7 @@ export class UiRoot {
   private dialogueSpeaker = "";
   private dialogueContinue = "";
   private onDialogueFinished: (() => void) | null = null;
+  private onDialogueCancelled: (() => void) | null = null;
 
   private pointerLogicalX = -9999;
   private pointerLogicalY = -9999;
@@ -106,6 +112,10 @@ export class UiRoot {
 
   public setOnDialogueFinished(cb: () => void): void {
     this.onDialogueFinished = cb;
+  }
+
+  public setOnDialogueCancelled(cb: () => void): void {
+    this.onDialogueCancelled = cb;
   }
 
   public resize(vpWidth: number, vpHeight: number, dpr: number): void {
@@ -190,15 +200,66 @@ export class UiRoot {
     this.modals.openPaintedDoor(world, fromDoorId);
   }
 
+  public cancelDialogue(): boolean {
+    if (!this.dialogue.isOpen) {
+      return false;
+    }
+    this.dialogue.hide();
+    this.dialogueLines = [];
+    this.onDialogueCancelled?.();
+    return true;
+  }
+
   public handleEscape(): boolean {
     if (this.welcome.isOpen) {
       return this.welcome.handleEscape();
     }
     if (this.dialogue.isOpen) {
-      this.advanceDialogue();
-      return true;
+      return this.cancelDialogue();
     }
-    return this.modals.close();
+    return this.modals.handleCancel();
+  }
+
+  public handleSemanticNavigation(
+    dir: GridDir | null,
+    dtMs: number,
+    confirm: boolean,
+    cancel: boolean,
+    quickTransfer: boolean,
+  ): { readonly handled: boolean; readonly closedOverlay: boolean } {
+    if (this.welcome.isOpen) {
+      if (cancel) {
+        return { handled: this.welcome.handleEscape(), closedOverlay: false };
+      }
+      return {
+        handled: this.welcome.handleNavigation(dir, dtMs, confirm),
+        closedOverlay: false,
+      };
+    }
+
+    if (this.dialogue.isOpen) {
+      if (cancel) {
+        this.cancelDialogue();
+        return { handled: true, closedOverlay: true };
+      }
+      if (confirm) {
+        this.advanceDialogue();
+        return { handled: true, closedOverlay: !this.dialogue.isOpen };
+      }
+      return { handled: false, closedOverlay: false };
+    }
+
+    if (this.modals.active !== ModalKind.None) {
+      if (cancel) {
+        const wasHolding = this.modals.isHoldingSlot;
+        const ok = this.modals.handleCancel();
+        return { handled: ok, closedOverlay: ok && !wasHolding };
+      }
+      const ok = this.modals.handleNavigation(dir, dtMs, confirm, quickTransfer);
+      return { handled: ok, closedOverlay: false };
+    }
+
+    return { handled: false, closedOverlay: false };
   }
 
   public onPointerMove(vpX: number, vpY: number): void {
@@ -242,6 +303,8 @@ export class UiRoot {
     shade: ShadeVisualState,
     deltaSec: number,
     nowSec: number,
+    activeDevice: ActiveInputDevice = "kbm",
+    layoutActive = false,
   ): void {
     this.toasts.tick(deltaSec);
     this.floatingText.tick(deltaSec);
@@ -291,6 +354,8 @@ export class UiRoot {
       this.hud.draw(ctx, this.assets, this.skins, this.hits, this.tooltips, world, {
         dimmedByOverlay: blocking,
         hideHotbar: this.dialogue.isOpen,
+        layoutActive,
+        activeDevice,
         logicalW: this.logicalW,
         logicalH: this.logicalH,
         pointerX: this.pointerLogicalX,
@@ -318,6 +383,7 @@ export class UiRoot {
         this.pointerLogicalX,
         this.pointerLogicalY,
         this.pressedRegionId,
+        activeDevice,
       );
 
       this.tooltips.draw(

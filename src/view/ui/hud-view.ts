@@ -1,3 +1,4 @@
+import type { ActiveInputDevice } from "../../platform/platform-api.js";
 import { formatText, type SimWorld } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { drawItemSlot } from "./item-slot-button.js";
@@ -41,6 +42,7 @@ export class HudView {
   private fishMessage: string | null = null;
   private fishUrgent = false;
   private fishKeyText = "";
+  private fishCancelKeyText = "";
 
   private displayStaminaRatio = 1;
   private displayHpRatio = 1;
@@ -68,10 +70,16 @@ export class HudView {
     this.callbacks = callbacks;
   }
 
-  public setFishBanner(message: string | null, urgent: boolean, keyText: string): void {
+  public setFishBanner(
+    message: string | null,
+    urgent: boolean,
+    keyText: string,
+    cancelKeyText = "",
+  ): void {
     this.fishMessage = message;
     this.fishUrgent = urgent;
     this.fishKeyText = keyText;
+    this.fishCancelKeyText = cancelKeyText;
   }
 
   public cue(kind: HudCue, denied: boolean, gain = false, nowSec = 0): void {
@@ -91,6 +99,8 @@ export class HudView {
     options: {
       readonly dimmedByOverlay: boolean;
       readonly hideHotbar: boolean;
+      readonly layoutActive?: boolean;
+      readonly activeDevice?: ActiveInputDevice;
       readonly logicalW: number;
       readonly logicalH: number;
       readonly pointerX: number;
@@ -102,6 +112,8 @@ export class HudView {
     const {
       dimmedByOverlay,
       hideHotbar,
+      layoutActive = false,
+      activeDevice = "kbm",
       logicalW,
       logicalH,
       pointerX,
@@ -155,7 +167,7 @@ export class HudView {
     );
 
     let hotbarRect: Rect | null = null;
-    if (!hideHotbar) {
+    if (!hideHotbar && !layoutActive) {
       hotbarRect = this.drawBottomDock(
         ctx,
         assets,
@@ -169,15 +181,20 @@ export class HudView {
         pointerY,
         pressedRegionId,
         dimmedByOverlay,
+        activeDevice,
         nowSec,
       );
     }
 
-    if (!hideHotbar && !dimmedByOverlay && hotbarRect !== null) {
+    if (!hideHotbar && !dimmedByOverlay && !layoutActive && hotbarRect !== null) {
       this.drawHeldBanner(ctx, world, hotbarRect, nowSec);
     }
 
-    if (dimmedByOverlay || hideHotbar) {
+    if (layoutActive && !dimmedByOverlay) {
+      this.drawLayoutHintBar(ctx, logicalW, logicalH, activeDevice);
+    }
+
+    if (dimmedByOverlay || hideHotbar || layoutActive) {
       tooltip.clearIfOwner("hud");
     }
 
@@ -351,6 +368,7 @@ export class HudView {
     pointerY: number,
     pressedRegionId: string | null,
     blocked: boolean,
+    activeDevice: ActiveInputDevice,
     nowSec: number,
   ): Rect {
     const slotCount = world.hotbarSlots;
@@ -412,7 +430,7 @@ export class HudView {
             def,
             count: stack?.count ?? 0,
             quality: stack?.quality,
-            keyHint: String(i + 1),
+            keyHint: activeDevice === "gamepad" ? "" : String(i + 1),
             selected: i === world.selectedSlot,
             hovered,
             pressed: pressedRegionId === id,
@@ -435,11 +453,33 @@ export class HudView {
           if (hovered && !hoverState.matched) {
             hoverState.matched = true;
             if (def !== null && stack !== null) {
+              tooltip.setPanelAnchor(null);
               tooltip.showItem("hud", world, def, stack.count, "", stack.quality ?? "normal");
             } else {
               tooltip.clearIfOwner("hud");
             }
           }
+        }
+
+        if (activeDevice === "gamepad") {
+          const lbSize = measureKeycapWidth(ctx, "LB", 11);
+          const rbSize = measureKeycapWidth(ctx, "RB", 11);
+          drawKeycap(
+            ctx,
+            "LB",
+            hotbarRect.x - lbSize.width - 6,
+            hotbarRect.y + (hotbarRect.height - lbSize.height) * 0.5,
+            true,
+            11,
+          );
+          drawKeycap(
+            ctx,
+            "RB",
+            hotbarRect.x + hotbarRect.width + 6,
+            hotbarRect.y + (hotbarRect.height - rbSize.height) * 0.5,
+            true,
+            11,
+          );
         }
       },
     );
@@ -526,7 +566,7 @@ export class HudView {
       rect: packRect,
       def: packDef,
       count: packDef !== null ? 1 : 0,
-      keyHint: "I",
+      keyHint: activeDevice === "gamepad" ? "Y" : "I",
       emptySilhouette: IconKind.Bag,
       selected: false,
       hovered: packHovered,
@@ -759,6 +799,25 @@ export class HudView {
     ctx.restore();
   }
 
+  private drawLayoutHintBar(
+    ctx: CanvasRenderingContext2D,
+    logicalW: number,
+    logicalH: number,
+    activeDevice: ActiveInputDevice,
+  ): void {
+    const text = activeDevice === "gamepad" ? "A 放置 · B 退出" : "左键 放置 · 右键/Esc 退出";
+    ctx.font = uiFont(15, 600);
+    const width = Math.ceil(ctx.measureText(text).width + 36);
+    const height = 36;
+    const x = Math.round((logicalW - width) * 0.5);
+    const y = logicalH - height - 18;
+    drawPill(ctx, { x, y, width, height }, "rgba(58, 42, 40, 0.90)", "#C7AA84", 2, 999);
+    ctx.fillStyle = UI_COLORS.creamText;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + width * 0.5, y + height * 0.5);
+  }
+
   private drawFishBanner(
     ctx: CanvasRenderingContext2D,
     assets: AssetCache,
@@ -775,7 +834,14 @@ export class HudView {
         ? measureKeycapWidth(ctx, this.fishKeyText, 13)
         : null;
     const keyW = keySize !== null ? keySize.width + 8 : 0;
-    const contentW = 22 + 8 + keyW + textW;
+
+    const showCancel = !this.fishUrgent && this.fishCancelKeyText.length > 0;
+    const cancelKeySize = showCancel ? measureKeycapWidth(ctx, this.fishCancelKeyText, 12) : null;
+    ctx.font = uiFont(14, 600);
+    const cancelTextW = showCancel ? ctx.measureText("取消").width : 0;
+    const cancelBlockW = cancelKeySize !== null ? 14 + cancelKeySize.width + 6 + cancelTextW : 0;
+
+    const contentW = 22 + 8 + keyW + textW + cancelBlockW;
     const width = Math.max(380, Math.ceil(contentW + 36));
     const height = 54;
     const x = Math.round((logicalW - width) * 0.5);
@@ -799,6 +865,23 @@ export class HudView {
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(this.fishMessage, cursorX, y + height * 0.5);
+    cursorX += textW;
+
+    if (cancelKeySize !== null && showCancel) {
+      cursorX += 14;
+      drawKeycap(
+        ctx,
+        this.fishCancelKeyText,
+        cursorX,
+        y + (height - cancelKeySize.height) * 0.5,
+        false,
+        12,
+      );
+      cursorX += cancelKeySize.width + 6;
+      ctx.font = uiFont(14, 600);
+      ctx.fillStyle = "rgba(255, 248, 236, 0.92)";
+      ctx.fillText("取消", cursorX, y + height * 0.5);
+    }
   }
 
   private noticeStats(world: SimWorld, nowSec: number): void {

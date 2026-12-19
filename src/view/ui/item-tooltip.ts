@@ -15,6 +15,7 @@ import {
   drawPill,
   uiFont,
   wrapTextLines,
+  type Rect,
 } from "./ui-theme.js";
 
 export function qualityLabel(quality: ItemQuality): string {
@@ -78,6 +79,16 @@ export class ItemTooltipOverlay {
   private content: TooltipContent | null = null;
   private cursorDef: ItemDef | null = null;
   private cursorCount = 0;
+  private panelAnchor: Rect | null = null;
+  private cursorAnchor: { readonly x: number; readonly y: number } | null = null;
+
+  public setPanelAnchor(rect: Rect | null): void {
+    this.panelAnchor = rect;
+  }
+
+  public setCursorAnchor(pos: { readonly x: number; readonly y: number } | null): void {
+    this.cursorAnchor = pos;
+  }
 
   public showItem(
     owner: string,
@@ -137,14 +148,16 @@ export class ItemTooltipOverlay {
     logicalH: number,
   ): void {
     if (this.cursorDef !== null && this.cursorCount > 0) {
+      const cx = this.cursorAnchor !== null ? this.cursorAnchor.x : pointerX;
+      const cy = this.cursorAnchor !== null ? this.cursorAnchor.y : pointerY;
       const iconImg = assets.getImage(iconToImageKey(resolveItemIcon(this.cursorDef.icon)));
-      ctx.drawImage(iconImg, pointerX - 19, pointerY - 19, 40, 40);
+      ctx.drawImage(iconImg, cx - 19, cy - 19, 40, 40);
       if (this.cursorCount > 1) {
         drawOutlinedText(
           ctx,
           this.cursorCount.toString(),
-          pointerX + 24,
-          pointerY + 24,
+          cx + 24,
+          cy + 24,
           uiFont(14, 700),
           UI_COLORS.creamText,
           UI_COLORS.ink,
@@ -193,13 +206,30 @@ export class ItemTooltipOverlay {
     const hintH = hintLines.length > 0 ? 4 + hintLines.length * 16 : 0;
     const boxH = Math.ceil(pad * 2 + headH + bodyH + hintH);
 
-    let x = pointerX + 16;
-    if (x + boxW + 10 > logicalW) {
-      x = Math.max(10, pointerX - boxW - 14);
-    }
-    let y = pointerY - boxH - 12;
-    if (y < 10) {
-      y = Math.min(logicalH - boxH - 10, pointerY + 20);
+    let x: number;
+    let y: number;
+    if (this.panelAnchor !== null) {
+      const rightX = this.panelAnchor.x + this.panelAnchor.width + 14;
+      const leftX = this.panelAnchor.x - boxW - 14;
+      if (rightX + boxW + 10 <= logicalW) {
+        x = rightX;
+        y = Math.max(12, Math.min(logicalH - boxH - 12, this.panelAnchor.y + 12));
+      } else if (leftX >= 10) {
+        x = leftX;
+        y = Math.max(12, Math.min(logicalH - boxH - 12, this.panelAnchor.y + 12));
+      } else {
+        x = Math.max(10, Math.min(logicalW - boxW - 10, this.panelAnchor.x));
+        y = Math.max(10, this.panelAnchor.y - boxH - 10);
+      }
+    } else {
+      x = pointerX + 16;
+      if (x + boxW + 10 > logicalW) {
+        x = Math.max(10, pointerX - boxW - 14);
+      }
+      y = pointerY - boxH - 12;
+      if (y < 10) {
+        y = Math.min(logicalH - boxH - 10, pointerY + 20);
+      }
     }
 
     drawCard(

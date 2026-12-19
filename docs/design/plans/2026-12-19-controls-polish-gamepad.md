@@ -5,6 +5,7 @@
 ## 1. 文件与模块划分
 
 ### 1.1 平台层（`src/platform/`）
+
 - `src/platform/platform-api.ts`
   - 新增 `ActiveInputDevice = "kbm" | "gamepad"`、`GamepadSnapshot`（标准按钮状态、扳机值、左摇杆 `axisX`/`axisY`、`connected`）。
   - `InputCallbacks` 增加 `onPointerLeave(): void`，`onWheel(deltaPx: number)` 接收平台换算后的像素值。
@@ -16,6 +17,7 @@
   - `pollGamepad()` 封装 `navigator.getGamepads()`，严格留在平台层。
 
 ### 1.2 输入与核心交互模块（`src/view/input/` 与 `src/view/`）
+
 - `src/view/input/semantic-input.ts`
   - `SemanticInput`：聚合键盘、鼠标、手柄快照；处理 0.22 径向死区、D-Pad 与摇杆合成 `move` 向量、标准索引按钮映射（`A=0, B=1, X=2, Y=3, LB=4, RB=5, LT=6, RT=7, DPad=12..15`）。
   - 维护 `clearInputState(reason)` 与释放锁（键盘键码集合、手柄按键索引集合、摇杆回中锁），保证过场 / 弹窗关闭 / 退出钓鱼 / 失焦 / 手柄断开后按住键不穿透、不误触 `B` 副键脱困。
@@ -33,6 +35,7 @@
   - `LayoutCursorController`：布局与编辑模式的网格光标（初始为指针格或玩家朝向格；方向键 / 摇杆首次即移一格，220ms DAS + 120ms ARR；边界夹取；鼠标移动 ≥ 4px 接管）。
 
 ### 1.3 表现层集成（`src/view/`）
+
 - `src/view/cave-interaction.ts`：保留 `caveFacingCell`、`describeCaveCellAction`，移除不再使用的邻格回退逻辑（或委托 `resolveTargetCell`）。
 - `src/view/world-indicators.ts`：`WorldIndicators.update` 直接消费 `ResolvedTarget`，不再自行选格。
 - `src/view/interaction-router.ts`：
@@ -48,6 +51,7 @@
 - `src/view/fx-and-fishing.ts`：支持按当前活跃输入设备刷新钓鱼横幅 `keyHint` 及等待阶段取消提示。
 
 ### 1.4 Canvas UI 焦点导航与 HUD 角标（`src/view/ui/`）
+
 - `src/view/ui/ui-focus.ts`
   - 通用 `UiFocusController`：焦点项注册（id、rect、group、action、tooltipPayload）、空间方位导航（不回绕、边缘停住、跨区规则）、350ms DAS + 120ms ARR 重复节拍、暖黄色 `#FFE57F` 手作描边焦点框绘制函数。
 - `src/view/ui/item-tooltip.ts`
@@ -58,6 +62,7 @@
   - 根据 `activeInputDevice` 切换快捷栏 `1–6` / 两端 `LB`/`RB` 角标、背包按钮 `I` / `Y`、钓鱼横幅键帽、布局底部极简操作条（`左键 放置 · 右键/Esc 退出` vs `A 放置 · B 退出`）。
 
 ### 1.5 测试（`tests/`）
+
 - `tests/controls-polish-gamepad.test.ts`：完整覆盖规格 6.2 列出的全部 Vitest 单元测试点。
 
 ## 2. 实施顺序

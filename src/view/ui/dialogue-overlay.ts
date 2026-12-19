@@ -1,4 +1,6 @@
+import type { ActiveInputDevice } from "../../platform/platform-api.js";
 import type { AssetCache } from "../asset-cache.js";
+import { drawWarmFocusRing } from "./ui-focus.js";
 import { IconKind, iconToImageKey } from "./ui-icon.js";
 import type { HitRegionRegistry } from "./ui-layout.js";
 import {
@@ -56,6 +58,7 @@ export class DialogueOverlay {
     pointerX: number,
     pointerY: number,
     pressedRegionId: string | null,
+    activeDevice: ActiveInputDevice = "kbm",
   ): void {
     if (!this.open) {
       return;
@@ -146,10 +149,11 @@ export class DialogueOverlay {
       width: btnW,
       height: btnH,
     };
-    const keySize = measureKeycapWidth(ctx, "空格", 13);
+    const keyLabel = activeDevice === "gamepad" ? "A" : "空格";
+    const keySize = measureKeycapWidth(ctx, keyLabel, 13);
     drawKeycap(
       ctx,
-      "空格",
+      keyLabel,
       btnRect.x - 8 - keySize.width,
       btnRect.y + (btnH - keySize.height) * 0.5,
       true,
@@ -163,6 +167,7 @@ export class DialogueOverlay {
       pressed: pressedRegionId === "dialogue-continue",
       fontSize: 16,
     });
+    drawWarmFocusRing(ctx, btnRect, 12, 3);
     hits.add({
       id: "dialogue-continue",
       rect: btnRect,

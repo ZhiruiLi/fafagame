@@ -8,7 +8,16 @@ import {
 } from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { SaveStorage } from "../sim/index.js";
+import {
+  ActiveDeviceTracker,
+  createEmptyGamepadSnapshot,
+  hasGamepadActivity,
+  normalizeWheelDeltaPx,
+  readGamepadSnapshot,
+} from "./gamepad-input.js";
 import type {
+  ActiveInputDevice,
+  GamepadSnapshot,
   InputCallbacks,
   LaunchOptions,
   Offscreen2DSurface,
@@ -121,7 +130,10 @@ export class WebPlatform implements PlatformApi {
   public readonly saveStorage: SaveStorage = new BrowserSaveStorage();
   private readonly gltfLoader = new GLTFLoader();
   private readonly textureLoader = new TextureLoader();
+  private readonly deviceTracker = new ActiveDeviceTracker();
   private lastCursor: "default" | "pointer" = "default";
+  private activeGamepadIndex: number | null = null;
+  private gamepadDisconnectedFlag = false;
 
   constructor(container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -234,10 +246,13 @@ export class WebPlatform implements PlatformApi {
         event.code === "ArrowUp" ||
         event.code === "ArrowDown" ||
         event.code === "ArrowLeft" ||
-        event.code === "ArrowRight"
+        event.code === "ArrowRight" ||
+        event.code === "AltLeft" ||
+        event.code === "AltRight"
       ) {
         event.preventDefault();
       }
+      this.deviceTracker.notify("kbm", this.nowMs());
       callbacks.onKeyDown(event.code, event.repeat);
     };
 
@@ -260,6 +275,7 @@ export class WebPlatform implements PlatformApi {
 
     const onPointerDown = (event: PointerEvent): void => {
       this.mainCanvas.focus({ preventScroll: true });
+      this.deviceTracker.notify("kbm", this.nowMs());
       const { x, y } = canvasCoords(event);
       callbacks.onPointerDown(x, y, event.button, event.shiftKey);
     };
@@ -269,13 +285,28 @@ export class WebPlatform implements PlatformApi {
       callbacks.onPointerUp(x, y, event.button);
     };
 
+    const onPointerLeave = (): void => {
+      callbacks.onPointerLeave();
+    };
+
     const onContextMenu = (event: MouseEvent): void => {
       event.preventDefault();
     };
 
     const onWheel = (event: WheelEvent): void => {
       event.preventDefault();
-      callbacks.onWheel(event.deltaY);
+      this.deviceTracker.notify("kbm", this.nowMs());
+      const metrics = this.getViewportMetrics();
+      const deltaPx = normalizeWheelDeltaPx(event.deltaY, event.deltaMode, metrics.height);
+      callbacks.onWheel(deltaPx);
+    };
+
+    const onGamepadDisconnected = (event: GamepadEvent): void => {
+      if (this.activeGamepadIndex === null || event.gamepad.index === this.activeGamepadIndex) {
+        this.activeGamepadIndex = null;
+        this.gamepadDisconnectedFlag = true;
+        this.deviceTracker.forceKbm(this.nowMs());
+      }
     };
 
     const onResize = (): void => {
@@ -303,10 +334,12 @@ export class WebPlatform implements PlatformApi {
     this.mainCanvas.addEventListener("pointermove", onPointerMove);
     this.mainCanvas.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointerup", onPointerUp);
+    this.mainCanvas.addEventListener("pointerleave", onPointerLeave);
     this.mainCanvas.addEventListener("contextmenu", onContextMenu);
     this.mainCanvas.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("resize", onResize);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("gamepaddisconnected", onGamepadDisconnected);
     document.addEventListener("visibilitychange", onVisibilityChange);
     document.addEventListener("focusin", onFocusIn);
 
@@ -316,13 +349,61 @@ export class WebPlatform implements PlatformApi {
       this.mainCanvas.removeEventListener("pointermove", onPointerMove);
       this.mainCanvas.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
+      this.mainCanvas.removeEventListener("pointerleave", onPointerLeave);
       this.mainCanvas.removeEventListener("contextmenu", onContextMenu);
       this.mainCanvas.removeEventListener("wheel", onWheel);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("gamepaddisconnected", onGamepadDisconnected);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       document.removeEventListener("focusin", onFocusIn);
     };
+  }
+
+  public pollGamepad(): GamepadSnapshot {
+    const pads =
+      typeof navigator !== "undefined" && typeof navigator.getGamepads === "function"
+        ? navigator.getGamepads()
+        : [];
+    let chosen: Gamepad | null = null;
+    if (this.activeGamepadIndex !== null) {
+      const current = pads[this.activeGamepadIndex] ?? null;
+      if (current?.connected === true) {
+        chosen = current;
+      } else {
+        this.activeGamepadIndex = null;
+        this.gamepadDisconnectedFlag = true;
+        this.deviceTracker.forceKbm(this.nowMs());
+      }
+    }
+    if (chosen === null) {
+      for (const candidate of pads) {
+        if (candidate?.connected === true) {
+          chosen = candidate;
+          this.activeGamepadIndex = candidate.index;
+          break;
+        }
+      }
+    }
+    if (chosen === null) {
+      const disconnected = this.gamepadDisconnectedFlag;
+      this.gamepadDisconnectedFlag = false;
+      return createEmptyGamepadSnapshot(disconnected);
+    }
+    this.gamepadDisconnectedFlag = false;
+    const snapshot = readGamepadSnapshot(chosen);
+    if (hasGamepadActivity(snapshot)) {
+      this.deviceTracker.notify("gamepad", this.nowMs());
+    }
+    return snapshot;
+  }
+
+  public getActiveInputDevice(): ActiveInputDevice {
+    return this.deviceTracker.activeDevice;
+  }
+
+  public notifyInputActivity(device: ActiveInputDevice, nowMs?: number): ActiveInputDevice {
+    return this.deviceTracker.notify(device, nowMs ?? this.nowMs());
   }
 
   public subscribePageHide(listener: () => void): () => void {
