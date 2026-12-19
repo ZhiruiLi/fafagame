@@ -358,8 +358,20 @@ export class DebugPanel {
       this.makeButton("重置碎片记录", () => {
         this.getWorld()?.debug.resetFragments();
       }),
-      this.makeButton("模拟受击(-12体)", () => {
+      this.makeButton("模拟受击(-12生命)", () => {
         this.getWorld()?.debug.simulateCaveHit(12);
+      }),
+      this.makeButton("HP -10", () => {
+        this.getWorld()?.debug.damageHp(10);
+      }),
+      this.makeButton("HP 回满", () => {
+        this.getWorld()?.debug.fillHp();
+      }),
+      this.makeButton("体力清零", () => {
+        this.getWorld()?.debug.zeroStamina();
+      }),
+      this.makeButton("摆出 (13,3) 软锁局面", () => {
+        this.getWorld()?.debug.setupCaveSoftlockDemo();
       }),
     );
 
@@ -504,7 +516,7 @@ export class DebugPanel {
                 `${site.kind}@${String(site.anchor.x)},${String(site.anchor.y)} ${site.stage}`,
             )
             .join(" | ");
-    this.statusLine.textContent = `${date}  ${time} | 体力 ${world.stamina}/${world.staminaMax} | 金币 ${world.gold} | ${sites}`;
+    this.statusLine.textContent = `${date}  ${time} | 体力 ${world.stamina}/${world.staminaMax} | HP ${world.hp}/${world.maxHp} | 金币 ${world.gold} | ${sites}`;
     this.livestockButtonsHost.replaceChildren();
     if (world.home.job !== "none") {
       this.livestockButtonsHost.appendChild(

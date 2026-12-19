@@ -13,6 +13,7 @@ import type { Offscreen2DSurface, PlatformApi } from "../../platform/platform-ap
 import type { FurniturePlane, SimWorld } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { DialogueOverlay } from "./dialogue-overlay.js";
+import { FloatingTextLayer } from "./floating-text-layer.js";
 import { HudView, type HudCallbacks } from "./hud-view.js";
 import { ItemTooltipOverlay } from "./item-tooltip.js";
 import { ModalKind, ModalLayer, type ModalCallbacks } from "./modal-layer.js";
@@ -29,6 +30,7 @@ export interface ShadeVisualState {
 
 export class UiRoot {
   public readonly indicators = new WorldIndicatorLayer();
+  public readonly floatingText = new FloatingTextLayer();
   public readonly hud: HudView;
   public readonly modals: ModalLayer;
   public readonly dialogue: DialogueOverlay;
@@ -242,6 +244,7 @@ export class UiRoot {
     nowSec: number,
   ): void {
     this.toasts.tick(deltaSec);
+    this.floatingText.tick(deltaSec);
     const metrics = this.platform.getViewportMetrics();
     this.resize(metrics.width, metrics.height, metrics.devicePixelRatio);
 
@@ -282,6 +285,8 @@ export class UiRoot {
         this.logicalH,
         nowSec,
       );
+
+      this.floatingText.draw(ctx, camera, this.logicalW, this.logicalH);
 
       this.hud.draw(ctx, this.assets, this.skins, this.hits, this.tooltips, world, {
         dimmedByOverlay: blocking,

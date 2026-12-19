@@ -19,7 +19,12 @@ import {
 import type { AreaDirector } from "./area-director.js";
 import type { AudioManager } from "./audio-manager.js";
 import { CAVE_ORIGIN } from "./cave-area-adapter.js";
-import { describeCaveCellAction, pickCaveKeyboardTarget } from "./cave-interaction.js";
+import {
+  caveFacingCell,
+  describeCaveCellAction,
+  pickCaveKeyboardTarget,
+  type CaveSemanticAction,
+} from "./cave-interaction.js";
 import type { FishingHooks, FxAndFishing } from "./fx-and-fishing.js";
 import { PALETTE } from "./palette.js";
 import { TentInterior } from "./tent-interior.js";
@@ -62,6 +67,7 @@ export interface InteractionContext {
   readonly onUnroundedAbsorb?: (monsterId: string, nowSec: number) => void;
   readonly onQueuerStep?: (groupId: string, nowSec: number) => void;
   readonly onPaintedDoorReveal?: (doorId: string, nowSec: number) => void;
+  readonly onCaveBlockedBump?: (dx: number, dy: number) => void;
   readonly onCaveTransition?: () => void;
   readonly onBuildingPlaced: (kind: BuildingKind, anchor: Cell) => void;
 }
@@ -339,10 +345,29 @@ export class InteractionRouter {
       return;
     }
     if (!ui.isBlockingWorld && !this.isLayoutMode && world.areaKind === "cave") {
+      if ((code === "ShiftLeft" || code === "ShiftRight") && this.ctx.fx.isShadeIdle) {
+        const heldDir = this.currentHeldCaveDirection();
+        if (heldDir !== null) {
+          this.dispatchCaveSemanticAction("evade", heldDir);
+        } else if (world.caveState !== null) {
+          const faced = caveFacingCell(world.caveState.playerCell, this.ctx.playerNode.rotation.y);
+          this.dispatchCaveSemanticAction("evade", {
+            dx: faced.x - world.caveState.playerCell.x,
+            dy: faced.y - world.caveState.playerCell.y,
+          });
+        }
+        return;
+      }
       const dir = keyCodeToCaveDirection(code);
       if (dir !== null) {
-        this.bufferedCaveDir = dir;
         this.mouseActiveState = false;
+        if (this.isShiftHeld()) {
+          if (this.ctx.fx.isShadeIdle) {
+            this.dispatchCaveSemanticAction("evade", dir);
+          }
+          return;
+        }
+        this.bufferedCaveDir = dir;
         return;
       }
     }
@@ -427,6 +452,91 @@ export class InteractionRouter {
 
   public onCaveKeyboardMove(): void {
     this.mouseActiveState = false;
+  }
+
+  public isShiftHeld(): boolean {
+    return this.pressedKeys.has("ShiftLeft") || this.pressedKeys.has("ShiftRight");
+  }
+
+  private currentHeldCaveDirection(): { readonly dx: number; readonly dy: number } | null {
+    if (this.pressedKeys.has("KeyW") || this.pressedKeys.has("ArrowUp")) return { dx: 0, dy: -1 };
+    if (this.pressedKeys.has("KeyS") || this.pressedKeys.has("ArrowDown")) return { dx: 0, dy: 1 };
+    if (this.pressedKeys.has("KeyA") || this.pressedKeys.has("ArrowLeft")) return { dx: -1, dy: 0 };
+    if (this.pressedKeys.has("KeyD") || this.pressedKeys.has("ArrowRight")) return { dx: 1, dy: 0 };
+    return null;
+  }
+
+  public dispatchCaveSemanticAction(
+    action: CaveSemanticAction,
+    payload: { readonly cell?: Cell; readonly dx?: number; readonly dy?: number },
+  ): void {
+    const world = this.ctx.getWorld();
+    if (
+      world?.areaKind !== "cave" ||
+      world.caveState === null ||
+      this.ctx.getUi().isBlockingWorld ||
+      this.isLayoutMode ||
+      !this.ctx.fx.isShadeIdle
+    ) {
+      return;
+    }
+    const prevDay = world.day;
+    const playerCell = world.caveState.playerCell;
+
+    if (action === "evade") {
+      const dx = payload.dx ?? 0;
+      const dy = payload.dy ?? 0;
+      if (Math.abs(dx) + Math.abs(dy) !== 1) return;
+      this.ctx.playerNode.rotation.set(0, Math.atan2(dx, dy), 0);
+      this.bufferedCaveDir = null;
+      const res = world.caveEvade(dx, dy);
+      if (res.ok) {
+        this.ctx.audio.playSfx("uiClick", -0.15);
+        this.handleCaveTurnResult(world, prevDay, res);
+      } else {
+        this.ctx.onCaveBlockedBump?.(dx, dy);
+      }
+      return;
+    }
+
+    const cell = payload.cell;
+    if (cell === undefined) return;
+    const targetWorldPos = new Vector3(
+      CAVE_ORIGIN.x + cell.x + 0.5,
+      0.35,
+      CAVE_ORIGIN.z + cell.y + 0.5,
+    );
+
+    if (action === "shove") {
+      this.triggerSwing();
+      const res = world.caveShove(cell);
+      if (res.ok) {
+        this.ctx.audio.playSfx("tuantuanHit", -0.12);
+        this.ctx.fx.spawnBurst(targetWorldPos, PALETTE.dirt, 5);
+        this.handleCaveTurnResult(world, prevDay, res);
+      } else if (res.reason === RejectReason.BadCell) {
+        this.ctx.onCaveBlockedBump?.(cell.x - playerCell.x, cell.y - playerCell.y);
+      } else {
+        this.showFailure(res.reason);
+      }
+      return;
+    }
+
+    // action === "hit"
+    this.triggerSwing();
+    const res = world.caveHitMonster(cell);
+    if (res.ok) {
+      const hitEv = res.caveEvents.find((ev) => ev.kind === "monsterHit");
+      if (hitEv?.kind === "monsterHit" && hitEv.monsterKind === "toddler") {
+        this.ctx.audio.playSfx("toddlerHit", hitEv.killed ? -0.1 : 0);
+      } else {
+        this.ctx.audio.playSfx("tuantuanHit");
+      }
+      this.ctx.fx.spawnBurst(targetWorldPos, PALETTE.dirt, 7);
+      this.handleCaveTurnResult(world, prevDay, res);
+    } else {
+      this.showFailure(res.reason);
+    }
   }
 
   public tryMouseCell(): Cell | null {
@@ -666,7 +776,7 @@ export class InteractionRouter {
       return;
     }
     if (findBehavior(def, "food") !== null) {
-      if (world.stamina >= world.staminaMax) {
+      if (world.stamina >= world.staminaMax && world.hp >= world.maxHp) {
         this.ctx.getUi().hud.cue(HudCue.Stamina, false, true, this.ctx.getNowSec());
         return;
       }
@@ -819,10 +929,23 @@ export class InteractionRouter {
   private onEatSlot(slot: number): void {
     const world = this.ctx.getWorld();
     if (world === null) return;
+    const hpBefore = world.hp;
     const res = world.eatSlot(slot);
     if (res.ok) {
       const origin = this.ctx.playerNode.position.clone().add(new Vector3(0, 0.8, 0));
       this.ctx.fx.spawnBurst(origin, PALETTE.leafLight, 6);
+      const healedHp = world.hp - hpBefore;
+      if (world.areaKind === "cave" && healedHp > 0) {
+        this.ctx
+          .getUi()
+          .floatingText.spawn(
+            this.ctx.playerNode.position.clone().add(new Vector3(0, 1.55, 0)),
+            `+${String(healedHp)} 生命`,
+            "#5FA360",
+          );
+      }
+    } else if (world.stamina >= world.staminaMax && world.hp >= world.maxHp) {
+      this.ctx.getUi().hud.cue(HudCue.Stamina, false, true, this.ctx.getNowSec());
     } else {
       this.showFailure(res.reason);
     }
@@ -1110,7 +1233,7 @@ export class InteractionRouter {
     if (def === null) return false;
 
     if (findBehavior(def, "food") !== null) {
-      if (world.stamina >= world.staminaMax) {
+      if (world.stamina >= world.staminaMax && world.hp >= world.maxHp) {
         this.ctx.getUi().hud.cue(HudCue.Stamina, false, true, this.ctx.getNowSec());
         return true;
       }
@@ -1463,20 +1586,9 @@ export class InteractionRouter {
     }
 
     if (target.kind === "monster") {
-      this.triggerSwing();
-      const res = world.caveHitMonster(target.cell);
-      if (res.ok) {
-        const hitEv = res.caveEvents.find((ev) => ev.kind === "monsterHit");
-        if (hitEv?.kind === "monsterHit" && hitEv.monsterKind === "toddler") {
-          this.ctx.audio.playSfx("toddlerHit", hitEv.killed ? -0.1 : 0);
-        } else {
-          this.ctx.audio.playSfx("tuantuanHit");
-        }
-        this.ctx.fx.spawnBurst(targetWorldPos, PALETTE.dirt, 7);
-        this.handleCaveTurnResult(world, prevDay, res);
-      } else {
-        this.showFailure(res.reason);
-      }
+      this.dispatchCaveSemanticAction(target.monsterAction === "shove" ? "shove" : "hit", {
+        cell: target.cell,
+      });
       return;
     }
 
@@ -1545,6 +1657,8 @@ export class InteractionRouter {
     for (const ev of res.caveEvents) {
       if (ev.kind === "monsterHit") {
         this.ctx.onCaveMonsterHit?.(ev.monsterId, nowSec);
+      } else if (ev.kind === "caveImpact" && ev.damage === 0) {
+        this.ctx.onCaveMonsterHit?.(ev.targetId, nowSec);
       } else if (ev.kind === "monsterStride") {
         this.ctx.audio.playSfx("toddlerStep");
       } else if (ev.kind === "paintedDoorDiscovered") {
@@ -1565,7 +1679,11 @@ export class InteractionRouter {
       } else if (ev.kind === "playerHit") {
         this.ctx
           .getUi()
-          .toasts.push(`-${String(ev.damage)} 体力`, IconKind.Alert, UI_COLORS.terracotta);
+          .floatingText.spawn(
+            this.ctx.playerNode.position.clone().add(new Vector3(0, 1.55, 0)),
+            `-${String(ev.damage)} 生命`,
+            "#D64538",
+          );
       } else if (ev.kind === "dropPartial") {
         this.ctx
           .getUi()

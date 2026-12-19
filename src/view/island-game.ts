@@ -57,6 +57,9 @@ export class IslandGame {
   private readonly caveAdapters = new Map<string, CaveAreaAdapter>();
   private caveLantern: PointLight | null = null;
   private caveMoveCooldownSec = 0;
+  private caveBumpTimerSec = 0;
+  private caveBumpDx = 0;
+  private caveBumpDy = 0;
   private appliedAtmosphereMode: "outdoor" | "cave_1" | "cave_2" = "outdoor";
   private simWorld: SimWorld | null = null;
   private playing = false;
@@ -142,8 +145,12 @@ export class IslandGame {
         const location = this.simWorld?.location ?? "cave_1";
         this.caveAdapters.get(location)?.triggerPaintedDoorReveal(doorId, nowSec);
       },
+      onCaveBlockedBump: (dx, dy) => {
+        this.triggerCaveBlockedBump(dx, dy);
+      },
       onCaveTransition: () => {
         this.caveMoveCooldownSec = 0;
+        this.caveBumpTimerSec = 0;
       },
       onBuildingPlaced: (kind, anchor) => {
         this.handleBuildingPlaced(kind, anchor);
@@ -297,8 +304,8 @@ export class IslandGame {
 
     this.farmer = new FarmerView(this.props, this.assets, world.catalog);
     this.playerNode.add(this.farmer.root);
-    this.caveLantern = new PointLight("#FFC98A", 3.2, 7.5, 1.5);
-    this.caveLantern.position.set(0.18, 0.95, 0.15);
+    this.caveLantern = new PointLight("#FFD296", 2.4, 7.8, 1.7);
+    this.caveLantern.position.set(0.18, 1.15, 0.15);
     this.caveLantern.visible = false;
     this.playerNode.add(this.caveLantern);
 
@@ -491,9 +498,11 @@ export class IslandGame {
       activeCaveAdapter.update(nowSec, world.caveState.playerCell);
     }
     if (this.caveLantern?.visible === true) {
-      const baseIntensity = world.location === "cave_2" ? 1.85 : 3.2;
+      const isLayer2 = world.location === "cave_2";
+      const baseIntensity = isLayer2 ? 2.1 : 2.4;
+      const amp = isLayer2 ? 0.045 : 0.035;
       this.caveLantern.intensity =
-        baseIntensity * (1 + 0.04 * Math.sin((nowSec * Math.PI * 2) / 3.2));
+        baseIntensity * (1 + amp * Math.sin((nowSec * Math.PI * 2) / 3.2));
     }
 
     if (
@@ -518,11 +527,13 @@ export class IslandGame {
     if (this.caveLantern !== null) {
       this.caveLantern.visible = mode !== "outdoor";
       if (mode === "cave_2") {
-        this.caveLantern.color.set("#FFC682");
-        this.caveLantern.distance = 6.2;
+        this.caveLantern.color.set("#FFC27A");
+        this.caveLantern.distance = 6.8;
+        this.caveLantern.decay = 1.8;
       } else {
-        this.caveLantern.color.set("#FFC98A");
-        this.caveLantern.distance = 7.5;
+        this.caveLantern.color.set("#FFD296");
+        this.caveLantern.distance = 7.8;
+        this.caveLantern.decay = 1.7;
       }
     }
     if (this.appliedAtmosphereMode === mode) {
@@ -530,7 +541,14 @@ export class IslandGame {
     }
     this.appliedAtmosphereMode = mode;
     this.worldScene.applyAtmosphereMode(this.scene, mode);
-    applyClayLightingMode(this.playerNode, mode === "outdoor" ? "outdoor" : "cave");
+    applyClayLightingMode(this.playerNode, mode);
+  }
+
+  private triggerCaveBlockedBump(dx: number, dy: number): void {
+    this.caveBumpDx = Math.sign(dx);
+    this.caveBumpDy = Math.sign(dy);
+    this.caveBumpTimerSec = 0.12;
+    this.audio.playSfx("rockHit", -0.25);
   }
 
   private stepCaveGridMove(world: SimWorld, deltaSec: number, nowSec: number): boolean {
@@ -540,9 +558,20 @@ export class IslandGame {
     }
     this.caveMoveCooldownSec = Math.max(0, this.caveMoveCooldownSec - deltaSec);
     const targetWorld = activeCave.cellToWorld(world.caveState.playerCell);
-    this.playerNode.position.lerp(targetWorld, Math.min(1, deltaSec * 14));
+    if (this.caveBumpTimerSec > 0) {
+      this.caveBumpTimerSec = Math.max(0, this.caveBumpTimerSec - deltaSec);
+      const t = 1 - this.caveBumpTimerSec / 0.12;
+      const offset = Math.sin(t * Math.PI) * 0.12;
+      this.playerNode.position.set(
+        targetWorld.x + this.caveBumpDx * offset,
+        targetWorld.y,
+        targetWorld.z + this.caveBumpDy * offset,
+      );
+    } else {
+      this.playerNode.position.lerp(targetWorld, Math.min(1, deltaSec * 14));
+    }
 
-    if (this.caveMoveCooldownSec > 0) {
+    if (this.caveMoveCooldownSec > 0 || this.router.isShiftHeld()) {
       return this.playerNode.position.distanceTo(targetWorld) > 0.03;
     }
 
@@ -568,7 +597,11 @@ export class IslandGame {
       this.caveMoveCooldownSec = 0.18;
       for (const ev of res.caveEvents) {
         if (ev.kind === "playerHit") {
-          this.ui.toasts.push(`-${String(ev.damage)} 体力`, IconKind.Alert, UI_COLORS.terracotta);
+          this.ui.floatingText.spawn(
+            activeCave.cellToWorld(world.caveState.playerCell).add(new Vector3(0, 1.55, 0)),
+            `-${String(ev.damage)} 生命`,
+            "#D64538",
+          );
         } else if (ev.kind === "monsterStride") {
           this.audio.playSfx("toddlerStep");
         } else if (ev.kind === "paintedDoorDiscovered") {
@@ -591,9 +624,14 @@ export class IslandGame {
       }
       return true;
     }
-    this.caveMoveCooldownSec = res.reason === RejectReason.BadCell ? 0.08 : 0.18;
-    if (nowSec > 0 && res.reason !== RejectReason.BadCell) {
-      this.router.showFailure(res.reason);
+    if (res.reason === RejectReason.BadCell) {
+      this.caveMoveCooldownSec = 0.14;
+      this.triggerCaveBlockedBump(dx, dy);
+    } else {
+      this.caveMoveCooldownSec = 0.18;
+      if (nowSec > 0) {
+        this.router.showFailure(res.reason);
+      }
     }
     return false;
   }

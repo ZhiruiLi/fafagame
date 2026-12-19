@@ -1,4 +1,13 @@
-import { Color, DoubleSide, Mesh, ShaderMaterial, Vector3, type Object3D } from "three";
+import {
+  Color,
+  DoubleSide,
+  Mesh,
+  MeshStandardMaterial,
+  ShaderMaterial,
+  Vector3,
+  type MeshStandardMaterialParameters,
+  type Object3D,
+} from "three";
 import { PALETTE } from "./palette.js";
 
 const CLAY_VERTEX_SHADER = /* glsl */ `
@@ -120,10 +129,36 @@ export function createClayMaterial(colorHex: string, wrap = 0.55): ShaderMateria
   });
 }
 
-export function applyClayLightingMode(root: Object3D, mode: "outdoor" | "cave"): void {
-  const ambientScale = mode === "cave" ? 0.65 : 1.0;
-  const lightScale = mode === "cave" ? 0.68 : 1.0;
-  const tintHex = mode === "cave" ? "#C8D8E6" : "#FFFFFF";
+export function createCaveClayMaterial(
+  params: MeshStandardMaterialParameters = {},
+): MeshStandardMaterial {
+  const mat = new MeshStandardMaterial({
+    roughness: 0.93,
+    metalness: 0.0,
+    ...params,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "float dotNL = saturate( dot( geometryNormal, directLight.direction ) );",
+      [
+        "float rawDotNL = dot( geometryNormal, directLight.direction );",
+        "float wrappedDotNL = clamp( ( rawDotNL + 0.45 ) / 1.45, 0.0, 1.0 );",
+        "float dotNL = smoothstep( 0.08, 0.92, wrappedDotNL );",
+      ].join("\n"),
+    );
+  };
+  mat.customProgramCacheKey = () => "cave-clay-wrap-v1";
+  return mat;
+}
+
+export function applyClayLightingMode(
+  root: Object3D,
+  mode: "outdoor" | "cave" | "cave_1" | "cave_2",
+): void {
+  const ambientScale = mode === "cave_2" ? 0.62 : mode === "cave_1" || mode === "cave" ? 0.72 : 1.0;
+  const lightScale = mode === "cave_2" ? 0.7 : mode === "cave_1" || mode === "cave" ? 0.78 : 1.0;
+  const tintHex =
+    mode === "cave_2" ? "#EBCFB8" : mode === "cave_1" || mode === "cave" ? "#EFE2D4" : "#FFFFFF";
   root.traverse((obj) => {
     if (!(obj instanceof Mesh)) {
       return;

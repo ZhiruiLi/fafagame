@@ -372,6 +372,25 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 | `public/assets/audio/sfx/sfx-wall-patcher-push.ogg`   | `1ch` 44.1kHz OGG Vorbis | 补墙的推开玩家（`wallPatcherPush`，`gain: 0.75`）                 |
 | `public/assets/audio/sfx/sfx-queuer-step.ogg`         | `1ch` 44.1kHz OGG Vorbis | 排队的整组同步迈步（`queuerStep`，`gain: 0.65`，整组仅播一次）    |
 
+---
+
+## 地洞手作粘土风视觉重做（第一刀）无缝纹理资产（已走 Git LFS 入库）
+
+> 对应规格：`docs/design/specs/2026-12-19-cave-visual-hp-slice1-art-spec.md`。全部 10 张为 `512 × 512` 8-bit RGB 无缝 PNG，地面 3 变体采用共享连续基底无缝工艺，按确定性 `hash(x, y) % 3` 分配且不做 90° 旋转。预览图 `preview-cave-clay-textures.png` 不入库。
+
+| 资产路径（Git LFS）                                     | 规格                    | 用途                                             |
+| ------------------------------------------------------- | ----------------------- | ------------------------------------------------ |
+| `public/assets/textures/cave/tex-cave-l1-floor.png`     | `512×512` 8-bit RGB PNG | 第 1 层湿润暖褐陶土地面变体 1（均色 `#A07A64`）  |
+| `public/assets/textures/cave/tex-cave-l1-floor-v2.png`  | `512×512` 8-bit RGB PNG | 第 1 层湿润暖褐陶土地面变体 2（均色 `#A07A64`）  |
+| `public/assets/textures/cave/tex-cave-l1-floor-v3.png`  | `512×512` 8-bit RGB PNG | 第 1 层湿润暖褐陶土地面变体 3（均色 `#A07A64`）  |
+| `public/assets/textures/cave/tex-cave-l1-wall-side.png` | `512×512` 8-bit RGB PNG | 第 1 层墙体侧面（含底部暖褐 AO，均色 `#926F5D`） |
+| `public/assets/textures/cave/tex-cave-l1-wall-top.png`  | `512×512` 8-bit RGB PNG | 第 1 层墙体顶面（均色 `#8B6958`）                |
+| `public/assets/textures/cave/tex-cave-l2-floor.png`     | `512×512` 8-bit RGB PNG | 第 2 层深暖红陶窑底地面变体 1（均色 `#8C5E4A`）  |
+| `public/assets/textures/cave/tex-cave-l2-floor-v2.png`  | `512×512` 8-bit RGB PNG | 第 2 层深暖红陶窑底地面变体 2（均色 `#8C5E4A`）  |
+| `public/assets/textures/cave/tex-cave-l2-floor-v3.png`  | `512×512` 8-bit RGB PNG | 第 2 层深暖红陶窑底地面变体 3（均色 `#8C5E4A`）  |
+| `public/assets/textures/cave/tex-cave-l2-wall-side.png` | `512×512` 8-bit RGB PNG | 第 2 层墙体侧面（含底部深 AO，均色 `#7F5443`）   |
+| `public/assets/textures/cave/tex-cave-l2-wall-top.png`  | `512×512` 8-bit RGB PNG | 第 2 层墙体顶面（均色 `#774E3F`）                |
+
 ## 单项资产交付自检清单（供生成 AI 逐项核对）
 
 每产出一批资产，请在交付前完成以下 6 条核验：

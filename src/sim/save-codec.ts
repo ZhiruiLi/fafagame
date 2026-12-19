@@ -51,7 +51,12 @@ import {
   type SurfaceAnomalyKind,
   type Tile,
 } from "./types.js";
-import { createDefaultHome, type ShippingEntry, type WorldContext } from "./world-state.js";
+import {
+  PLAYER_MAX_HP,
+  createDefaultHome,
+  type ShippingEntry,
+  type WorldContext,
+} from "./world-state.js";
 
 function clampInt(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.trunc(value)));
@@ -69,7 +74,8 @@ export function isSupportedSaveVersion(version: number): boolean {
     version === 8 ||
     version === 9 ||
     version === 10 ||
-    version === 11
+    version === 11 ||
+    version === 12
   );
 }
 
@@ -80,6 +86,16 @@ const codecCore = {
     ctx.state.day = dto.day;
     ctx.state.timeMinutes = dto.timeMinutes;
     ctx.state.stamina = dto.stamina;
+    const maxHp =
+      dto.version >= 12 && dto.maxHp !== undefined && Number.isFinite(dto.maxHp) && dto.maxHp > 0
+        ? Math.trunc(dto.maxHp)
+        : PLAYER_MAX_HP;
+    ctx.state.maxHp = maxHp;
+    ctx.state.hp =
+      dto.version >= 12 && dto.hp !== undefined && Number.isFinite(dto.hp)
+        ? clampInt(dto.hp, 0, maxHp)
+        : maxHp;
+    ctx.state.caveEvadeCooldown = 0;
     ctx.state.gold = dto.gold;
     if (dto.wateringCharges !== undefined) {
       ctx.state.wateringCharges = dto.wateringCharges;
@@ -586,6 +602,9 @@ const codecCave = {
         );
         state.caveDay = state.day;
       }
+      if (state.hp <= 0) {
+        state.hp = state.maxHp;
+      }
     }
   },
 };
@@ -606,7 +625,7 @@ export function captureSave(ctx: WorldContext): SaveDto {
     }
   }
   return {
-    version: 11,
+    version: 12,
     rocks: remainingRocks(ctx),
     shells: state.shells.map((shell) => ({ ...shell })),
     caveRevealed: state.caveRevealed,
@@ -626,6 +645,8 @@ export function captureSave(ctx: WorldContext): SaveDto {
     day: state.day,
     timeMinutes: state.timeMinutes,
     stamina: state.stamina,
+    hp: state.hp,
+    maxHp: state.maxHp,
     gold: state.gold,
     introSeen: state.openingSeen,
     openingSeen: state.openingSeen,
@@ -752,6 +773,12 @@ export function parseSaveDto(raw: unknown): SaveDto {
     slots,
     cells,
   };
+  if (raw["hp"] !== undefined) {
+    dto.hp = readInt(raw, "hp");
+  }
+  if (raw["maxHp"] !== undefined) {
+    dto.maxHp = readInt(raw, "maxHp");
+  }
   if (raw["wateringCharges"] !== undefined) {
     dto.wateringCharges = readInt(raw, "wateringCharges");
   }
@@ -1094,6 +1121,8 @@ export function serializeSaveDto(dto: SaveDto): string {
       day: dto.day,
       timeMinutes: dto.timeMinutes,
       stamina: dto.stamina,
+      ...(dto.hp !== undefined ? { hp: dto.hp } : {}),
+      ...(dto.maxHp !== undefined ? { maxHp: dto.maxHp } : {}),
       gold: dto.gold,
       introSeen: dto.introSeen,
       openingSeen: dto.openingSeen,

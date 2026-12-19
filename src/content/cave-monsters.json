@@ -8,7 +8,7 @@
       "implemented": true,
       "hostile": true,
       "maxHp": 3,
-      "staminaDamage": 12,
+      "hpDamage": 12,
       "aggroRange": 4,
       "movePattern": "chase_step",
       "drops": [
@@ -24,7 +24,7 @@
       "implemented": true,
       "hostile": true,
       "maxHp": 4,
-      "staminaDamage": 16,
+      "hpDamage": 16,
       "aggroRange": 5,
       "movePattern": "mimic_stride",
       "drops": [
@@ -41,7 +41,7 @@
       "implemented": true,
       "hostile": true,
       "maxHp": 5,
-      "staminaDamage": 10,
+      "hpDamage": 10,
       "aggroRange": 4,
       "movePattern": "rolling_grow",
       "drops": [
@@ -57,7 +57,7 @@
       "implemented": true,
       "hostile": true,
       "maxHp": 5,
-      "staminaDamage": 10,
+      "hpDamage": 10,
       "aggroRange": 3,
       "movePattern": "wall_patrol",
       "drops": [
@@ -73,7 +73,7 @@
       "implemented": true,
       "hostile": true,
       "maxHp": 2,
-      "staminaDamage": 6,
+      "hpDamage": 6,
       "aggroRange": 4,
       "movePattern": "queue_sync",
       "drops": [{ "itemId": "cave_ore", "count": 1, "chance": 0.6 }]
@@ -86,7 +86,7 @@
       "implemented": false,
       "hostile": true,
       "maxHp": 6,
-      "staminaDamage": 18,
+      "hpDamage": 18,
       "aggroRange": 3,
       "movePattern": "guard_zone",
       "drops": [{ "itemId": "cave_crystal", "count": 1, "chance": 1.0 }]
@@ -99,7 +99,7 @@
       "implemented": false,
       "hostile": false,
       "maxHp": 0,
-      "staminaDamage": 0,
+      "hpDamage": 0,
       "aggroRange": 0,
       "movePattern": "passive_dormant",
       "drops": []

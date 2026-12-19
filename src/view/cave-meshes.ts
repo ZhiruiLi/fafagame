@@ -16,6 +16,7 @@ import {
   Vector2,
 } from "three";
 import type { CaveOreKind, SurfaceAnomalyKind } from "../sim/index.js";
+import { createCaveClayMaterial } from "./shaders.js";
 
 function stdMat(
   color: string,
@@ -24,12 +25,22 @@ function stdMat(
   emissive?: string,
   emissiveIntensity = 0,
 ): MeshStandardMaterial {
-  return new MeshStandardMaterial({
+  return createCaveClayMaterial({
     color,
     roughness,
     metalness,
     ...(emissive !== undefined ? { emissive, emissiveIntensity } : {}),
   });
+}
+
+function enableMeshShadows(group: Group): Group {
+  group.traverse((obj) => {
+    if (obj instanceof Mesh && obj.material instanceof MeshStandardMaterial) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+  return group;
 }
 
 export function buildCaveEntranceMesh(): Group {
@@ -201,7 +212,7 @@ export function buildCaveOreMesh(kind: CaveOreKind): Group {
     const patina = new Mesh(new SphereGeometry(0.04, 8, 6), stdMat("#78A699", 0.75));
     patina.position.set(-0.12, 0.28, 0.15);
     root.add(patina);
-    return root;
+    return enableMeshShadows(root);
   }
 
   if (kind === "kiln") {
@@ -226,7 +237,7 @@ export function buildCaveOreMesh(kind: CaveOreKind): Group {
       nodule.position.set(x, y, z);
       root.add(nodule);
     }
-    return root;
+    return enableMeshShadows(root);
   }
 
   // Crystal cluster
@@ -248,7 +259,7 @@ export function buildCaveOreMesh(kind: CaveOreKind): Group {
     pillar.rotation.z = tilt;
     root.add(pillar);
   }
-  return root;
+  return enableMeshShadows(root);
 }
 
 export function buildCaveRelicMesh(itemId: string, mode: "cave" | "indoor"): Group {
@@ -482,7 +493,7 @@ export function buildTuantuanMesh(): Group {
   crack.rotation.z = 0.4;
   root.add(crack);
 
-  return root;
+  return enableMeshShadows(root);
 }
 
 export function buildToddlerMesh(): Group {
@@ -548,7 +559,7 @@ export function buildToddlerMesh(): Group {
   }
 
   root.add(rig);
-  return root;
+  return enableMeshShadows(root);
 }
 
 export function buildToddlerTelegraphTile(): Group {
@@ -737,7 +748,7 @@ export function buildUnroundedMesh(size: 0 | 1 | 2): Group {
   }
 
   root.add(rig);
-  return root;
+  return enableMeshShadows(root);
 }
 
 export function buildWallPatcherMesh(): Group {
@@ -798,7 +809,7 @@ export function buildWallPatcherMesh(): Group {
   rig.add(rightPalm);
 
   root.add(rig);
-  return root;
+  return enableMeshShadows(root);
 }
 
 export function buildQueuerMesh(): Group {
@@ -847,5 +858,5 @@ export function buildQueuerMesh(): Group {
   }
 
   root.add(rig);
-  return root;
+  return enableMeshShadows(root);
 }

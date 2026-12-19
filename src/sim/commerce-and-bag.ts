@@ -331,8 +331,12 @@ export function eatSlot(ctx: WorldContext, slot: number): CommandResult {
   if (food === null || food.heal <= 0) {
     return ctx.reject(RejectReason.MissingItem);
   }
+  if (ctx.state.stamina >= ctx.content.balance.staminaMax && ctx.state.hp >= ctx.state.maxHp) {
+    return ctx.reject(RejectReason.BadCell);
+  }
   ctx.state.inventory.tryRemoveFromSlot(slot, 1);
   ctx.state.stamina = Math.min(ctx.content.balance.staminaMax, ctx.state.stamina + food.heal);
+  ctx.state.hp = Math.min(ctx.state.maxHp, ctx.state.hp + food.heal);
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }

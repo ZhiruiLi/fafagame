@@ -11,7 +11,11 @@ import {
   parseRelicDiscoveries,
   type SaveStorage,
 } from "../src/sim/index.js";
-import { CaveAreaAdapter } from "../src/view/cave-area-adapter.js";
+import {
+  CAVE_LAYER2_SKIRT_COLOR,
+  CAVE_LAYER2_VOID_COLOR,
+  CaveAreaAdapter,
+} from "../src/view/cave-area-adapter.js";
 import { describeCaveCellAction } from "../src/view/cave-interaction.js";
 
 function memoryStorage(): SaveStorage {
@@ -243,9 +247,10 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
 
     // Fainting in cave_2 sets caveLayer2ReturnedOnce & keeps bag
     world.debug.giveItem("cave_kiln_core", 3);
-    world.debug.setStamina(10);
+    world.debug.setHp(10);
     const faintRes = world.debug.simulateCaveHit(16);
     expect(faintRes.fainted).toBe(true);
+    expect(world.hp).toBe(world.maxHp);
     expect(world.caveLayer2ReturnedOnce).toBe(true);
     expect(world.caveReturnedOnce).toBe(true);
     expect(world.count("cave_kiln_core")).toBe(3);
@@ -479,7 +484,7 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     // Re-saving outputs v11 without legacy caveState
     expect(loaded.world.save().ok).toBe(true);
     const v10Raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
-    expect(v10Raw["version"]).toBe(11);
+    expect(v10Raw["version"]).toBe(12);
     expect(v10Raw["caveState"]).toBeUndefined();
     expect(v10Raw["caveLayers"]).toBeDefined();
   });
@@ -498,10 +503,12 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     const adapter = new CaveAreaAdapter(world.caveLayer2);
     adapter.syncFromWorld(world);
 
+    const expectedVoidHex = CAVE_LAYER2_VOID_COLOR.slice(1).toLowerCase();
+    const expectedSkirtHex = CAVE_LAYER2_SKIRT_COLOR.slice(1).toLowerCase();
     const voidPlate = adapter.root.getObjectByName("CaveVoidPlate");
     expect(voidPlate).toBeInstanceOf(Mesh);
     if (voidPlate instanceof Mesh && voidPlate.material instanceof MeshBasicMaterial) {
-      expect(voidPlate.material.color.getHexString()).toBe("120604");
+      expect(voidPlate.material.color.getHexString()).toBe(expectedVoidHex);
     }
 
     const shroud = adapter.root.getObjectByName("CaveOuterRockShroud");
@@ -511,8 +518,8 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
       const mat = shroud.material as ShaderMaterial;
       const uVoid = mat.uniforms["uVoidColor"]?.value as Color | undefined;
       const uSkirt = mat.uniforms["uSkirtColor"]?.value as Color | undefined;
-      expect(uVoid?.getHexString()).toBe("120604");
-      expect(uSkirt?.getHexString()).toBe("1c0905");
+      expect(uVoid?.getHexString()).toBe(expectedVoidHex);
+      expect(uSkirt?.getHexString()).toBe(expectedSkirtHex);
     }
 
     // Two telegraph tiles ahead of windup toddler (7,6) and (7,5), strictly zero text meshes

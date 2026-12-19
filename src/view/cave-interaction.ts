@@ -10,11 +10,14 @@ import {
 export type CaveActionKind =
   "exit" | "unseal" | "enterLayer2" | "exitLayer2" | "paintedDoor" | "monster" | "ore" | "fragment";
 
+export type CaveSemanticAction = "hit" | "shove" | "evade";
+
 export interface CaveActionTarget {
   readonly kind: CaveActionKind;
   readonly cell: Cell;
   readonly label: string;
   readonly actionable: boolean;
+  readonly monsterAction?: "hit" | "shove";
   readonly doorId?: string;
   readonly frontCell?: Cell;
 }
@@ -90,11 +93,21 @@ export function describeCaveCellAction(
 
   const monster = cave.monsters.find((m) => m.x === cell.x && m.y === cell.y);
   if (monster !== undefined) {
+    const adjacent = manhattan(playerCell, cell) === 1;
+    if (!adjacent) {
+      return { kind: "monster", cell, label: "", actionable: false };
+    }
     const held = world.bag.slot(world.selectedSlot);
     const def = held !== null ? world.catalog.find(held.id) : null;
     const hasWeapon = def !== null && findBehavior(def, "weapon") !== null;
-    const ok = manhattan(playerCell, cell) === 1 && hasWeapon;
-    return { kind: "monster", cell, label: ok ? p.hitMonster : "", actionable: ok };
+    const canHit = hasWeapon && world.stamina >= world.costs.caveHit;
+    return {
+      kind: "monster",
+      cell,
+      label: canHit ? p.hitMonster : p.shoveMonster,
+      actionable: true,
+      monsterAction: canHit ? "hit" : "shove",
+    };
   }
 
   const ore = cave.ores.find((o) => o.x === cell.x && o.y === cell.y);

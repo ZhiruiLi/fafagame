@@ -141,8 +141,9 @@ describe("Cave MVP layer 1", () => {
 
     expect(world.caveHitMonster({ x: 7, y: 4 }).ok).toBe(true);
     expect(targetMonster.hp).toBe(2);
-    // Monster retaliated (-12 stamina) on top of 4 stamina hit cost
-    expect(world.stamina).toBe(100 - 4 - 12);
+    // Monster retaliated (-12 HP); hammer hit cost 4 stamina
+    expect(world.stamina).toBe(100 - 4);
+    expect(world.hp).toBe(100 - 12);
 
     expect(world.caveHitMonster({ x: 7, y: 4 }).ok).toBe(true);
     expect(targetMonster.hp).toBe(1);
@@ -154,11 +155,12 @@ describe("Cave MVP layer 1", () => {
 
     // Test C3 faint preserves cave_ore in bag
     const oreBeforeFaint = world.count("cave_ore");
-    world.debug.setStamina(12);
+    world.debug.setHp(12);
     const faintRes = world.debug.simulateCaveHit(12);
     expect(faintRes.fainted).toBe(true);
     expect(world.location).toBe("tent");
     expect(world.stamina).toBe(world.staminaMax);
+    expect(world.hp).toBe(world.maxHp);
     expect(world.count("cave_ore")).toBe(oreBeforeFaint);
   });
 
@@ -224,7 +226,7 @@ describe("Cave MVP layer 1", () => {
     const world = createReadyWorld(storage);
     world.save();
     const v9Raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
-    expect(v9Raw["version"]).toBe(11);
+    expect(v9Raw["version"]).toBe(12);
 
     // Simulate v8 save where (15,18) was smashed and has a crop (Case C)
     const v8CaseC: Record<string, unknown> = {

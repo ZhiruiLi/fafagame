@@ -6,6 +6,7 @@ import {
   DoubleSide,
   FogExp2,
   Group,
+  HemisphereLight,
   Mesh,
   MeshStandardMaterial,
   PlaneGeometry,
@@ -40,7 +41,11 @@ import {
   singleDepthBackWall,
   type RoomInterior,
 } from "./building-scene.js";
-import { CAVE_LAYER2_VOID_COLOR } from "./cave-area-adapter.js";
+import {
+  CAVE_LAYER1_VOID_COLOR,
+  CAVE_LAYER2_VOID_COLOR,
+  CAVE_ORIGIN,
+} from "./cave-area-adapter.js";
 import { boxFromCenter, type BoxCollider2D } from "./collision.js";
 import {
   ForestDetails,
@@ -79,6 +84,7 @@ export class WorldScene {
   private forestDetails: ForestDetails | null = null;
   private merchantClip: ClipPlayer | null = null;
   private ambientLight: AmbientLight | null = null;
+  private caveHemiLight: HemisphereLight | null = null;
   private sunLight: DirectionalLight | null = null;
   private seenRevisionState = -1;
   private merchantShownState = false;
@@ -255,58 +261,90 @@ export class WorldScene {
     this.ambientLight = ambient;
     scene.add(ambient);
 
+    const hemi = new HemisphereLight("#EBDAC8", "#523B31", 0);
+    this.caveHemiLight = hemi;
+    scene.add(hemi);
+
     const sun = new DirectionalLight("#FFF3DA", 2.35);
     this.sunLight = sun;
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -18;
-    sun.shadow.camera.right = 18;
-    sun.shadow.camera.top = 16;
-    sun.shadow.camera.bottom = -16;
-    sun.shadow.camera.near = 1;
-    sun.shadow.camera.far = 80;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.02;
-
-    const dir = sunDirectionFromGodotDegrees(-48, -26);
-    sun.target.position.set(14, 0, 11.5);
     sun.shadow.camera.left = -24;
     sun.shadow.camera.right = 24;
     sun.shadow.camera.top = 22;
     sun.shadow.camera.bottom = -22;
+    sun.shadow.camera.near = 1;
+    sun.shadow.camera.far = 80;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
+    sun.shadow.radius = 2.5;
+
+    const dir = sunDirectionFromGodotDegrees(-48, -26);
+    sun.target.position.set(14, 0, 11.5);
     sun.position.copy(sun.target.position).addScaledVector(dir, 30);
     scene.add(sun);
     scene.add(sun.target);
   }
 
   public applyAtmosphereMode(scene: Scene, mode: "outdoor" | "cave_1" | "cave_2"): void {
+    const dir = sunDirectionFromGodotDegrees(-48, -26);
     if (mode === "cave_2") {
       if (this.ambientLight !== null) {
-        this.ambientLight.color.set("#9E8274");
-        this.ambientLight.intensity = 0.86;
+        this.ambientLight.intensity = 0;
+      }
+      if (this.caveHemiLight !== null) {
+        this.caveHemiLight.color.set("#C9A590");
+        this.caveHemiLight.groundColor.set("#3B211A");
+        this.caveHemiLight.intensity = 0.58;
       }
       if (this.sunLight !== null) {
-        this.sunLight.color.set("#E8C6A8");
-        this.sunLight.intensity = 0.68;
-        this.sunLight.castShadow = false;
+        this.sunLight.color.set("#FFD0A1");
+        this.sunLight.intensity = 1.05;
+        this.sunLight.castShadow = true;
+        this.sunLight.shadow.bias = -0.0006;
+        this.sunLight.shadow.normalBias = 0.025;
+        this.sunLight.shadow.radius = 2.5;
+        this.sunLight.shadow.camera.left = -16;
+        this.sunLight.shadow.camera.right = 16;
+        this.sunLight.shadow.camera.top = 12;
+        this.sunLight.shadow.camera.bottom = -12;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
+        this.sunLight.target.position.set(CAVE_ORIGIN.x + 12, 0, CAVE_ORIGIN.z + 7);
+        this.sunLight.position.copy(this.sunLight.target.position).addScaledVector(dir, 30);
+        this.sunLight.target.updateMatrixWorld();
       }
       scene.background = new Color(CAVE_LAYER2_VOID_COLOR);
-      scene.fog = new FogExp2(CAVE_LAYER2_VOID_COLOR, 0.028);
+      scene.fog = new FogExp2(CAVE_LAYER2_VOID_COLOR, 0.024);
       return;
     }
 
     if (mode === "cave_1") {
       if (this.ambientLight !== null) {
-        this.ambientLight.color.set("#B8C8D8");
-        this.ambientLight.intensity = 0.95;
+        this.ambientLight.intensity = 0;
+      }
+      if (this.caveHemiLight !== null) {
+        this.caveHemiLight.color.set("#EBDAC8");
+        this.caveHemiLight.groundColor.set("#523B31");
+        this.caveHemiLight.intensity = 0.72;
       }
       if (this.sunLight !== null) {
-        this.sunLight.color.set("#D4DFEA");
-        this.sunLight.intensity = 0.9;
-        this.sunLight.castShadow = false;
+        this.sunLight.color.set("#FFE3BE");
+        this.sunLight.intensity = 1.35;
+        this.sunLight.castShadow = true;
+        this.sunLight.shadow.bias = -0.0006;
+        this.sunLight.shadow.normalBias = 0.025;
+        this.sunLight.shadow.radius = 2.5;
+        this.sunLight.shadow.camera.left = -16;
+        this.sunLight.shadow.camera.right = 16;
+        this.sunLight.shadow.camera.top = 12;
+        this.sunLight.shadow.camera.bottom = -12;
+        this.sunLight.shadow.camera.updateProjectionMatrix();
+        this.sunLight.target.position.set(CAVE_ORIGIN.x + 12, 0, CAVE_ORIGIN.z + 7);
+        this.sunLight.position.copy(this.sunLight.target.position).addScaledVector(dir, 30);
+        this.sunLight.target.updateMatrixWorld();
       }
-      scene.background = new Color("#1A1D23");
-      scene.fog = null;
+      scene.background = new Color(CAVE_LAYER1_VOID_COLOR);
+      scene.fog = new FogExp2(CAVE_LAYER1_VOID_COLOR, 0.014);
       return;
     }
 
@@ -314,10 +352,23 @@ export class WorldScene {
       this.ambientLight.color.set("#E2EBFF");
       this.ambientLight.intensity = 1.35;
     }
+    if (this.caveHemiLight !== null) {
+      this.caveHemiLight.intensity = 0;
+    }
     if (this.sunLight !== null) {
       this.sunLight.color.set("#FFF3DA");
       this.sunLight.intensity = 2.35;
       this.sunLight.castShadow = true;
+      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.normalBias = 0.02;
+      this.sunLight.shadow.camera.left = -24;
+      this.sunLight.shadow.camera.right = 24;
+      this.sunLight.shadow.camera.top = 22;
+      this.sunLight.shadow.camera.bottom = -22;
+      this.sunLight.shadow.camera.updateProjectionMatrix();
+      this.sunLight.target.position.set(14, 0, 11.5);
+      this.sunLight.position.copy(this.sunLight.target.position).addScaledVector(dir, 30);
+      this.sunLight.target.updateMatrixWorld();
     }
     scene.background = new Color("#B7D4E4");
     scene.fog = null;
