@@ -66,7 +66,7 @@ export {
 } from "./interiors.js";
 export { SimDebug } from "./sim-debug.js";
 export { SimWorld, createContentBundle, type ContentBundle } from "./sim-world.js";
-export { SHIPPING_BOX_SLOTS } from "./world-state.js";
+export { PLAYER_MAX_HP, SHIPPING_BOX_SLOTS } from "./world-state.js";
 export { daysUntilNextMerchant, qualityPrice } from "./farm-rules.js";
 export {
   CAVE_EAST_MIN_X,

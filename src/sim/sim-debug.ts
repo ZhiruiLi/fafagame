@@ -616,10 +616,30 @@ export class SimDebug {
     this.ctx.touch();
   }
 
-  public simulateCaveHit(damage = 12): CommandResult {
-    this.ctx.state.stamina = Math.max(0, this.ctx.state.stamina - damage);
+  public setHp(value: number): void {
+    this.ctx.state.hp = clampInt(value, 0, this.ctx.state.maxHp);
     this.ctx.touch();
-    if (this.ctx.state.stamina === 0) {
+  }
+
+  public damageHp(amount: number): CommandResult {
+    return this.simulateCaveHit(amount);
+  }
+
+  public fillHp(): void {
+    this.ctx.state.hp = this.ctx.state.maxHp;
+    this.ctx.touch();
+  }
+
+  public zeroStamina(): void {
+    this.ctx.state.stamina = 0;
+    this.ctx.touch();
+  }
+
+  public simulateCaveHit(damage = 12): CommandResult {
+    this.ctx.state.hp = Math.max(0, this.ctx.state.hp - Math.max(0, Math.trunc(damage)));
+    this.ctx.touch();
+    if (this.ctx.state.hp === 0) {
+      this.ctx.state.caveEvadeCooldown = 0;
       if (this.ctx.state.placeId.startsWith("cave_")) {
         this.ctx.state.caveReturnedOnce = true;
       }
@@ -629,6 +649,67 @@ export class SimDebug {
       return finishFaint(this.ctx);
     }
     return CommandResult.success();
+  }
+
+  public setupCaveSoftlockDemo(): void {
+    this.enterCaveNow();
+    const layer1Id = this.ctx.content.caveLayer1.id;
+    const cave = this.ctx.state.caveLayers[layer1Id];
+    if (cave === undefined) {
+      return;
+    }
+    cave.playerCell = { x: 13, y: 3 };
+    cave.lastPlayerDir = { dx: -1, dy: 0 };
+    // Ensure ore at (13,4) and clear (12,3), (14,3), (13,3) of ores
+    cave.ores = cave.ores.filter(
+      (o) =>
+        !(
+          (o.x === 13 && o.y === 3) ||
+          (o.x === 12 && o.y === 3) ||
+          (o.x === 14 && o.y === 3) ||
+          (o.x === 13 && o.y === 4)
+        ),
+    );
+    cave.ores.push({ id: "ore-softlock", x: 13, y: 4, kind: "clay" });
+    // Ensure two tuantuan at (12,3) and (14,3)
+    cave.monsters = cave.monsters.filter(
+      (m) =>
+        !(
+          (m.x === 13 && m.y === 3) ||
+          (m.x === 12 && m.y === 3) ||
+          (m.x === 14 && m.y === 3) ||
+          (m.x === 13 && m.y === 4)
+        ),
+    );
+    cave.monsters.push(
+      {
+        id: "m-softlock-w",
+        kind: "tuantuan",
+        x: 12,
+        y: 3,
+        hp: 3,
+        stance: "idle",
+        aimDx: 0,
+        aimDy: 0,
+      },
+      {
+        id: "m-softlock-e",
+        kind: "tuantuan",
+        x: 14,
+        y: 3,
+        hp: 3,
+        stance: "idle",
+        aimDx: 0,
+        aimDy: 0,
+      },
+    );
+    // Remove hammers and set stamina to 0
+    const inv = this.ctx.state.inventory;
+    inv.tryRemove("hammer", inv.count("hammer"));
+    inv.tryRemove("hammer_copper", inv.count("hammer_copper"));
+    this.ctx.state.stamina = 0;
+    this.ctx.state.caveEvadeCooldown = 0;
+    this.ctx.touch();
   }
 
   public teleportCaveCell(cell: Cell): void {

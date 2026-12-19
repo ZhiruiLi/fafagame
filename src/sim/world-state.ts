@@ -53,6 +53,7 @@ export interface ContentBundle {
 }
 
 export const SHIPPING_BOX_SLOTS = 12;
+export const PLAYER_MAX_HP = 100;
 
 export interface ShippingEntry {
   id: string;
@@ -68,6 +69,8 @@ export interface WorldState {
   day: number;
   timeMinutes: number;
   stamina: number;
+  hp: number;
+  maxHp: number;
   gold: number;
   selectedSlot: number;
   openingSeen: boolean;
@@ -111,6 +114,7 @@ export interface WorldState {
   surfaceAnomaly: SurfaceAnomalyState | null;
   discoveredPaintedDoors: string[];
   ghostWall: GhostWallRuntimeState;
+  caveEvadeCooldown: number;
 }
 
 export interface WorldContext {
@@ -166,6 +170,8 @@ export function createInitialState(
     day: 1,
     timeMinutes: 0,
     stamina: content.balance.staminaMax,
+    hp: PLAYER_MAX_HP,
+    maxHp: PLAYER_MAX_HP,
     gold: 0,
     selectedSlot: 0,
     openingSeen: false,
@@ -209,5 +215,6 @@ export function createInitialState(
     surfaceAnomaly: null,
     discoveredPaintedDoors: [],
     ghostWall: { direction: 0, steps: 0, active: false },
+    caveEvadeCooldown: 0,
   };
 }

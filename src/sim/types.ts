@@ -137,6 +137,8 @@ export interface SaveDto {
   day: number;
   timeMinutes: number;
   stamina: number;
+  hp?: number;
+  maxHp?: number;
   gold: number;
   introSeen: boolean;
   openingSeen: boolean;
@@ -303,6 +305,21 @@ export type CaveTurnEvent =
       readonly dx: number;
       readonly dy: number;
       readonly movedIds: readonly string[];
+    }
+  | {
+      readonly kind: "caveImpact";
+      readonly sourceId: string;
+      readonly targetId: string;
+      readonly damage: number;
+      readonly knockbackDir: { readonly dx: number; readonly dy: number };
+      readonly knockbackDistance: number;
+      readonly staggered: boolean;
+    }
+  | {
+      readonly kind: "playerEvaded";
+      readonly from: Cell;
+      readonly to: Cell;
+      readonly swappedMonsterId: string | null;
     };
 
 export interface SaveShellDto {

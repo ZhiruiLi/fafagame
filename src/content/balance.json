@@ -15,6 +15,8 @@
     "pickShell": 2,
     "caveMove": 0,
     "caveHit": 4,
+    "caveShove": 0,
+    "caveEvade": 0,
     "caveMine": 6,
     "cavePickFragment": 0,
     "caveUnseal": 12
@@ -30,6 +32,8 @@
     "pickShell": 5,
     "caveMove": 1,
     "caveHit": 2,
+    "caveShove": 1,
+    "caveEvade": 1,
     "caveMine": 5,
     "cavePickFragment": 2,
     "caveUnseal": 15

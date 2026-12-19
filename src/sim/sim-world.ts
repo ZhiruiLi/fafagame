@@ -256,6 +256,18 @@ export class SimWorld {
     return this.state.stamina;
   }
 
+  public get hp(): number {
+    return this.state.hp;
+  }
+
+  public get maxHp(): number {
+    return this.state.maxHp;
+  }
+
+  public get caveEvadeCooldown(): number {
+    return this.state.caveEvadeCooldown;
+  }
+
   public get gold(): number {
     return this.state.gold;
   }
@@ -593,6 +605,14 @@ export class SimWorld {
 
   public caveHitMonster(cell: Cell): CommandResult {
     return cave.caveHitMonster(this.ctx, cell);
+  }
+
+  public caveShove(cell: Cell): CommandResult {
+    return cave.caveShove(this.ctx, cell);
+  }
+
+  public caveEvade(dx: number, dy: number): CommandResult {
+    return cave.caveEvade(this.ctx, dx, dy);
   }
 
   public caveMineOre(cell: Cell): CommandResult {

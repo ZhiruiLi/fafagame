@@ -23,7 +23,12 @@ export type ItemBehavior =
   | { readonly type: "sellable"; readonly price: number }
   | { readonly type: "buyable"; readonly price: number }
   | { readonly type: "seed"; readonly crop: string }
-  | { readonly type: "weapon"; readonly damage: number }
+  | {
+      readonly type: "weapon";
+      readonly damage: number;
+      readonly chargeMultiplier?: number;
+      readonly knockbackDistance?: number;
+    }
   | { readonly type: "backpack"; readonly slots: number }
   | { readonly type: "placeable"; readonly kind: string; readonly home: string }
   | { readonly type: "feed" }
@@ -80,8 +85,18 @@ export function parseItemBehavior(raw: unknown): ItemBehavior {
       return { type: "buyable", price: readInt(raw, "price") };
     case "seed":
       return { type: "seed", crop: readString(raw, "crop") };
-    case "weapon":
-      return { type: "weapon", damage: readInt(raw, "damage") };
+    case "weapon": {
+      const chargeMultiplier =
+        typeof raw["chargeMultiplier"] === "number" ? raw["chargeMultiplier"] : undefined;
+      const knockbackDistance =
+        typeof raw["knockbackDistance"] === "number" ? raw["knockbackDistance"] : undefined;
+      return {
+        type: "weapon",
+        damage: readInt(raw, "damage"),
+        ...(chargeMultiplier !== undefined ? { chargeMultiplier } : {}),
+        ...(knockbackDistance !== undefined ? { knockbackDistance } : {}),
+      };
+    }
     case "backpack":
       return { type: "backpack", slots: readInt(raw, "slots") };
     case "lore":

@@ -37,6 +37,7 @@ export interface ActionCostOptions {
   readonly stamina: number;
   readonly minutes: number;
   readonly dayEndOk: boolean;
+  readonly allowZeroStamina?: boolean;
   readonly onFaint?: () => void;
   readonly onDayEnd?: () => void;
   readonly ignoreDayEndSaveFailure?: boolean;
@@ -62,10 +63,10 @@ export function finishFaint(ctx: WorldContext, cleanup?: () => void): CommandRes
 }
 
 export function commitActionCost(ctx: WorldContext, options: ActionCostOptions): CommandResult {
-  ctx.state.stamina -= options.stamina;
+  ctx.state.stamina = Math.max(0, ctx.state.stamina - options.stamina);
   ctx.state.timeMinutes += options.minutes;
   ctx.touch();
-  if (ctx.state.stamina === 0) {
+  if (options.allowZeroStamina !== true && ctx.state.stamina === 0) {
     return finishFaint(ctx, options.onFaint);
   }
   if (ctx.state.timeMinutes >= ctx.content.balance.dayMinutes) {
@@ -235,6 +236,8 @@ function phaseMorningReset(
       captured.rodGift === "ready" && !isMerchantDay(nextDay) ? "waitMerchant" : captured.rodGift,
     timeMinutes: 0,
     stamina: ctx.content.balance.staminaMax,
+    hp: ctx.state.maxHp,
+    maxHp: ctx.state.maxHp,
     gold: after.gold + shippedGold,
     cells: nextCells,
     wateringCharges: ctx.state.wateringCharges,
@@ -265,6 +268,7 @@ function phaseMorningReset(
   applySave(ctx, next);
   tryRevealPendingCaveEntrance(ctx);
   ctx.state.minuteFraction = 0;
+  ctx.state.caveEvadeCooldown = 0;
   ctx.touch();
   return true;
 }

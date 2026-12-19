@@ -229,23 +229,27 @@ describe("Next Milestone: Cave 24x14 East Expansion, 3 New Monsters, Painted Doo
     }
     cave.playerCell = { x: 19, y: 3 };
     const stBefore = world.stamina;
+    const hpBefore = world.hp;
     const pushTurn = world.caveMove(0, 1); // player steps to (19,4) adjacent to (18,4)
     expect(pushTurn.ok).toBe(true);
     // Pushed east from (19,4) -> (20,4)
     expect(cave.playerCell).toEqual({ x: 20, y: 4 });
-    expect(world.stamina).toBe(stBefore - world.costs.caveMove - 10);
+    expect(world.stamina).toBe(stBefore - world.costs.caveMove);
+    expect(world.hp).toBe(hpBefore - 10);
     expect(pushTurn.caveEvents.some((e) => e.kind === "wallPatcherPush")).toBe(true);
 
-    // Blocked behind player -> no displacement, still deals 10 stamina
+    // Blocked behind player -> no displacement, still deals 10 HP
     if (wp !== undefined) {
       wp.x = 21;
       wp.y = 4;
     }
     cave.playerCell = { x: 22, y: 5 };
     const stBeforeBlocked = world.stamina;
+    const hpBeforeBlocked = world.hp;
     world.caveMove(0, -1); // player -> (22,4), wall at (23,4) behind player
     expect(cave.playerCell).toEqual({ x: 22, y: 4 });
-    expect(world.stamina).toBe(stBeforeBlocked - world.costs.caveMove - 10);
+    expect(world.stamina).toBe(stBeforeBlocked - world.costs.caveMove);
+    expect(world.hp).toBe(hpBeforeBlocked - 10);
   });
 
   it("runs Queuer (queue_sync): synchronized 4-member step, max 2 attacks per turn, returns home out of aggro", () => {
@@ -548,7 +552,7 @@ describe("Next Milestone: Cave 24x14 East Expansion, 3 New Monsters, Painted Doo
     expect(world.save().ok).toBe(true);
 
     const v11Raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
-    expect(v11Raw["version"]).toBe(11);
+    expect(v11Raw["version"]).toBe(12);
     expect(v11Raw["discoveredPaintedDoors"]).toHaveLength(4);
 
     // Craft a v10 save with old 16x14 same-day cave_1 snapshot (only 3 tuantuan, 6 ores, no discoveredPaintedDoors)
