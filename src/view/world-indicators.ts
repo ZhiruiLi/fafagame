@@ -239,6 +239,10 @@ export class WorldIndicators {
       return { text: p.talkMerchant, actionable: true };
     }
 
+    if (world.beachDrift !== null && sameCell(world.beachDrift, cell)) {
+      return { text: p.pickFragment, actionable: true };
+    }
+
     if (world.shellAt(cell) !== null) {
       return { text: p.pickShell, actionable: true };
     }

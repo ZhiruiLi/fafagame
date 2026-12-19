@@ -54,10 +54,10 @@ export class IslandGame {
   private readonly ui: UiRoot;
 
   private farmer: FarmerView | null = null;
-  private caveAdapter: CaveAreaAdapter | null = null;
+  private readonly caveAdapters = new Map<string, CaveAreaAdapter>();
   private caveLantern: PointLight | null = null;
   private caveMoveCooldownSec = 0;
-  private appliedAtmosphereMode: "outdoor" | "cave" = "outdoor";
+  private appliedAtmosphereMode: "outdoor" | "cave_1" | "cave_2" = "outdoor";
   private simWorld: SimWorld | null = null;
   private playing = false;
   private wasLayoutMode = false;
@@ -127,7 +127,8 @@ export class IslandGame {
         this.beginWake(firstFaint);
       },
       onCaveMonsterHit: (monsterId, nowSec) => {
-        this.caveAdapter?.triggerMonsterHit(monsterId, nowSec);
+        const location = this.simWorld?.location ?? "cave_1";
+        this.caveAdapters.get(location)?.triggerMonsterHit(monsterId, nowSec);
       },
       onCaveTransition: () => {
         this.caveMoveCooldownSec = 0;
@@ -263,9 +264,12 @@ export class IslandGame {
     this.caveLantern.visible = false;
     this.playerNode.add(this.caveLantern);
 
-    this.caveAdapter = new CaveAreaAdapter(world.caveLayer1);
-    this.scene.add(this.caveAdapter.root);
-    this.areas.registerArea(this.caveAdapter);
+    for (const layerDef of [world.caveLayer1, world.caveLayer2]) {
+      const adapter = new CaveAreaAdapter(layerDef);
+      this.caveAdapters.set(layerDef.id, adapter);
+      this.scene.add(adapter.root);
+      this.areas.registerArea(adapter);
+    }
 
     this.playerNode.position.copy(simToWorld(world.pose.x, world.pose.z));
     this.playerNode.rotation.set(0, world.pose.yaw, 0);
@@ -275,8 +279,9 @@ export class IslandGame {
     this.areas.initLocationState(world, this.playerNode, () => {
       this.indicators.hideSelection();
     });
-    if (world.areaKind === "cave" && world.caveState !== null) {
-      this.playerNode.position.copy(this.caveAdapter.cellToWorld(world.caveState.playerCell));
+    const activeCave = this.caveAdapters.get(world.location);
+    if (world.areaKind === "cave" && activeCave !== undefined && world.caveState !== null) {
+      this.playerNode.position.copy(activeCave.cellToWorld(world.caveState.playerCell));
       this.areas.applyVisibility(world, () => {
         this.indicators.hideSelection();
       });
@@ -434,19 +439,23 @@ export class IslandGame {
           this.indicators.hideSelection();
         },
       );
-      if (world.areaKind === "cave" && this.caveAdapter !== null && world.caveState !== null) {
-        this.playerNode.position.copy(this.caveAdapter.cellToWorld(world.caveState.playerCell));
+      const activeCave = this.caveAdapters.get(world.location);
+      if (world.areaKind === "cave" && activeCave !== undefined && world.caveState !== null) {
+        this.playerNode.position.copy(activeCave.cellToWorld(world.caveState.playerCell));
       }
     }
     this.syncCaveVisualMode(world);
-    if (this.caveAdapter !== null) {
-      this.caveAdapter.syncFromWorld(world);
-      if (world.areaKind === "cave" && world.caveState !== null) {
-        this.caveAdapter.update(nowSec, world.caveState.playerCell);
-      }
+    for (const adapter of this.caveAdapters.values()) {
+      adapter.syncFromWorld(world);
+    }
+    const activeCaveAdapter = this.caveAdapters.get(world.location);
+    if (world.areaKind === "cave" && activeCaveAdapter !== undefined && world.caveState !== null) {
+      activeCaveAdapter.update(nowSec, world.caveState.playerCell);
     }
     if (this.caveLantern?.visible === true) {
-      this.caveLantern.intensity = 3.2 * (1 + 0.04 * Math.sin((nowSec * Math.PI * 2) / 3.2));
+      const baseIntensity = world.location === "cave_2" ? 1.85 : 3.2;
+      this.caveLantern.intensity =
+        baseIntensity * (1 + 0.04 * Math.sin((nowSec * Math.PI * 2) / 3.2));
     }
 
     if (
@@ -466,24 +475,33 @@ export class IslandGame {
   }
 
   private syncCaveVisualMode(world: SimWorld): void {
-    const mode: "outdoor" | "cave" = world.areaKind === "cave" ? "cave" : "outdoor";
+    const mode: "outdoor" | "cave_1" | "cave_2" =
+      world.location === "cave_2" ? "cave_2" : world.areaKind === "cave" ? "cave_1" : "outdoor";
     if (this.caveLantern !== null) {
-      this.caveLantern.visible = mode === "cave";
+      this.caveLantern.visible = mode !== "outdoor";
+      if (mode === "cave_2") {
+        this.caveLantern.color.set("#FFC682");
+        this.caveLantern.distance = 6.2;
+      } else {
+        this.caveLantern.color.set("#FFC98A");
+        this.caveLantern.distance = 7.5;
+      }
     }
     if (this.appliedAtmosphereMode === mode) {
       return;
     }
     this.appliedAtmosphereMode = mode;
     this.worldScene.applyAtmosphereMode(this.scene, mode);
-    applyClayLightingMode(this.playerNode, mode);
+    applyClayLightingMode(this.playerNode, mode === "outdoor" ? "outdoor" : "cave");
   }
 
   private stepCaveGridMove(world: SimWorld, deltaSec: number, nowSec: number): boolean {
-    if (this.caveAdapter === null || world.caveState === null) {
+    const activeCave = this.caveAdapters.get(world.location);
+    if (activeCave === undefined || world.caveState === null) {
       return false;
     }
     this.caveMoveCooldownSec = Math.max(0, this.caveMoveCooldownSec - deltaSec);
-    const targetWorld = this.caveAdapter.cellToWorld(world.caveState.playerCell);
+    const targetWorld = activeCave.cellToWorld(world.caveState.playerCell);
     this.playerNode.position.lerp(targetWorld, Math.min(1, deltaSec * 14));
 
     if (this.caveMoveCooldownSec > 0) {
@@ -513,6 +531,8 @@ export class IslandGame {
       for (const ev of res.caveEvents) {
         if (ev.kind === "playerHit") {
           this.ui.toasts.push(`-${String(ev.damage)} 体力`, IconKind.Alert, UI_COLORS.terracotta);
+        } else if (ev.kind === "monsterStride") {
+          this.audio.playSfx("toddlerStep");
         }
       }
       if (res.fainted) {

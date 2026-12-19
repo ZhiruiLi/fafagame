@@ -26,6 +26,7 @@ export interface CostTable {
   readonly caveHit: number;
   readonly caveMine: number;
   readonly cavePickFragment: number;
+  readonly caveUnseal: number;
 }
 
 export interface Balance {
@@ -154,6 +155,8 @@ export interface PromptText {
   readonly pickShell: string;
   readonly enterCave: string;
   readonly exitCave: string;
+  readonly unsealCave: string;
+  readonly enterCaveLayer2: string;
   readonly mineOre: string;
   readonly hitMonster: string;
   readonly pickFragment: string;
@@ -218,6 +221,7 @@ function parseCostTable(obj: Record<string, unknown>, isMinute: boolean): CostTa
     caveHit: readInt(obj, "caveHit", isMinute ? 2 : 4),
     caveMine: readInt(obj, "caveMine", isMinute ? 5 : 6),
     cavePickFragment: readInt(obj, "cavePickFragment", isMinute ? 2 : 0),
+    caveUnseal: readInt(obj, "caveUnseal", isMinute ? 15 : 12),
   };
 }
 
@@ -432,6 +436,8 @@ export function parseGameText(raw: unknown): GameText {
       pickShell: readString(promptsRaw, "pickShell"),
       enterCave: readString(promptsRaw, "enterCave", "进入"),
       exitCave: readString(promptsRaw, "exitCave", "上去"),
+      unsealCave: readString(promptsRaw, "unsealCave", "敲开"),
+      enterCaveLayer2: readString(promptsRaw, "enterCaveLayer2", "下去"),
       mineOre: readString(promptsRaw, "mineOre", "开采"),
       hitMonster: readString(promptsRaw, "hitMonster", "敲击"),
       pickFragment: readString(promptsRaw, "pickFragment", "拾取"),

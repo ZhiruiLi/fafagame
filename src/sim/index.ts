@@ -69,7 +69,9 @@ export { SimWorld, createContentBundle, type ContentBundle } from "./sim-world.j
 export { SHIPPING_BOX_SLOTS } from "./world-state.js";
 export { daysUntilNextMerchant, qualityPrice } from "./farm-rules.js";
 export {
+  CAVE_LAYER1_LADDER_DOWN_CELL,
   caveTileAt,
+  parseCaveLayerDef,
   type CaveLayerDef,
   type CaveLayerState,
   type CaveMonsterDef,
@@ -79,6 +81,14 @@ export {
   type CaveTradeOfferDef,
 } from "./cave-rules.js";
 export {
+  parseDriftRelics,
+  parseRelicDiscoveries,
+  type BeachDriftState,
+  type DriftRelicsConfig,
+  type RelicDiscoveriesConfig,
+  type SurfaceAnomalyState,
+} from "./drift-and-anomalies.js";
+export {
   CommandResult,
   RejectReason,
   RodGiftState,
@@ -86,16 +96,20 @@ export {
   areaKindOf,
   sameCell,
   type AreaKind,
+  type CaveMonsterStance,
   type CaveOreKind,
   type CaveTurnEvent,
   type Cell,
   type ItemQuality,
   type Pose,
+  type SaveDriftRelicDto,
   type SaveDto,
   type SaveGoodsDto,
   type SaveSlotDto,
   type SaveStorage,
+  type SaveSurfaceAnomalyDto,
   type SaveTileDto,
   type ShippingTransferResult,
+  type SurfaceAnomalyKind,
   type Tile,
 } from "./types.js";

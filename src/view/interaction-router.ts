@@ -427,6 +427,7 @@ export class InteractionRouter {
     const metrics = this.ctx.platform.getViewportMetrics();
     const world = this.ctx.getWorld();
     if (world?.areaKind === "cave") {
+      const layer = world.currentCaveLayer ?? world.caveLayer1;
       return raycastPointerCaveCell(
         this.pointerVpX,
         this.pointerVpY,
@@ -434,8 +435,8 @@ export class InteractionRouter {
         metrics.height,
         this.ctx.camera,
         CAVE_ORIGIN,
-        world.caveLayer1.width,
-        world.caveLayer1.height,
+        layer.width,
+        layer.height,
       );
     }
     return raycastPointerCell(
@@ -915,6 +916,20 @@ export class InteractionRouter {
     }
 
     const terrain = world.terrainAt(cell);
+    const drift = world.beachDrift;
+    if (drift !== null && sameCell(drift, cell)) {
+      this.triggerSwing();
+      const picked = world.pickDriftRelic(cell);
+      if (picked.ok) {
+        this.ctx.audio.playSfx("fragmentPickup");
+        this.ctx.fx.spawnBurst(cellCenter(cell).add(new Vector3(0, 0.25, 0)), "#FFE2B0", 8);
+        this.checkRollover(prevDay, picked);
+      } else {
+        this.showFailure(picked.reason);
+      }
+      return;
+    }
+
     const shellId = world.shellAt(cell);
     if (shellId !== null) {
       this.triggerSwing();
@@ -1376,13 +1391,63 @@ export class InteractionRouter {
       return;
     }
 
+    if (target.kind === "enterLayer2" || target.kind === "exitLayer2") {
+      const nowSec = this.ctx.getNowSec();
+      if (!target.actionable || !this.ctx.fx.isShadeIdle || nowSec < this.ladderCooldownUntilSec) {
+        return;
+      }
+      const goingUp = target.kind === "exitLayer2";
+      const started = this.ctx.fx.shadeThen(() => {
+        const switched = goingUp ? world.exitCaveLayer2() : world.enterCaveLayer2();
+        if (!switched.ok) {
+          this.showFailure(switched.reason);
+          return;
+        }
+        const spawn = world.caveState?.playerCell ?? world.caveLayer2.spawnCell;
+        this.ctx.playerNode.position.set(
+          CAVE_ORIGIN.x + spawn.x + 0.5,
+          0,
+          CAVE_ORIGIN.z + spawn.y + 0.5,
+        );
+        this.ctx.playerNode.rotation.set(0, 0, 0);
+        this.ctx.syncPoseToSim();
+        this.ctx.areas.applyVisibility(world, () => undefined);
+      });
+      if (started) {
+        this.ladderCooldownUntilSec = nowSec + CAVE_LADDER_COOLDOWN_SEC;
+        this.pressedKeys.clear();
+        this.bufferedCaveDir = null;
+        this.ctx.onCaveTransition?.();
+        this.ctx.audio.playLadderSequence(goingUp);
+      }
+      return;
+    }
+
     this.bufferedCaveDir = null;
+
+    if (target.kind === "unseal") {
+      this.triggerSwing();
+      const res = world.caveUnsealLayer2(target.cell);
+      if (res.ok) {
+        this.ctx.audio.playSfx("sealBreak");
+        this.ctx.fx.spawnBurst(targetWorldPos, "#D97E45", 10);
+        this.handleCaveTurnResult(world, prevDay, res);
+      } else {
+        this.showFailure(res.reason);
+      }
+      return;
+    }
 
     if (target.kind === "monster") {
       this.triggerSwing();
       const res = world.caveHitMonster(target.cell);
       if (res.ok) {
-        this.ctx.audio.playSfx("tuantuanHit");
+        const hitEv = res.caveEvents.find((ev) => ev.kind === "monsterHit");
+        if (hitEv?.kind === "monsterHit" && hitEv.monsterKind === "toddler") {
+          this.ctx.audio.playSfx("toddlerHit", hitEv.killed ? -0.1 : 0);
+        } else {
+          this.ctx.audio.playSfx("tuantuanHit");
+        }
         this.ctx.fx.spawnBurst(targetWorldPos, PALETTE.dirt, 7);
         this.handleCaveTurnResult(world, prevDay, res);
       } else {
@@ -1424,6 +1489,8 @@ export class InteractionRouter {
     for (const ev of res.caveEvents) {
       if (ev.kind === "monsterHit") {
         this.ctx.onCaveMonsterHit?.(ev.monsterId, nowSec);
+      } else if (ev.kind === "monsterStride") {
+        this.ctx.audio.playSfx("toddlerStep");
       } else if (ev.kind === "playerHit") {
         this.ctx
           .getUi()

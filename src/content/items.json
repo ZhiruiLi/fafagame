@@ -953,6 +953,73 @@
       "icon": "item-cactus-fruit",
       "maxStack": 99,
       "behaviors": [{ "type": "sellable", "price": 75 }]
+    },
+    {
+      "id": "cave_kiln_core",
+      "name": "窑心陶矿",
+      "icon": "item-cave-kiln-core",
+      "maxStack": 99,
+      "behaviors": [{ "type": "sellable", "price": 90 }]
+    },
+    {
+      "id": "hammer_copper",
+      "name": "铜锤",
+      "icon": "item-hammer-copper",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "tool", "action": "smash", "reach": "single", "replaces": "hammer" },
+        { "type": "weapon", "damage": 2 }
+      ]
+    },
+    {
+      "id": "relic_kiln_brick",
+      "name": "窑砖",
+      "icon": "item-relic-kiln-brick",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "relic_kiln_brick" }
+      ]
+    },
+    {
+      "id": "relic_hand_mold",
+      "name": "手模",
+      "icon": "item-relic-hand-mold",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "relic_hand_mold" }
+      ]
+    },
+    {
+      "id": "relic_clay_whistle",
+      "name": "小陶哨",
+      "icon": "item-relic-clay-whistle",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "relic_clay_whistle" }
+      ]
+    },
+    {
+      "id": "drift_toy_boat",
+      "name": "小木船",
+      "icon": "item-drift-toy-boat",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "drift_toy_boat" }
+      ]
+    },
+    {
+      "id": "drift_small_shoe",
+      "name": "小布鞋",
+      "icon": "item-drift-small-shoe",
+      "maxStack": 1,
+      "behaviors": [
+        { "type": "furniture", "plane": "floor" },
+        { "type": "lore", "loreId": "drift_small_shoe" }
+      ]
     }
   ]
 }

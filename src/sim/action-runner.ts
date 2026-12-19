@@ -1,6 +1,12 @@
 import { advancedSites } from "./building-manager.js";
 import type { BuildingProgress, InteriorPlot } from "./buildings.js";
 import { shippingEstimatedGold } from "./commerce-and-bag.js";
+import {
+  refreshBeachDrift,
+  refreshSurfaceAnomaly,
+  type BeachDriftState,
+  type SurfaceAnomalyState,
+} from "./drift-and-anomalies.js";
 import { advanceAnimals, isMerchantDay, seasonOf, type BarnAnimal } from "./farm-rules.js";
 import {
   growOvernight,
@@ -191,9 +197,14 @@ function phaseShippingPayout(
   return { shippedGold, nextShipping };
 }
 
-// Phase 5: beach shell refresh
+// Phase 5: beach shell refresh (avoids beachDrift cell, independent of drift)
 function phaseBeachShells(ctx: WorldContext): BeachShell[] {
-  return refreshBeachShells(ctx.state.shells, ctx.content.balance.shells, ctx.state.random01);
+  return refreshBeachShells(
+    ctx.state.shells,
+    ctx.content.balance.shells,
+    ctx.state.random01,
+    ctx.state.beachDrift,
+  );
 }
 
 // Phase 6: return player to bed, reset morning state, persist with rollback on write failure
@@ -207,9 +218,13 @@ function phaseMorningReset(
   shippedGold: number,
   nextShipping: SaveGoodsDto[],
   nextShells: BeachShell[],
+  nextDrift: BeachDriftState | null,
+  nextDriftMissDays: number,
+  nextAnomaly: SurfaceAnomalyState | null,
+  nextCaveReturnedOnce: boolean,
+  nextCaveLayer2ReturnedOnce: boolean,
 ): boolean {
   const after = captureSave(ctx);
-  const wasInCave = ctx.state.placeId.startsWith("cave_");
   const next: SaveDto = {
     ...after,
     openingStay: ctx.state.restTold ? false : captured.openingStay,
@@ -233,8 +248,12 @@ function phaseMorningReset(
     rocks: remainingRocks(ctx),
     shells: nextShells,
     caveDay: 0,
-    caveState: undefined,
-    caveReturnedOnce: Boolean(after.caveReturnedOnce) || wasInCave,
+    caveLayers: {},
+    caveReturnedOnce: nextCaveReturnedOnce,
+    caveLayer2ReturnedOnce: nextCaveLayer2ReturnedOnce,
+    beachDrift: nextDrift,
+    driftMissDays: nextDriftMissDays,
+    surfaceAnomaly: nextAnomaly,
   };
 
   if (ctx.state.saveStorage !== null && !ctx.state.saveStorage.write(serializeSaveDto(next))) {
@@ -265,6 +284,33 @@ export function commitMorning(ctx: WorldContext): boolean {
   const { animals, nextBuildings } = phaseLivestock(ctx, buildingProgress, grownGreenhouse);
   const { shippedGold, nextShipping } = phaseShippingPayout(ctx, nextDay);
   const nextShells = phaseBeachShells(ctx);
+  const wasInCave = ctx.state.placeId.startsWith("cave_");
+  const wasInCave2 = ctx.state.placeId === ctx.content.caveLayer2.id;
+  const nextCaveReturnedOnce = ctx.state.caveReturnedOnce || wasInCave;
+  const nextCaveLayer2ReturnedOnce = ctx.state.caveLayer2ReturnedOnce || wasInCave2;
+
+  const driftResult = refreshBeachDrift(
+    ctx.state.beachDrift,
+    ctx.state.driftMissDays,
+    ctx.content.driftRelics,
+    nextDay,
+    ctx.state.collectedFragments,
+    nextCaveReturnedOnce,
+    nextCaveLayer2ReturnedOnce,
+    nextShells,
+    ctx.state.random01,
+  );
+  const nextAnomaly = refreshSurfaceAnomaly(
+    ctx,
+    nextDay,
+    nextCells,
+    nextBuildings,
+    nextShells,
+    driftResult.beachDrift,
+    nextCaveReturnedOnce,
+    nextCaveLayer2ReturnedOnce,
+    ctx.state.random01,
+  );
 
   return phaseMorningReset(
     ctx,
@@ -276,5 +322,10 @@ export function commitMorning(ctx: WorldContext): boolean {
     shippedGold,
     nextShipping,
     nextShells,
+    driftResult.beachDrift,
+    driftResult.driftMissDays,
+    nextAnomaly,
+    nextCaveReturnedOnce,
+    nextCaveLayer2ReturnedOnce,
   );
 }

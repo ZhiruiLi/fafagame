@@ -6,7 +6,13 @@ import type {
   CaveMonsterDef,
   CaveTradeOfferDef,
 } from "./cave-rules.js";
-import type { DialogueBook } from "./dialogue-flow.js";
+import type { DialogueBook, MerchantContextDialogueDef } from "./dialogue-flow.js";
+import type {
+  BeachDriftState,
+  DriftRelicsConfig,
+  RelicDiscoveriesConfig,
+  SurfaceAnomalyState,
+} from "./drift-and-anomalies.js";
 import type { BarnAnimal } from "./farm-rules.js";
 import type { InteriorGrid, PlacedFurniture } from "./interiors.js";
 import { INITIAL_POSE, TENT_CELL, buildIslandTiles } from "./island-map.js";
@@ -35,8 +41,12 @@ export interface ContentBundle {
   readonly caveEntranceCell: Cell;
   readonly shopOffers: readonly ShopOfferRule[];
   readonly caveLayer1: CaveLayerDef;
+  readonly caveLayer2: CaveLayerDef;
   readonly caveMonsters: readonly CaveMonsterDef[];
   readonly caveTrades: readonly CaveTradeOfferDef[];
+  readonly driftRelics: DriftRelicsConfig;
+  readonly relicDiscoveries: RelicDiscoveriesConfig;
+  readonly merchantContextDialogues: readonly MerchantContextDialogueDef[];
 }
 
 export const SHIPPING_BOX_SLOTS = 12;
@@ -87,10 +97,15 @@ export interface WorldState {
   caveEntrancePending: boolean;
   collectedFragments: string[];
   caveDay: number;
-  caveState: CaveLayerState | null;
+  caveLayers: Record<string, CaveLayerState>;
+  caveLayer2Unlocked: boolean;
+  caveLayer2ReturnedOnce: boolean;
   caveReturnedOnce: boolean;
-  merchantCaveLineSeen: number;
-  merchantCaveLineDay: number;
+  seenContextualDialogues: string[];
+  merchantContextLineDay: number;
+  beachDrift: BeachDriftState | null;
+  driftMissDays: number;
+  surfaceAnomaly: SurfaceAnomalyState | null;
 }
 
 export interface WorldContext {
@@ -178,9 +193,14 @@ export function createInitialState(
     caveEntrancePending: false,
     collectedFragments: [],
     caveDay: 0,
-    caveState: null,
+    caveLayers: {},
+    caveLayer2Unlocked: false,
+    caveLayer2ReturnedOnce: false,
     caveReturnedOnce: false,
-    merchantCaveLineSeen: 0,
-    merchantCaveLineDay: -1,
+    seenContextualDialogues: [],
+    merchantContextLineDay: -1,
+    beachDrift: null,
+    driftMissDays: 0,
+    surfaceAnomaly: null,
   };
 }

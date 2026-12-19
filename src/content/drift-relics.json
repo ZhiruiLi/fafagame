@@ -1,0 +1,14 @@
+{
+  "chance": 0.25,
+  "pityDays": 4,
+  "relics": [
+    {
+      "itemId": "drift_toy_boat",
+      "unlock": { "minDay": 4, "orCaveReturnedOnce": true }
+    },
+    {
+      "itemId": "drift_small_shoe",
+      "unlock": { "afterCollected": "drift_toy_boat", "orCaveLayer2ReturnedOnce": true }
+    }
+  ]
+}

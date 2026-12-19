@@ -21,6 +21,30 @@
         { "itemId": "cave_ore", "count": 6 },
         { "itemId": "cave_crystal", "count": 1 }
       ]
+    },
+    {
+      "id": "trade_sprinkler_quality",
+      "resultItemId": "sprinkler_quality",
+      "resultCount": 1,
+      "goldCost": 0,
+      "oncePerSave": false,
+      "materials": [
+        { "itemId": "cave_ore", "count": 8 },
+        { "itemId": "cave_crystal", "count": 3 },
+        { "itemId": "cave_kiln_core", "count": 4 }
+      ]
+    },
+    {
+      "id": "trade_hammer_copper",
+      "resultItemId": "hammer_copper",
+      "resultCount": 1,
+      "goldCost": 200,
+      "oncePerSave": true,
+      "materials": [
+        { "itemId": "cave_ore", "count": 10 },
+        { "itemId": "cave_crystal", "count": 3 },
+        { "itemId": "cave_kiln_core", "count": 5 }
+      ]
     }
   ]
 }
