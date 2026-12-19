@@ -484,7 +484,7 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     expect(v10Raw["caveLayers"]).toBeDefined();
   });
 
-  it("renders cave_2 with #231A18 seamless outer rock shroud and zero-text toddler telegraph rings", () => {
+  it("renders cave_2 with calibrated warm dark kiln outer rock shroud and zero-text toddler telegraph rings", () => {
     const world = createReadyWorld();
     world.debug.enterCaveLayer2Now();
     const cave = world.caveState;
@@ -501,7 +501,7 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     const voidPlate = adapter.root.getObjectByName("CaveVoidPlate");
     expect(voidPlate).toBeInstanceOf(Mesh);
     if (voidPlate instanceof Mesh && voidPlate.material instanceof MeshBasicMaterial) {
-      expect(voidPlate.material.color.getHexString()).toBe("231a18");
+      expect(voidPlate.material.color.getHexString()).toBe("120604");
     }
 
     const shroud = adapter.root.getObjectByName("CaveOuterRockShroud");
@@ -511,8 +511,8 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
       const mat = shroud.material as ShaderMaterial;
       const uVoid = mat.uniforms["uVoidColor"]?.value as Color | undefined;
       const uSkirt = mat.uniforms["uSkirtColor"]?.value as Color | undefined;
-      expect(uVoid?.getHexString()).toBe("231a18");
-      expect(uSkirt?.getHexString()).toBe("3e2b25");
+      expect(uVoid?.getHexString()).toBe("120604");
+      expect(uSkirt?.getHexString()).toBe("1c0905");
     }
 
     // Two telegraph tiles ahead of windup toddler (7,6) and (7,5), strictly zero text meshes

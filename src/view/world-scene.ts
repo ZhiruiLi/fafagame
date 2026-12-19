@@ -40,6 +40,7 @@ import {
   singleDepthBackWall,
   type RoomInterior,
 } from "./building-scene.js";
+import { CAVE_LAYER2_VOID_COLOR } from "./cave-area-adapter.js";
 import { boxFromCenter, type BoxCollider2D } from "./collision.js";
 import {
   ForestDetails,
@@ -282,15 +283,15 @@ export class WorldScene {
     if (mode === "cave_2") {
       if (this.ambientLight !== null) {
         this.ambientLight.color.set("#9E8274");
-        this.ambientLight.intensity = 0.72;
+        this.ambientLight.intensity = 0.86;
       }
       if (this.sunLight !== null) {
         this.sunLight.color.set("#E8C6A8");
-        this.sunLight.intensity = 0.58;
+        this.sunLight.intensity = 0.68;
         this.sunLight.castShadow = false;
       }
-      scene.background = new Color("#231A18");
-      scene.fog = new FogExp2("#231A18", 0.032);
+      scene.background = new Color(CAVE_LAYER2_VOID_COLOR);
+      scene.fog = new FogExp2(CAVE_LAYER2_VOID_COLOR, 0.028);
       return;
     }
 

@@ -128,9 +128,12 @@ const CAVE_LAYER1_THEME: CaveTheme = {
   entryLightIntensity: 1.1,
 };
 
+export const CAVE_LAYER2_VOID_COLOR = "#120604";
+export const CAVE_LAYER2_SKIRT_COLOR = "#1C0905";
+
 const CAVE_LAYER2_THEME: CaveTheme = {
-  voidColor: "#231A18",
-  skirtColor: "#3E2B25",
+  voidColor: CAVE_LAYER2_VOID_COLOR,
+  skirtColor: CAVE_LAYER2_SKIRT_COLOR,
   floorA: "#5E453B",
   floorB: "#6E5144",
   wallColor: "#7A5243",
@@ -473,7 +476,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       return;
     }
 
-    const baseIntensity = this.layer.id === "cave_2" ? 0.65 : 0.35;
+    const baseIntensity = this.layer.id === "cave_2" ? 0.82 : 0.35;
     this.accentLights.forEach((light, index) => {
       light.intensity =
         baseIntensity * (1 + 0.08 * Math.sin((nowSec * Math.PI * 2) / (5.5 + index * 0.6)));
@@ -915,7 +918,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
         vent.position.set(spot.x + 0.25, 0.04, spot.y + 0.25);
         this.root.add(vent);
 
-        const light = new PointLight("#E88C4F", 0.65, 5.2, 2.0);
+        const light = new PointLight("#E88C4F", 0.82, 5.8, 2.0);
         light.position.set(spot.x + 0.25, 0.55, spot.y + 0.25);
         this.root.add(light);
         this.accentLights.push(light);
