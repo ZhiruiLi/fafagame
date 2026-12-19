@@ -12,6 +12,7 @@ import type { AssetCache } from "../asset-cache.js";
 import { drawItemSlot } from "./item-slot-button.js";
 import { describeItemBehaviors, type ItemTooltipOverlay } from "./item-tooltip.js";
 import { drawLoreModal, type ActiveLoreModal } from "./modal-lore.js";
+import { drawPaintedDoorModal } from "./modal-painted-door.js";
 import { IconKind, iconToImageKey, resolveItemIcon } from "./ui-icon.js";
 import type { HitRegionRegistry } from "./ui-layout.js";
 import {
@@ -30,6 +31,7 @@ export enum ModalKind {
   Shop = "Shop",
   Shipping = "Shipping",
   Lore = "Lore",
+  PaintedDoor = "PaintedDoor",
 }
 
 export interface ModalCallbacks {
@@ -56,11 +58,13 @@ export interface ModalCallbacks {
   onRelocate(id: string): void;
   onTradeOffer?(offerId: string): void;
   onTakeLoreFurniture?(plane: FurniturePlane, x: number, y: number): void;
+  onSelectPaintedDoor?(fromDoorId: string, targetDoorId: string): void;
 }
 
 export class ModalLayer {
   private activeKind: ModalKind = ModalKind.None;
   private activeLore: ActiveLoreModal | null = null;
+  private activePaintedDoorFrom: string | null = null;
   private heldSlot: number | null = null;
   private packDenyUntil = 0;
   private shopScrollY = 0;
@@ -103,6 +107,11 @@ export class ModalLayer {
     this.open(ModalKind.Lore, world);
   }
 
+  public openPaintedDoor(world: SimWorld, fromDoorId: string): void {
+    this.activePaintedDoorFrom = fromDoorId;
+    this.open(ModalKind.PaintedDoor, world);
+  }
+
   public refreshActive(world: SimWorld): void {
     if (this.activeKind === ModalKind.None) {
       return;
@@ -120,6 +129,7 @@ export class ModalLayer {
     }
     this.activeKind = ModalKind.None;
     this.activeLore = null;
+    this.activePaintedDoorFrom = null;
     this.heldSlot = null;
     this.shopScrollRect = null;
     return true;
@@ -216,6 +226,20 @@ export class ModalLayer {
         },
         onTakeFurniture: (plane, x, y) => {
           this.callbacks.onTakeLoreFurniture?.(plane, x, y);
+        },
+      });
+    } else if (this.activeKind === ModalKind.PaintedDoor && this.activePaintedDoorFrom !== null) {
+      tooltip.setCursorStack(null, 0);
+      tooltip.clearIfOwner("modal");
+      drawPaintedDoorModal(ctx, assets, skins, hits, world, this.activePaintedDoorFrom, {
+        logicalW,
+        logicalH,
+        pointerX,
+        pointerY,
+        pressedRegionId,
+        onSelectDoor: (fromDoorId, targetDoorId) => {
+          this.close();
+          this.callbacks.onSelectPaintedDoor?.(fromDoorId, targetDoorId);
         },
       });
     } else if (this.activeKind === ModalKind.Shipping) {

@@ -376,6 +376,36 @@ export class DebugPanel {
       }),
     );
 
+    const caveRowD = this.makeRow();
+    caveRowD.append(
+      this.makeButton("发现全部画门", () => {
+        this.getWorld()?.debug.discoverAllPaintedDoors();
+      }),
+      this.makeButton("重置画门", () => {
+        this.getWorld()?.debug.resetPaintedDoors();
+      }),
+      this.makeButton("开/关鬼打墙", () => {
+        const w = this.getWorld();
+        if (w !== null) {
+          w.debug.setGhostWallActive(!w.ghostWallActive);
+        }
+      }),
+      this.makeButton("1层东扩(19,5)", () => {
+        const w = this.getWorld();
+        if (w !== null) {
+          w.debug.enterCaveNow();
+          w.debug.teleportCaveCell({ x: 19, y: 5 });
+        }
+      }),
+      this.makeButton("2层东扩(19,6)", () => {
+        const w = this.getWorld();
+        if (w !== null) {
+          w.debug.enterCaveLayer2Now();
+          w.debug.teleportCaveCell({ x: 19, y: 6 });
+        }
+      }),
+    );
+
     this.root.append(
       row1,
       this.livestockButtonsHost,
@@ -400,6 +430,7 @@ export class DebugPanel {
       caveRowA,
       caveRowB,
       caveRowC,
+      caveRowD,
     );
     container.appendChild(this.root);
 

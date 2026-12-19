@@ -16,6 +16,7 @@ import type {
   CaveLayerDef,
   CaveLayerState,
   CaveMonsterDef,
+  CavePaintedDoorDef,
   CaveTradeOfferDef,
 } from "./cave-rules.js";
 import * as commerce from "./commerce-and-bag.js";
@@ -112,6 +113,7 @@ export function createContentBundle(raw: {
   readonly caveLayer1: unknown;
   readonly caveLayer2: unknown;
   readonly caveMonsters: unknown;
+  readonly cavePaintedDoors: unknown;
   readonly caveTrades: unknown;
   readonly driftRelics: unknown;
   readonly relicDiscoveries: unknown;
@@ -134,6 +136,7 @@ export function createContentBundle(raw: {
     caveLayer1: cave.parseCaveLayerDef(raw.caveLayer1),
     caveLayer2: cave.parseCaveLayerDef(raw.caveLayer2),
     caveMonsters: cave.parseCaveMonsters(raw.caveMonsters),
+    cavePaintedDoors: cave.parseCavePaintedDoors(raw.cavePaintedDoors),
     caveTrades: cave.parseCaveTrades(raw.caveTrades),
     driftRelics: driftAndAnomalies.parseDriftRelics(raw.driftRelics),
     relicDiscoveries: driftAndAnomalies.parseRelicDiscoveries(raw.relicDiscoveries),
@@ -453,6 +456,30 @@ export class SimWorld {
 
   public get caveMonsters(): readonly CaveMonsterDef[] {
     return this.content.caveMonsters;
+  }
+
+  public get cavePaintedDoors(): readonly CavePaintedDoorDef[] {
+    return this.content.cavePaintedDoors;
+  }
+
+  public get discoveredPaintedDoors(): readonly string[] {
+    return this.state.discoveredPaintedDoors;
+  }
+
+  public get ghostWallActive(): boolean {
+    return this.state.ghostWall.active;
+  }
+
+  public get ghostWallSteps(): number {
+    return this.state.ghostWall.steps;
+  }
+
+  public availablePaintedDoorTargets(fromDoorId: string): readonly CavePaintedDoorDef[] {
+    return cave.availablePaintedDoorTargets(this.ctx, fromDoorId);
+  }
+
+  public usePaintedDoor(fromDoorId: string, targetDoorId?: string): CommandResult {
+    return cave.usePaintedDoor(this.ctx, fromDoorId, targetDoorId);
   }
 
   public get caveState(): CaveLayerState | null {

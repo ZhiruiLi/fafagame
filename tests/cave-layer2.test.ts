@@ -50,16 +50,16 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     const content = loadDefaultContent();
     const l2 = content.caveLayer2;
     expect(l2.id).toBe("cave_2");
-    expect(l2.width).toBe(16);
+    expect(l2.width).toBe(24);
     expect(l2.height).toBe(14);
     expect(l2.safeMaxY).toBe(2);
     expect(l2.ladderCell).toEqual({ x: 7, y: 1 });
     expect(l2.spawnCell).toEqual({ x: 7, y: 2 });
     expect(l2.clayOreCount).toBe(3);
     expect(l2.crystalOreCount).toBe(2);
-    expect(l2.kilnOreCount).toBe(3);
-    expect(l2.oreCandidates).toHaveLength(14);
-    expect(l2.monsterSpawns).toHaveLength(4);
+    expect(l2.kilnOreCount).toBe(4);
+    expect(l2.oreCandidates).toHaveLength(17);
+    expect(l2.monsterSpawns).toHaveLength(9);
     expect(l2.fragments).toEqual([
       { itemId: "relic_kiln_brick", x: 1, y: 3 },
       { itemId: "relic_hand_mold", x: 14, y: 9 },
@@ -140,8 +140,8 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     expect(world.stamina).toBe(stBefore);
     expect(world.timeMinutes).toBe(tmBefore);
     expect(world.caveState?.playerCell).toEqual({ x: 7, y: 2 });
-    expect(world.caveState?.ores).toHaveLength(8);
-    expect(world.caveState?.monsters).toHaveLength(4);
+    expect(world.caveState?.ores).toHaveLength(9);
+    expect(world.caveState?.monsters).toHaveLength(9);
 
     // Mutate cave_2 (remove 2 ores and pick relic_kiln_brick), go up to cave_1 and back down -> preserved
     const c2 = world.caveState;
@@ -158,7 +158,7 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     expect(world.caveState?.playerCell).toEqual({ x: 7, y: 12 });
 
     expect(world.enterCaveLayer2().ok).toBe(true);
-    expect(world.caveState?.ores).toHaveLength(6);
+    expect(world.caveState?.ores).toHaveLength(7);
 
     // Next morning clears daily cave layers but keeps permanent unlock & collectedFragments
     world.debug.sleepNow();
@@ -476,15 +476,15 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     expect(loaded.world.driftMissDays).toBe(0);
     expect(loaded.world.surfaceAnomaly).toBeNull();
 
-    // Re-saving outputs v10 without legacy caveState
+    // Re-saving outputs v11 without legacy caveState
     expect(loaded.world.save().ok).toBe(true);
     const v10Raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
-    expect(v10Raw["version"]).toBe(10);
+    expect(v10Raw["version"]).toBe(11);
     expect(v10Raw["caveState"]).toBeUndefined();
     expect(v10Raw["caveLayers"]).toBeDefined();
   });
 
-  it("renders cave_2 with #231A18 seamless outer rock shroud and zero-text toddler telegraph rings", () => {
+  it("renders cave_2 with calibrated warm dark kiln outer rock shroud and zero-text toddler telegraph rings", () => {
     const world = createReadyWorld();
     world.debug.enterCaveLayer2Now();
     const cave = world.caveState;
@@ -501,7 +501,7 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
     const voidPlate = adapter.root.getObjectByName("CaveVoidPlate");
     expect(voidPlate).toBeInstanceOf(Mesh);
     if (voidPlate instanceof Mesh && voidPlate.material instanceof MeshBasicMaterial) {
-      expect(voidPlate.material.color.getHexString()).toBe("231a18");
+      expect(voidPlate.material.color.getHexString()).toBe("120604");
     }
 
     const shroud = adapter.root.getObjectByName("CaveOuterRockShroud");
@@ -511,8 +511,8 @@ describe("Cave Layer 2, Toddler AI, Drift Relics, Crafting, Contextual Dialogues
       const mat = shroud.material as ShaderMaterial;
       const uVoid = mat.uniforms["uVoidColor"]?.value as Color | undefined;
       const uSkirt = mat.uniforms["uSkirtColor"]?.value as Color | undefined;
-      expect(uVoid?.getHexString()).toBe("231a18");
-      expect(uSkirt?.getHexString()).toBe("3e2b25");
+      expect(uVoid?.getHexString()).toBe("120604");
+      expect(uSkirt?.getHexString()).toBe("1c0905");
     }
 
     // Two telegraph tiles ahead of windup toddler (7,6) and (7,5), strictly zero text meshes

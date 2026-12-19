@@ -59,6 +59,9 @@ export interface InteractionContext {
   readonly followCamera: () => void;
   readonly beginWake: (firstFaint: boolean) => void;
   readonly onCaveMonsterHit?: (monsterId: string, nowSec: number) => void;
+  readonly onUnroundedAbsorb?: (monsterId: string, nowSec: number) => void;
+  readonly onQueuerStep?: (groupId: string, nowSec: number) => void;
+  readonly onPaintedDoorReveal?: (doorId: string, nowSec: number) => void;
   readonly onCaveTransition?: () => void;
   readonly onBuildingPlaced: (kind: BuildingKind, anchor: Cell) => void;
 }
@@ -260,6 +263,9 @@ export class InteractionRouter {
         if (!res.ok) {
           this.showFailure(res.reason);
         }
+      },
+      onSelectPaintedDoor: (fromDoorId, targetDoorId) => {
+        this.travelPaintedDoor(fromDoorId, targetDoorId);
       },
     };
   }
@@ -1423,6 +1429,24 @@ export class InteractionRouter {
       return;
     }
 
+    if (target.kind === "paintedDoor") {
+      const doorId = target.doorId;
+      if (!target.actionable || doorId === undefined || !this.ctx.fx.isShadeIdle) {
+        return;
+      }
+      const targets = world.availablePaintedDoorTargets(doorId);
+      if (targets.length === 0) {
+        return;
+      }
+      if (targets.length === 1 && targets[0] !== undefined) {
+        this.travelPaintedDoor(doorId, targets[0].id);
+        return;
+      }
+      this.ctx.audio.playUiClick();
+      this.ctx.getUi().openPaintedDoor(world, doorId);
+      return;
+    }
+
     this.bufferedCaveDir = null;
 
     if (target.kind === "unseal") {
@@ -1484,6 +1508,38 @@ export class InteractionRouter {
     }
   }
 
+  private travelPaintedDoor(fromDoorId: string, targetDoorId: string): void {
+    const world = this.ctx.getWorld();
+    const nowSec = this.ctx.getNowSec();
+    if (world === null || !this.ctx.fx.isShadeIdle || nowSec < this.ladderCooldownUntilSec) {
+      return;
+    }
+    const started = this.ctx.fx.shadeThen(() => {
+      const res = world.usePaintedDoor(fromDoorId, targetDoorId);
+      if (!res.ok) {
+        this.showFailure(res.reason);
+        return;
+      }
+      const landing = world.caveState?.playerCell ?? world.caveLayer1.spawnCell;
+      this.ctx.playerNode.position.set(
+        CAVE_ORIGIN.x + landing.x + 0.5,
+        0,
+        CAVE_ORIGIN.z + landing.y + 0.5,
+      );
+      this.ctx.playerNode.rotation.set(0, 0, 0);
+      this.ctx.syncPoseToSim();
+      this.ctx.areas.applyVisibility(world, () => undefined);
+      this.ctx.followCamera();
+    });
+    if (started) {
+      this.ladderCooldownUntilSec = nowSec + 0.5;
+      this.pressedKeys.clear();
+      this.bufferedCaveDir = null;
+      this.ctx.onCaveTransition?.();
+      this.ctx.audio.playSfx("paintedDoorPass");
+    }
+  }
+
   private handleCaveTurnResult(world: SimWorld, prevDay: number, res: CommandResult): void {
     const nowSec = this.ctx.getNowSec();
     for (const ev of res.caveEvents) {
@@ -1491,6 +1547,21 @@ export class InteractionRouter {
         this.ctx.onCaveMonsterHit?.(ev.monsterId, nowSec);
       } else if (ev.kind === "monsterStride") {
         this.ctx.audio.playSfx("toddlerStep");
+      } else if (ev.kind === "paintedDoorDiscovered") {
+        this.ctx.onPaintedDoorReveal?.(ev.doorId, nowSec);
+        this.ctx.audio.playSfx("paintedDoorReveal");
+      } else if (ev.kind === "unroundedAbsorb") {
+        this.ctx.onUnroundedAbsorb?.(ev.monsterId, nowSec);
+        this.ctx.audio.playSfx("unroundedAbsorb");
+      } else if (ev.kind === "unroundedDrop") {
+        this.ctx.audio.playSfx("unroundedDrop");
+      } else if (ev.kind === "wallPatcherSmear") {
+        this.ctx.audio.playSfx("wallPatcherSmear");
+      } else if (ev.kind === "wallPatcherPush") {
+        this.ctx.audio.playSfx("wallPatcherPush");
+      } else if (ev.kind === "queuerStep") {
+        this.ctx.onQueuerStep?.(ev.groupId, nowSec);
+        this.ctx.audio.playSfx("queuerStep");
       } else if (ev.kind === "playerHit") {
         this.ctx
           .getUi()

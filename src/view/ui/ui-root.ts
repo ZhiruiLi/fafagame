@@ -182,6 +182,12 @@ export class UiRoot {
     this.modals.openLore(world, loreId, placedRef);
   }
 
+  public openPaintedDoor(world: SimWorld, fromDoorId: string): void {
+    this.dialogue.hide();
+    this.dialogueLines = [];
+    this.modals.openPaintedDoor(world, fromDoorId);
+  }
+
   public handleEscape(): boolean {
     if (this.welcome.isOpen) {
       return this.welcome.handleEscape();

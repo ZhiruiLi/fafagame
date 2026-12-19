@@ -58,14 +58,17 @@ describe("Cave MVP layer 1", () => {
         expect(world.terrainAt({ x: 15 + dx, y: 18 + dy })).not.toBe(Terrain.Tree);
       }
     }
-    expect(content.caveLayer1.width).toBe(16);
+    expect(content.caveLayer1.width).toBe(24);
     expect(content.caveLayer1.height).toBe(14);
     expect(content.caveLayer1.fragments).toHaveLength(3);
-    expect(content.caveLayer1.oreCandidates).toHaveLength(12);
-    expect(content.caveMonsters).toHaveLength(4);
+    expect(content.caveLayer1.oreCandidates).toHaveLength(16);
+    expect(content.caveMonsters).toHaveLength(7);
     expect(content.caveMonsters.filter((m) => m.implemented).map((m) => m.id)).toEqual([
       "tuantuan",
       "toddler",
+      "unrounded",
+      "wall_patcher",
+      "queuer",
     ]);
     const hammer = content.catalog.require("hammer");
     expect(findBehavior(hammer, "weapon")).toEqual({ type: "weapon", damage: 1 });
@@ -98,8 +101,8 @@ describe("Cave MVP layer 1", () => {
     expect(world.location).toBe("cave_1");
     expect(areaKindOf(world.location)).toBe("cave");
     expect(world.caveState?.playerCell).toEqual({ x: 7, y: 2 });
-    expect(world.caveState?.ores).toHaveLength(6);
-    expect(world.caveState?.monsters).toHaveLength(3);
+    expect(world.caveState?.ores).toHaveLength(8);
+    expect(world.caveState?.monsters).toHaveLength(4);
 
     // Exit via ladder (7,1) while standing on (7,2)
     expect(world.exitCave().ok).toBe(true);
@@ -108,7 +111,7 @@ describe("Cave MVP layer 1", () => {
 
     // Re-entering same day keeps exact same ore count
     expect(world.enterCave().ok).toBe(true);
-    expect(world.caveState?.ores).toHaveLength(6);
+    expect(world.caveState?.ores).toHaveLength(8);
 
     // Next morning resets cave snapshot
     world.debug.sleepNow();
@@ -221,7 +224,7 @@ describe("Cave MVP layer 1", () => {
     const world = createReadyWorld(storage);
     world.save();
     const v9Raw = JSON.parse(storage.read() ?? "{}") as Record<string, unknown>;
-    expect(v9Raw["version"]).toBe(10);
+    expect(v9Raw["version"]).toBe(11);
 
     // Simulate v8 save where (15,18) was smashed and has a crop (Case C)
     const v8CaseC: Record<string, unknown> = {

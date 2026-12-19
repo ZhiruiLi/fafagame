@@ -117,7 +117,22 @@ const UI_IMAGE_FILES = {
   btnPrimaryPressed: "assets/ui/panels/ui-btn-primary-pressed.png",
   btnPrimaryDisabled: "assets/ui/panels/ui-btn-primary-disabled.png",
   staminaFrame: "assets/ui/panels/ui-stamina-frame.png",
+  thumbDoorC1Entry: "assets/ui/painted-doors/ui-painted-door-thumb-c1-entry.png",
+  thumbDoorC1East: "assets/ui/painted-doors/ui-painted-door-thumb-c1-east.png",
+  thumbDoorC2Entry: "assets/ui/painted-doors/ui-painted-door-thumb-c2-entry.png",
+  thumbDoorC2East: "assets/ui/painted-doors/ui-painted-door-thumb-c2-east.png",
 } as const;
+
+const CAVE_DECAL_FILES = {
+  doorC1Hidden: "assets/textures/cave/decal-painted-door-c1-hidden.png",
+  doorC1Discovered: "assets/textures/cave/decal-painted-door-c1-discovered.png",
+  doorC2Hidden: "assets/textures/cave/decal-painted-door-c2-hidden.png",
+  doorC2Discovered: "assets/textures/cave/decal-painted-door-c2-discovered.png",
+  ghostFingerprintsFaint: "assets/textures/cave/decal-ghost-wall-fingerprints-faint.png",
+  ghostFingerprintsClear: "assets/textures/cave/decal-ghost-wall-fingerprints-clear.png",
+} as const;
+
+export type CaveDecalKey = keyof typeof CAVE_DECAL_FILES;
 
 const OPTIONAL_ITEM_ICON_FILES: Record<OptionalItemIconKey, string> = {
   iconAxe: "assets/icons/items/icon-item-axe.png",
@@ -144,6 +159,7 @@ export class AssetCache {
   private readonly platform: PlatformApi;
   private readonly models: ReadonlyMap<ModelKey, GLTF>;
   private readonly images: Map<UiImageKey, UiImageSource>;
+  private readonly caveDecals: ReadonlyMap<CaveDecalKey, Texture>;
   private readonly cropStages = new Map<string, Group | Promise<Group>>();
   public readonly groundTexture: Texture;
 
@@ -151,11 +167,13 @@ export class AssetCache {
     platform: PlatformApi,
     models: ReadonlyMap<ModelKey, GLTF>,
     images: Map<UiImageKey, UiImageSource>,
+    caveDecals: ReadonlyMap<CaveDecalKey, Texture>,
     groundTexture: Texture,
   ) {
     this.platform = platform;
     this.models = models;
     this.images = images;
+    this.caveDecals = caveDecals;
     this.groundTexture = groundTexture;
   }
 
@@ -186,6 +204,13 @@ export class AssetCache {
       }),
     );
 
+    const caveDecalEntries = await Promise.all(
+      (Object.keys(CAVE_DECAL_FILES) as CaveDecalKey[]).map(async (key) => {
+        const tex = await platform.loadTexture(CAVE_DECAL_FILES[key], true);
+        return [key, tex] as const;
+      }),
+    );
+
     const groundTexture = await platform.loadTexture(
       "assets/textures/environment/tex-island-ground.png",
       true,
@@ -195,8 +220,17 @@ export class AssetCache {
       platform,
       new Map(modelEntries),
       new Map<UiImageKey, UiImageSource>([...imageEntries, ...optionalEntries]),
+      new Map(caveDecalEntries),
       groundTexture,
     );
+  }
+
+  public getCaveDecal(key: CaveDecalKey): Texture {
+    const tex = this.caveDecals.get(key);
+    if (tex === undefined) {
+      throw new Error(`Missing preloaded cave decal '${key}'.`);
+    }
+    return tex;
   }
 
   public cloneModel(key: ModelKey, skinned = false): Object3D {

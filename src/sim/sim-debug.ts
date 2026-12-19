@@ -630,4 +630,34 @@ export class SimDebug {
     }
     return CommandResult.success();
   }
+
+  public teleportCaveCell(cell: Cell): void {
+    const cave = this.ctx.state.caveLayers[this.ctx.state.placeId];
+    if (cave === undefined) {
+      return;
+    }
+    cave.playerCell = { x: cell.x, y: cell.y };
+    this.ctx.touch();
+  }
+
+  public discoverAllPaintedDoors(): void {
+    for (const door of this.ctx.content.cavePaintedDoors) {
+      if (!this.ctx.state.discoveredPaintedDoors.includes(door.id)) {
+        this.ctx.state.discoveredPaintedDoors.push(door.id);
+      }
+    }
+    this.ctx.touch();
+  }
+
+  public resetPaintedDoors(): void {
+    this.ctx.state.discoveredPaintedDoors = [];
+    this.ctx.touch();
+  }
+
+  public setGhostWallActive(active: boolean): void {
+    this.ctx.state.ghostWall = active
+      ? { direction: 1, steps: 6, active: true }
+      : { direction: 0, steps: 0, active: false };
+    this.ctx.touch();
+  }
 }

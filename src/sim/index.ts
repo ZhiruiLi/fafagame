@@ -69,16 +69,26 @@ export { SimWorld, createContentBundle, type ContentBundle } from "./sim-world.j
 export { SHIPPING_BOX_SLOTS } from "./world-state.js";
 export { daysUntilNextMerchant, qualityPrice } from "./farm-rules.js";
 export {
+  CAVE_EAST_MIN_X,
   CAVE_LAYER1_LADDER_DOWN_CELL,
+  GHOST_WALL_EXIT_CELLS,
+  GHOST_WALL_LOOP,
+  GHOST_WALL_TRIGGER_STEPS,
+  activePaintedDoorsOnLayer,
   caveTileAt,
+  isDoorActive,
+  isInPaintedDoorSafeZone,
   parseCaveLayerDef,
+  parseCavePaintedDoors,
   type CaveLayerDef,
   type CaveLayerState,
   type CaveMonsterDef,
   type CaveMonsterState,
   type CaveOreState,
+  type CavePaintedDoorDef,
   type CaveTileKind,
   type CaveTradeOfferDef,
+  type GhostWallRuntimeState,
 } from "./cave-rules.js";
 export {
   parseDriftRelics,

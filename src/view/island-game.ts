@@ -130,6 +130,18 @@ export class IslandGame {
         const location = this.simWorld?.location ?? "cave_1";
         this.caveAdapters.get(location)?.triggerMonsterHit(monsterId, nowSec);
       },
+      onUnroundedAbsorb: (monsterId, nowSec) => {
+        const location = this.simWorld?.location ?? "cave_1";
+        this.caveAdapters.get(location)?.triggerUnroundedAbsorb(monsterId, nowSec);
+      },
+      onQueuerStep: (groupId, nowSec) => {
+        const location = this.simWorld?.location ?? "cave_1";
+        this.caveAdapters.get(location)?.triggerQueuerStep(groupId, nowSec);
+      },
+      onPaintedDoorReveal: (doorId, nowSec) => {
+        const location = this.simWorld?.location ?? "cave_1";
+        this.caveAdapters.get(location)?.triggerPaintedDoorReveal(doorId, nowSec);
+      },
       onCaveTransition: () => {
         this.caveMoveCooldownSec = 0;
       },
@@ -231,6 +243,32 @@ export class IslandGame {
     this.router.startDebugPlacement(kind);
   }
 
+  public debugSnapCaveCamera(cell?: Cell, yaw = Math.PI): void {
+    const world = this.simWorld;
+    if (world === null) return;
+    if (cell !== undefined) {
+      world.debug.teleportCaveCell(cell);
+    }
+    const activeCave = this.caveAdapters.get(world.location);
+    if (activeCave !== undefined && world.caveState !== null) {
+      this.playerNode.position.copy(activeCave.cellToWorld(world.caveState.playerCell));
+      this.playerNode.rotation.set(0, yaw, 0);
+      this.syncPoseToSim();
+      this.areas.applyVisibility(world, () => undefined);
+      this.areas.followCamera(world, this.playerNode, this.camera);
+    }
+  }
+
+  public debugOpenPaintedDoorPicker(fromDoorId: string): void {
+    if (this.simWorld !== null) {
+      this.ui.openPaintedDoor(this.simWorld, fromDoorId);
+    }
+  }
+
+  public debugCloseModals(): void {
+    this.ui.handleEscape();
+  }
+
   private continueGame(): void {
     const result = this.autosave.loadContinue();
     this.beginPlay(result.world, result.loadFailed);
@@ -265,7 +303,7 @@ export class IslandGame {
     this.playerNode.add(this.caveLantern);
 
     for (const layerDef of [world.caveLayer1, world.caveLayer2]) {
-      const adapter = new CaveAreaAdapter(layerDef);
+      const adapter = new CaveAreaAdapter(layerDef, this.assets, world.cavePaintedDoors);
       this.caveAdapters.set(layerDef.id, adapter);
       this.scene.add(adapter.root);
       this.areas.registerArea(adapter);
@@ -533,6 +571,19 @@ export class IslandGame {
           this.ui.toasts.push(`-${String(ev.damage)} 体力`, IconKind.Alert, UI_COLORS.terracotta);
         } else if (ev.kind === "monsterStride") {
           this.audio.playSfx("toddlerStep");
+        } else if (ev.kind === "paintedDoorDiscovered") {
+          activeCave.triggerPaintedDoorReveal(ev.doorId, nowSec);
+          this.audio.playSfx("paintedDoorReveal");
+        } else if (ev.kind === "unroundedAbsorb") {
+          activeCave.triggerUnroundedAbsorb(ev.monsterId, nowSec);
+          this.audio.playSfx("unroundedAbsorb");
+        } else if (ev.kind === "wallPatcherSmear") {
+          this.audio.playSfx("wallPatcherSmear");
+        } else if (ev.kind === "wallPatcherPush") {
+          this.audio.playSfx("wallPatcherPush");
+        } else if (ev.kind === "queuerStep") {
+          activeCave.triggerQueuerStep(ev.groupId, nowSec);
+          this.audio.playSfx("queuerStep");
         }
       }
       if (res.fainted) {

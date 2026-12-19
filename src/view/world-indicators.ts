@@ -1,4 +1,13 @@
-import { Vector3, type Group, type Object3D, type Scene, type ShaderMaterial } from "three";
+import {
+  BoxGeometry,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Vector3,
+  type Object3D,
+  type Scene,
+  type ShaderMaterial,
+} from "three";
 import {
   SimWorld,
   Terrain,
@@ -50,6 +59,7 @@ export class WorldIndicators {
   private readonly content: ContentBundle;
   private readonly selectionFrame: Group;
   private readonly selectionMat: ShaderMaterial;
+  private readonly doorSelectionFrame: Group;
 
   private ghost: Object3D | null = null;
   private ghostKind: BuildingKind | null = null;
@@ -63,14 +73,18 @@ export class WorldIndicators {
     this.selectionFrame = frame.node;
     this.selectionMat = frame.material;
     this.selectionFrame.visible = false;
+    this.doorSelectionFrame = createDoorWallSelectionFrame("#FFE57F");
+    this.doorSelectionFrame.visible = false;
   }
 
   public mount(scene: Scene): void {
     scene.add(this.selectionFrame);
+    scene.add(this.doorSelectionFrame);
   }
 
   public hideSelection(): void {
     this.selectionFrame.visible = false;
+    this.doorSelectionFrame.visible = false;
   }
 
   public updateGhost(
@@ -119,6 +133,7 @@ export class WorldIndicators {
     if (world.areaKind === "cave") {
       if (state.blocking || world.caveState === null) {
         this.selectionFrame.visible = false;
+        this.doorSelectionFrame.visible = false;
         return;
       }
       const playerCell = world.caveState.playerCell;
@@ -130,10 +145,43 @@ export class WorldIndicators {
 
       if (target?.actionable !== true) {
         this.selectionFrame.visible = false;
+        this.doorSelectionFrame.visible = false;
         return;
       }
-      this.selectionFrame.visible = true;
       const pulse = 1 + Math.sin(nowSec * 6.25) * 0.03;
+      if (target.kind === "paintedDoor") {
+        // Wall-mounted highlight frame on south face of north wall surrounding the painted arch
+        this.selectionFrame.visible = false;
+        this.doorSelectionFrame.visible = true;
+        this.doorSelectionFrame.scale.set(pulse, pulse, 1);
+        this.doorSelectionFrame.position.set(
+          CAVE_ORIGIN.x + target.cell.x + 0.5,
+          0.56,
+          CAVE_ORIGIN.z + target.cell.y + 1.0 + 0.018,
+        );
+        if (target.label.length > 0) {
+          const front = target.frontCell ?? { x: target.cell.x, y: target.cell.y + 1 };
+          // Place "进入" above the front cell, south of the wall, clear of wall base and player
+          this.badges.push({
+            id: "cave-target",
+            worldPos: new Vector3(
+              CAVE_ORIGIN.x + front.x + 0.5,
+              1.18,
+              CAVE_ORIGIN.z + front.y + 0.25,
+            ),
+            text: target.label,
+            accent: UI_COLORS.terracotta,
+            icon: null,
+            keyHint: null,
+            pulse: false,
+            darkBg: true,
+          });
+        }
+        return;
+      }
+
+      this.doorSelectionFrame.visible = false;
+      this.selectionFrame.visible = true;
       this.selectionFrame.scale.set(pulse, 1, pulse);
       const worldPos = new Vector3(
         CAVE_ORIGIN.x + target.cell.x + 0.5,
@@ -156,6 +204,8 @@ export class WorldIndicators {
       }
       return;
     }
+
+    this.doorSelectionFrame.visible = false;
 
     if (world.indoors) {
       this.selectionFrame.visible = false;
@@ -326,4 +376,33 @@ function holdingSeed(world: SimWorld): boolean {
   if (stack === null) return false;
   const def = world.catalog.find(stack.id);
   return def !== null && findBehavior(def, "seed") !== null;
+}
+
+function createDoorWallSelectionFrame(color: string): Group {
+  const group = new Group();
+  group.name = "PaintedDoorWallSelectionFrame";
+  const mat = new MeshBasicMaterial({
+    color,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const w = 0.78;
+  const h = 1.02;
+  const thick = 0.04;
+  const depth = 0.014;
+  const top = new Mesh(new BoxGeometry(w + thick, thick, depth), mat);
+  top.position.set(0, h * 0.5, 0);
+  const bottom = new Mesh(new BoxGeometry(w + thick, thick, depth), mat);
+  bottom.position.set(0, -h * 0.5, 0);
+  const left = new Mesh(new BoxGeometry(thick, h, depth), mat);
+  left.position.set(-w * 0.5, 0, 0);
+  const right = new Mesh(new BoxGeometry(thick, h, depth), mat);
+  right.position.set(w * 0.5, 0, 0);
+  for (const bar of [top, bottom, left, right]) {
+    bar.renderOrder = 6;
+    group.add(bar);
+  }
+  return group;
 }

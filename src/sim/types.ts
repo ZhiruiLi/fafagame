@@ -183,6 +183,7 @@ export interface SaveDto {
   beachDrift?: SaveDriftRelicDto | null;
   driftMissDays?: number;
   surfaceAnomaly?: SaveSurfaceAnomalyDto | null;
+  discoveredPaintedDoors?: readonly string[];
 }
 
 export type CaveOreKind = "clay" | "crystal" | "kiln";
@@ -219,6 +220,13 @@ export interface SaveCaveMonsterDto {
   readonly stance?: CaveMonsterStance;
   readonly aimDx?: number;
   readonly aimDy?: number;
+  readonly size?: 0 | 1 | 2;
+  readonly turnCounter?: number;
+  readonly patrolDir?: number;
+  readonly returningToWall?: boolean;
+  readonly groupId?: string;
+  readonly homeX?: number;
+  readonly homeY?: number;
 }
 
 export interface SaveCaveLayerDto {
@@ -226,6 +234,8 @@ export interface SaveCaveLayerDto {
   readonly lastPlayerDir?: { readonly dx: number; readonly dy: number };
   readonly ores: readonly SaveCaveOreDto[];
   readonly monsters: readonly SaveCaveMonsterDto[];
+  readonly mudBalls?: readonly Cell[];
+  readonly smoothedWalls?: readonly Cell[];
 }
 
 export type CaveTurnEvent =
@@ -260,7 +270,40 @@ export type CaveTurnEvent =
       readonly from: Cell;
       readonly to: Cell;
     }
-  | { readonly kind: "layerUnsealed"; readonly cell: Cell };
+  | { readonly kind: "layerUnsealed"; readonly cell: Cell }
+  | { readonly kind: "paintedDoorDiscovered"; readonly doorId: string; readonly wallCell: Cell }
+  | {
+      readonly kind: "unroundedAbsorb";
+      readonly monsterId: string;
+      readonly cell: Cell;
+      readonly newSize: 0 | 1 | 2;
+    }
+  | {
+      readonly kind: "unroundedDrop";
+      readonly monsterId: string;
+      readonly cell: Cell | null;
+      readonly newSize: 0 | 1 | 2;
+    }
+  | {
+      readonly kind: "wallPatcherSmear";
+      readonly monsterId: string;
+      readonly cell: Cell;
+      readonly wallCell: Cell;
+    }
+  | {
+      readonly kind: "wallPatcherPush";
+      readonly monsterId: string;
+      readonly from: Cell;
+      readonly to: Cell;
+      readonly damage: number;
+    }
+  | {
+      readonly kind: "queuerStep";
+      readonly groupId: string;
+      readonly dx: number;
+      readonly dy: number;
+      readonly movedIds: readonly string[];
+    };
 
 export interface SaveShellDto {
   readonly x: number;

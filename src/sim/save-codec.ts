@@ -6,7 +6,12 @@ import {
   type InteriorPlot,
   type PlacedBuilding,
 } from "./buildings.js";
-import { captureCaveState, generateCaveLayerState, restoreCaveState } from "./cave-rules.js";
+import {
+  captureCaveState,
+  generateCaveLayerState,
+  resetGhostWall,
+  restoreCaveState,
+} from "./cave-rules.js";
 import { parseRodGiftState, writeRodGiftState } from "./dialogue-flow.js";
 import { isCaveEntranceCellEmpty } from "./farming-actions.js";
 import { parseQuality } from "./farm-rules.js";
@@ -63,7 +68,8 @@ export function isSupportedSaveVersion(version: number): boolean {
     version === 7 ||
     version === 8 ||
     version === 9 ||
-    version === 10
+    version === 10 ||
+    version === 11
   );
 }
 
@@ -487,6 +493,7 @@ const codecCave = {
     const { state } = ctx;
     const entrance = ctx.content.caveEntranceCell;
     const entranceTile = ctx.rawTile(entrance.x, entrance.y);
+    resetGhostWall(ctx);
 
     if (dto.version <= 8) {
       state.collectedFragments = [];
@@ -500,6 +507,7 @@ const codecCave = {
       state.beachDrift = null;
       state.driftMissDays = 0;
       state.surfaceAnomaly = null;
+      state.discoveredPaintedDoors = [];
 
       if (entranceTile?.terrain === Terrain.Rock) {
         // Case A: rock is still intact.
@@ -530,6 +538,7 @@ const codecCave = {
     state.beachDrift = dto.beachDrift ? { ...dto.beachDrift } : null;
     state.driftMissDays = Math.max(0, dto.driftMissDays ?? 0);
     state.surfaceAnomaly = dto.surfaceAnomaly ? { ...dto.surfaceAnomaly } : null;
+    state.discoveredPaintedDoors = dto.version >= 11 ? [...(dto.discoveredPaintedDoors ?? [])] : [];
 
     // Migrate caveState (v9) -> caveLayers["cave_1"] (v10)
     const layers: Record<string, ReturnType<typeof restoreCaveState>> = {};
@@ -597,7 +606,7 @@ export function captureSave(ctx: WorldContext): SaveDto {
     }
   }
   return {
-    version: 10,
+    version: 11,
     rocks: remainingRocks(ctx),
     shells: state.shells.map((shell) => ({ ...shell })),
     caveRevealed: state.caveRevealed,
@@ -613,6 +622,7 @@ export function captureSave(ctx: WorldContext): SaveDto {
     beachDrift: state.beachDrift !== null ? { ...state.beachDrift } : null,
     driftMissDays: state.driftMissDays,
     surfaceAnomaly: state.surfaceAnomaly !== null ? { ...state.surfaceAnomaly } : null,
+    discoveredPaintedDoors: [...state.discoveredPaintedDoors],
     day: state.day,
     timeMinutes: state.timeMinutes,
     stamina: state.stamina,
@@ -882,6 +892,11 @@ export function parseSaveDto(raw: unknown): SaveDto {
       dto.surfaceAnomaly = anomaly;
     }
   }
+  if (Array.isArray(raw["discoveredPaintedDoors"])) {
+    dto.discoveredPaintedDoors = raw["discoveredPaintedDoors"].filter(
+      (entry): entry is string => typeof entry === "string" && entry.length > 0,
+    );
+  }
   return dto;
 }
 
@@ -916,6 +931,9 @@ function parseCaveStateDto(raw: Record<string, unknown>): SaveCaveLayerDto {
       const stanceRaw = readString(entry, "stance");
       const stance: CaveMonsterStance =
         stanceRaw === "windup" || stanceRaw === "staggered" ? stanceRaw : "idle";
+      const sizeRaw = readInt(entry, "size", 0);
+      const size: 0 | 1 | 2 = sizeRaw === 2 ? 2 : sizeRaw === 1 ? 1 : 0;
+      const groupId = readOptionalString(entry, "groupId");
       monsters.push({
         id: readString(entry, "id"),
         kind: readString(entry, "kind"),
@@ -925,10 +943,35 @@ function parseCaveStateDto(raw: Record<string, unknown>): SaveCaveLayerDto {
         stance,
         aimDx: readInt(entry, "aimDx"),
         aimDy: readInt(entry, "aimDy"),
+        ...(size > 0 ? { size } : {}),
+        ...(entry["turnCounter"] !== undefined
+          ? { turnCounter: readInt(entry, "turnCounter") }
+          : {}),
+        ...(entry["patrolDir"] !== undefined ? { patrolDir: readInt(entry, "patrolDir") } : {}),
+        ...(entry["returningToWall"] !== undefined
+          ? { returningToWall: readBoolean(entry, "returningToWall") }
+          : {}),
+        ...(groupId !== null && groupId.length > 0 ? { groupId } : {}),
+        ...(entry["homeX"] !== undefined ? { homeX: readInt(entry, "homeX") } : {}),
+        ...(entry["homeY"] !== undefined ? { homeY: readInt(entry, "homeY") } : {}),
       });
     }
   }
-  return { playerCell, lastPlayerDir, ores, monsters };
+  const mudBalls: Cell[] = [];
+  if (Array.isArray(raw["mudBalls"])) {
+    for (const entry of raw["mudBalls"]) {
+      if (!isRecord(entry)) continue;
+      mudBalls.push({ x: readInt(entry, "x"), y: readInt(entry, "y") });
+    }
+  }
+  const smoothedWalls: Cell[] = [];
+  if (Array.isArray(raw["smoothedWalls"])) {
+    for (const entry of raw["smoothedWalls"]) {
+      if (!isRecord(entry)) continue;
+      smoothedWalls.push({ x: readInt(entry, "x"), y: readInt(entry, "y") });
+    }
+  }
+  return { playerCell, lastPlayerDir, ores, monsters, mudBalls, smoothedWalls };
 }
 
 function parsePlots(raw: unknown): SavePlotDto[] {
@@ -1095,6 +1138,7 @@ export function serializeSaveDto(dto: SaveDto): string {
       beachDrift: dto.beachDrift ?? null,
       driftMissDays: dto.driftMissDays ?? 0,
       surfaceAnomaly: dto.surfaceAnomaly ?? null,
+      discoveredPaintedDoors: dto.discoveredPaintedDoors ?? [],
     },
     null,
     2,

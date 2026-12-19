@@ -34,6 +34,51 @@
       ]
     },
     {
+      "id": "unrounded",
+      "name": "团不拢的",
+      "layerMin": 1,
+      "layerMax": 1,
+      "implemented": true,
+      "hostile": true,
+      "maxHp": 5,
+      "staminaDamage": 10,
+      "aggroRange": 4,
+      "movePattern": "rolling_grow",
+      "drops": [
+        { "itemId": "cave_ore", "count": 2, "chance": 1.0 },
+        { "itemId": "cave_crystal", "count": 1, "chance": 0.25 }
+      ]
+    },
+    {
+      "id": "wall_patcher",
+      "name": "补墙的",
+      "layerMin": 2,
+      "layerMax": 2,
+      "implemented": true,
+      "hostile": true,
+      "maxHp": 5,
+      "staminaDamage": 10,
+      "aggroRange": 3,
+      "movePattern": "wall_patrol",
+      "drops": [
+        { "itemId": "cave_kiln_core", "count": 1, "chance": 1.0 },
+        { "itemId": "cave_ore", "count": 1, "chance": 0.5 }
+      ]
+    },
+    {
+      "id": "queuer",
+      "name": "排队的",
+      "layerMin": 2,
+      "layerMax": 2,
+      "implemented": true,
+      "hostile": true,
+      "maxHp": 2,
+      "staminaDamage": 6,
+      "aggroRange": 4,
+      "movePattern": "queue_sync",
+      "drops": [{ "itemId": "cave_ore", "count": 1, "chance": 0.6 }]
+    },
+    {
       "id": "bowl_keeper",
       "name": "守碗的",
       "layerMin": 2,
