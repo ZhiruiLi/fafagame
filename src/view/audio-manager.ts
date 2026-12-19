@@ -17,7 +17,14 @@ export type SfxId =
   | "ladderStep"
   | "sealBreak"
   | "toddlerHit"
-  | "toddlerStep";
+  | "toddlerStep"
+  | "paintedDoorReveal"
+  | "paintedDoorPass"
+  | "unroundedAbsorb"
+  | "unroundedDrop"
+  | "wallPatcherSmear"
+  | "wallPatcherPush"
+  | "queuerStep";
 
 interface SfxSpec {
   readonly file: string;
@@ -131,6 +138,51 @@ const SFX_SPECS: Readonly<Record<SfxId, SfxSpec>> = {
     pitchJitter: 0.05,
     gain: 0.72,
     cooldownMs: 180,
+  },
+  paintedDoorReveal: {
+    file: "assets/audio/sfx/sfx-painted-door-reveal.ogg",
+    pitchJitter: 0,
+    gain: 0.55,
+    cooldownMs: 200,
+    singleInstance: true,
+  },
+  paintedDoorPass: {
+    file: "assets/audio/sfx/sfx-painted-door-pass.ogg",
+    pitchJitter: 0,
+    gain: 0.7,
+    cooldownMs: 250,
+    singleInstance: true,
+  },
+  unroundedAbsorb: {
+    file: "assets/audio/sfx/sfx-unrounded-absorb.ogg",
+    pitchJitter: 0.05,
+    gain: 0.7,
+    cooldownMs: 150,
+  },
+  unroundedDrop: {
+    file: "assets/audio/sfx/sfx-unrounded-drop.ogg",
+    pitchJitter: 0.05,
+    gain: 0.75,
+    cooldownMs: 150,
+  },
+  wallPatcherSmear: {
+    file: "assets/audio/sfx/sfx-wall-patcher-smear.ogg",
+    pitchJitter: 0.03,
+    gain: 0.5,
+    cooldownMs: 600,
+  },
+  wallPatcherPush: {
+    file: "assets/audio/sfx/sfx-wall-patcher-push.ogg",
+    pitchJitter: 0.03,
+    gain: 0.75,
+    cooldownMs: 150,
+  },
+  queuerStep: {
+    file: "assets/audio/sfx/sfx-queuer-step.ogg",
+    pitchJitter: 0.02,
+    gain: 0.65,
+    cooldownMs: 150,
+    singleInstance: true,
   },
 };
 

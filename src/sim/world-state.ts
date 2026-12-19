@@ -4,7 +4,9 @@ import type {
   CaveLayerDef,
   CaveLayerState,
   CaveMonsterDef,
+  CavePaintedDoorDef,
   CaveTradeOfferDef,
+  GhostWallRuntimeState,
 } from "./cave-rules.js";
 import type { DialogueBook, MerchantContextDialogueDef } from "./dialogue-flow.js";
 import type {
@@ -43,6 +45,7 @@ export interface ContentBundle {
   readonly caveLayer1: CaveLayerDef;
   readonly caveLayer2: CaveLayerDef;
   readonly caveMonsters: readonly CaveMonsterDef[];
+  readonly cavePaintedDoors: readonly CavePaintedDoorDef[];
   readonly caveTrades: readonly CaveTradeOfferDef[];
   readonly driftRelics: DriftRelicsConfig;
   readonly relicDiscoveries: RelicDiscoveriesConfig;
@@ -106,6 +109,8 @@ export interface WorldState {
   beachDrift: BeachDriftState | null;
   driftMissDays: number;
   surfaceAnomaly: SurfaceAnomalyState | null;
+  discoveredPaintedDoors: string[];
+  ghostWall: GhostWallRuntimeState;
 }
 
 export interface WorldContext {
@@ -202,5 +207,7 @@ export function createInitialState(
     beachDrift: null,
     driftMissDays: 0,
     surfaceAnomaly: null,
+    discoveredPaintedDoors: [],
+    ghostWall: { direction: 0, steps: 0, active: false },
   };
 }

@@ -9,6 +9,7 @@ import {
   readInt,
   readNumber,
   readObject,
+  readOptionalString,
   readString,
   requireInt,
   requireString,
@@ -30,7 +31,14 @@ import type { WorldContext } from "./world-state.js";
 export type CaveTileKind = "Wall" | "Floor" | "Ladder" | "DeepSeal" | "LadderDown";
 
 export type CaveMovePattern =
-  "chase_step" | "patrol_step" | "mimic_stride" | "guard_zone" | "passive_dormant";
+  | "chase_step"
+  | "patrol_step"
+  | "mimic_stride"
+  | "guard_zone"
+  | "passive_dormant"
+  | "rolling_grow"
+  | "wall_patrol"
+  | "queue_sync";
 
 export interface CaveMonsterDropDef {
   readonly itemId: string;
@@ -62,6 +70,21 @@ export interface CaveMonsterSpawnDef {
   readonly monsterId: string;
   readonly x: number;
   readonly y: number;
+  readonly groupId?: string;
+}
+
+export interface CavePaintedDoorDef {
+  readonly id: string;
+  readonly layerId: string;
+  readonly wallCell: Cell;
+  readonly frontCell: Cell;
+  readonly requiresLayer2Unlocked: boolean;
+}
+
+export interface GhostWallRuntimeState {
+  direction: -1 | 0 | 1;
+  steps: number;
+  active: boolean;
 }
 
 export interface CaveLayerDef {
@@ -78,6 +101,7 @@ export interface CaveLayerDef {
   readonly kilnOreCount: number;
   readonly oreCandidates: readonly Cell[];
   readonly monsterSpawns: readonly CaveMonsterSpawnDef[];
+  readonly mudBallSpawns: readonly Cell[];
   readonly fragments: readonly CaveFragmentSpawnDef[];
 }
 
@@ -111,6 +135,13 @@ export interface CaveMonsterState {
   stance: CaveMonsterStance;
   aimDx: number;
   aimDy: number;
+  size?: 0 | 1 | 2;
+  turnCounter?: number;
+  patrolDir?: number;
+  returningToWall?: boolean;
+  groupId?: string | null;
+  homeX?: number;
+  homeY?: number;
 }
 
 export interface CaveLayerState {
@@ -118,11 +149,57 @@ export interface CaveLayerState {
   lastPlayerDir: { dx: number; dy: number };
   ores: CaveOreState[];
   monsters: CaveMonsterState[];
+  mudBalls: Cell[];
+  smoothedWalls: Cell[];
 }
 
 export const CAVE_LAYER1_LADDER_DOWN_CELL: Cell = { x: 7, y: 13 };
 export const CAVE_LAYER1_LADDER_DOWN_RETURN_CELL: Cell = { x: 7, y: 12 };
 export const CAVE_LAYER1_LADDER_DOWN_RETURN_ALT_CELL: Cell = { x: 8, y: 12 };
+
+export const CAVE_EAST_MIN_X = 16;
+
+export const GHOST_WALL_LOOP: readonly Cell[] = [
+  { x: 18, y: 5 },
+  { x: 19, y: 5 },
+  { x: 20, y: 5 },
+  { x: 21, y: 5 },
+  { x: 22, y: 5 },
+  { x: 22, y: 6 },
+  { x: 22, y: 7 },
+  { x: 22, y: 8 },
+  { x: 21, y: 8 },
+  { x: 20, y: 8 },
+  { x: 19, y: 8 },
+  { x: 18, y: 8 },
+  { x: 18, y: 7 },
+  { x: 18, y: 6 },
+];
+
+export const GHOST_WALL_EXIT_CELLS: readonly Cell[] = [
+  { x: 18, y: 4 },
+  { x: 19, y: 4 },
+  { x: 20, y: 4 },
+  { x: 21, y: 4 },
+  { x: 17, y: 5 },
+  { x: 17, y: 8 },
+  { x: 18, y: 9 },
+  { x: 19, y: 9 },
+  { x: 20, y: 9 },
+  { x: 19, y: 6 },
+  { x: 19, y: 7 },
+  { x: 20, y: 7 },
+  { x: 21, y: 7 },
+];
+
+export const GHOST_WALL_TRIGGER_STEPS = 6;
+
+const ORTHO_DIRS: readonly { readonly dx: number; readonly dy: number }[] = [
+  { dx: 1, dy: 0 },
+  { dx: 0, dy: 1 },
+  { dx: -1, dy: 0 },
+  { dx: 0, dy: -1 },
+];
 
 function parseCellObj(raw: unknown, label: string): Cell {
   if (!isRecord(raw)) {
@@ -171,13 +248,8 @@ function assertCaveConnectivity(layer: CaveLayerDef): void {
     if (cur === undefined) {
       break;
     }
-    const dirs: readonly Cell[] = [
-      { x: cur.x + 1, y: cur.y },
-      { x: cur.x - 1, y: cur.y },
-      { x: cur.x, y: cur.y + 1 },
-      { x: cur.x, y: cur.y - 1 },
-    ];
-    for (const next of dirs) {
+    for (const dir of ORTHO_DIRS) {
+      const next: Cell = { x: cur.x + dir.dx, y: cur.y + dir.dy };
       if (caveTileAt(layer, next) !== "Floor") {
         continue;
       }
@@ -259,13 +331,22 @@ export function parseCaveLayerDef(raw: unknown): CaveLayerDef {
       if (!isRecord(entry)) {
         throw new Error("Monster spawn must be an object.");
       }
+      const groupId = readOptionalString(entry, "groupId");
       return {
         monsterId: requireString(entry, "monsterId", "monster spawn"),
         x: requireInt(entry, "x", "monster spawn"),
         y: requireInt(entry, "y", "monster spawn"),
+        ...(groupId !== null && groupId.length > 0 ? { groupId } : {}),
       };
     },
   );
+
+  const mudBallSpawns: Cell[] =
+    raw["mudBallSpawns"] !== undefined
+      ? readArray(raw, "mudBallSpawns", "cave layer").map((entry) =>
+          parseCellObj(entry, "mud ball spawn"),
+        )
+      : [];
 
   const fragments: CaveFragmentSpawnDef[] = readArray(raw, "fragments", "cave layer").map(
     (entry) => {
@@ -294,6 +375,7 @@ export function parseCaveLayerDef(raw: unknown): CaveLayerDef {
     kilnOreCount,
     oreCandidates,
     monsterSpawns,
+    mudBallSpawns,
     fragments,
   };
 
@@ -305,6 +387,25 @@ export function parseCaveLayerDef(raw: unknown): CaveLayerDef {
   }
   assertCaveConnectivity(layer);
   return layer;
+}
+
+export function parseCavePaintedDoors(raw: unknown): readonly CavePaintedDoorDef[] {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid cave-painted-doors.json root.");
+  }
+  const entries = readArray(raw, "doors", "cave-painted-doors.json");
+  return entries.map((entry) => {
+    if (!isRecord(entry)) {
+      throw new Error("Cave painted door entry must be an object.");
+    }
+    return {
+      id: requireString(entry, "id", "cave painted door"),
+      layerId: requireString(entry, "layerId", "cave painted door"),
+      wallCell: parseCellObj(entry["wallCell"], "wallCell"),
+      frontCell: parseCellObj(entry["frontCell"], "frontCell"),
+      requiresLayer2Unlocked: readBoolean(entry, "requiresLayer2Unlocked"),
+    };
+  });
 }
 
 export function parseCaveMonsters(raw: unknown): readonly CaveMonsterDef[] {
@@ -322,7 +423,10 @@ export function parseCaveMonsters(raw: unknown): readonly CaveMonsterDef[] {
       moveRaw !== "patrol_step" &&
       moveRaw !== "mimic_stride" &&
       moveRaw !== "guard_zone" &&
-      moveRaw !== "passive_dormant"
+      moveRaw !== "passive_dormant" &&
+      moveRaw !== "rolling_grow" &&
+      moveRaw !== "wall_patrol" &&
+      moveRaw !== "queue_sync"
     ) {
       throw new Error(`Unknown cave monster movePattern '${moveRaw}'.`);
     }
@@ -435,6 +539,13 @@ export function generateCaveLayerState(
       stance: "idle",
       aimDx: 0,
       aimDy: 0,
+      size: 0,
+      turnCounter: 0,
+      patrolDir: 0,
+      returningToWall: false,
+      groupId: spawn.groupId ?? null,
+      homeX: spawn.x,
+      homeY: spawn.y,
     });
   });
 
@@ -443,6 +554,8 @@ export function generateCaveLayerState(
     lastPlayerDir: { dx: 0, dy: 1 },
     ores,
     monsters: spawnedMonsters,
+    mudBalls: layer.mudBallSpawns.map((cell) => ({ x: cell.x, y: cell.y })),
+    smoothedWalls: [],
   };
 }
 
@@ -468,8 +581,24 @@ export function captureCaveState(state: CaveLayerState | null): SaveCaveLayerDto
       stance: m.stance,
       aimDx: m.aimDx,
       aimDy: m.aimDy,
+      ...((m.size ?? 0) > 0 ? { size: m.size } : {}),
+      ...((m.turnCounter ?? 0) > 0 ? { turnCounter: m.turnCounter } : {}),
+      ...((m.patrolDir ?? 0) !== 0 ? { patrolDir: m.patrolDir } : {}),
+      ...(m.returningToWall === true ? { returningToWall: true } : {}),
+      ...(m.groupId !== undefined && m.groupId !== null ? { groupId: m.groupId } : {}),
+      ...((m.homeX ?? m.x) !== m.x || (m.homeY ?? m.y) !== m.y
+        ? { homeX: m.homeX ?? m.x, homeY: m.homeY ?? m.y }
+        : {}),
     })),
+    mudBalls: state.mudBalls.map((cell) => ({ x: cell.x, y: cell.y })),
+    smoothedWalls: state.smoothedWalls.map((cell) => ({ x: cell.x, y: cell.y })),
   };
+}
+
+function clampSize(value: number | undefined): 0 | 1 | 2 {
+  if (value === 1) return 1;
+  if (value === 2) return 2;
+  return 0;
 }
 
 export function restoreCaveState(dto: SaveCaveLayerDto): CaveLayerState {
@@ -489,7 +618,16 @@ export function restoreCaveState(dto: SaveCaveLayerDto): CaveLayerState {
       stance: m.stance ?? "idle",
       aimDx: m.aimDx ?? 0,
       aimDy: m.aimDy ?? 0,
+      size: clampSize(m.size),
+      turnCounter: m.turnCounter ?? 0,
+      patrolDir: (((m.patrolDir ?? 0) % 4) + 4) % 4,
+      returningToWall: m.returningToWall === true,
+      groupId: m.groupId ?? null,
+      homeX: m.homeX ?? m.x,
+      homeY: m.homeY ?? m.y,
     })),
+    mudBalls: (dto.mudBalls ?? []).map((cell) => ({ x: cell.x, y: cell.y })),
+    smoothedWalls: (dto.smoothedWalls ?? []).map((cell) => ({ x: cell.x, y: cell.y })),
   };
 }
 
@@ -514,12 +652,103 @@ export function currentCaveState(ctx: WorldContext): CaveLayerState | null {
   return ctx.state.caveLayers[ctx.state.placeId] ?? null;
 }
 
+export function resetGhostWall(ctx: WorldContext): void {
+  ctx.state.ghostWall = { direction: 0, steps: 0, active: false };
+}
+
+function ghostWallLoopIndex(cell: Cell): number {
+  return GHOST_WALL_LOOP.findIndex((entry) => entry.x === cell.x && entry.y === cell.y);
+}
+
+function updateGhostWallOnMove(ctx: WorldContext, prevCell: Cell, nextCell: Cell): void {
+  if (ctx.state.placeId !== ctx.content.caveLayer1.id) {
+    resetGhostWall(ctx);
+    return;
+  }
+  const nextIdx = ghostWallLoopIndex(nextCell);
+  if (nextIdx < 0) {
+    resetGhostWall(ctx);
+    return;
+  }
+  const prevIdx = ghostWallLoopIndex(prevCell);
+  if (prevIdx < 0) {
+    ctx.state.ghostWall = { direction: 0, steps: 0, active: false };
+    return;
+  }
+  const len = GHOST_WALL_LOOP.length;
+  let stepDir: -1 | 0 | 1 = 0;
+  if ((prevIdx + 1) % len === nextIdx) {
+    stepDir = 1;
+  } else if ((prevIdx + len - 1) % len === nextIdx) {
+    stepDir = -1;
+  }
+  if (stepDir === 0) {
+    resetGhostWall(ctx);
+    return;
+  }
+  const gw = ctx.state.ghostWall;
+  if (gw.direction === 0) {
+    gw.direction = stepDir;
+    gw.steps = 1;
+  } else if (gw.direction === stepDir) {
+    gw.steps += 1;
+  } else {
+    gw.direction = 0;
+    gw.steps = 0;
+    gw.active = false;
+    return;
+  }
+  gw.active = gw.steps >= GHOST_WALL_TRIGGER_STEPS;
+}
+
 function manhattan(a: Cell, b: Cell): number {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
 function chebyshev(a: Cell, b: Cell): number {
   return Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
+}
+
+export function isDoorActive(door: CavePaintedDoorDef, layer2Unlocked: boolean): boolean {
+  return !door.requiresLayer2Unlocked || layer2Unlocked;
+}
+
+export function activePaintedDoorsOnLayer(
+  doors: readonly CavePaintedDoorDef[],
+  layerId: string,
+  layer2Unlocked: boolean,
+): readonly CavePaintedDoorDef[] {
+  return doors.filter((door) => door.layerId === layerId && isDoorActive(door, layer2Unlocked));
+}
+
+export function isInPaintedDoorSafeZone(
+  doors: readonly CavePaintedDoorDef[],
+  layerId: string,
+  cell: Cell,
+  layer2Unlocked: boolean,
+): boolean {
+  for (const door of doors) {
+    if (door.layerId !== layerId || !isDoorActive(door, layer2Unlocked)) {
+      continue;
+    }
+    if (manhattan(cell, door.frontCell) <= 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function availablePaintedDoorTargets(
+  ctx: WorldContext,
+  fromDoorId: string,
+): readonly CavePaintedDoorDef[] {
+  const unlocked = ctx.state.caveLayer2Unlocked;
+  return ctx.content.cavePaintedDoors.filter(
+    (door) =>
+      door.id !== fromDoorId &&
+      isDoorActive(door, unlocked) &&
+      ctx.state.discoveredPaintedDoors.includes(door.id),
+  );
 }
 
 function isCaveCellBlocked(
@@ -538,6 +767,26 @@ function isCaveCellBlocked(
     return true;
   }
   return false;
+}
+
+function isMonsterTargetBlocked(
+  ctx: WorldContext,
+  layer: CaveLayerDef,
+  cave: CaveLayerState,
+  cell: Cell,
+  unlocked: boolean,
+  minX = 0,
+): boolean {
+  if (cell.y <= layer.safeMaxY || cell.x < minX) {
+    return true;
+  }
+  if (sameCell(cell, cave.playerCell)) {
+    return true;
+  }
+  if (isInPaintedDoorSafeZone(ctx.content.cavePaintedDoors, layer.id, cell, unlocked)) {
+    return true;
+  }
+  return isCaveCellBlocked(layer, cave, cell, unlocked);
 }
 
 function monsterDefOf(ctx: WorldContext, kind: string): CaveMonsterDef | null {
@@ -559,6 +808,7 @@ function ensureCaveLayerToday(ctx: WorldContext, layer: CaveLayerDef): CaveLayer
 }
 
 function markCaveFaintReturned(ctx: WorldContext): void {
+  resetGhostWall(ctx);
   ctx.state.caveReturnedOnce = true;
   if (ctx.state.placeId === ctx.content.caveLayer2.id) {
     ctx.state.caveLayer2ReturnedOnce = true;
@@ -580,7 +830,6 @@ function computeMimicAim(
   if (absY > absX) {
     return { dx: 0, dy: Math.sign(dy) };
   }
-  // Diagonal tie: prefer player's last movement axis if it moves toward player, otherwise X axis.
   if (lastPlayerDir.dy !== 0 && dy !== 0) {
     return { dx: 0, dy: Math.sign(dy) };
   }
@@ -588,6 +837,110 @@ function computeMimicAim(
     return { dx: Math.sign(dx), dy: 0 };
   }
   return { dx: Math.sign(dx), dy: 0 };
+}
+
+function findAdjacentWall(
+  layer: CaveLayerDef,
+  cell: Cell,
+  unlocked: boolean,
+  preferredDir: number,
+): Cell | null {
+  const rightIdx = (preferredDir + 1) % 4;
+  const checkOrder = [rightIdx, 0, 1, 2, 3];
+  for (const idx of checkOrder) {
+    const d = ORTHO_DIRS[idx];
+    if (d === undefined) continue;
+    const wall: Cell = { x: cell.x + d.dx, y: cell.y + d.dy };
+    if (caveTileAt(layer, wall, unlocked) === "Wall") {
+      return wall;
+    }
+  }
+  return null;
+}
+
+function stepTowardNearestWall(
+  ctx: WorldContext,
+  layer: CaveLayerDef,
+  cave: CaveLayerState,
+  start: Cell,
+  unlocked: boolean,
+): Cell | null {
+  const key = (c: Cell): string => `${String(c.x)},${String(c.y)}`;
+  const visited = new Set<string>([key(start)]);
+  const queue: { readonly cell: Cell; readonly firstStep: Cell | null }[] = [
+    { cell: start, firstStep: null },
+  ];
+
+  let explored = 0;
+  while (queue.length > 0 && explored < 64) {
+    const cur = queue.shift();
+    if (cur === undefined) break;
+    explored += 1;
+    if (cur.firstStep !== null && findAdjacentWall(layer, cur.cell, unlocked, 0) !== null) {
+      return cur.firstStep;
+    }
+    for (const d of ORTHO_DIRS) {
+      const next: Cell = { x: cur.cell.x + d.dx, y: cur.cell.y + d.dy };
+      const id = key(next);
+      if (visited.has(id)) continue;
+      if (isMonsterTargetBlocked(ctx, layer, cave, next, unlocked)) continue;
+      visited.add(id);
+      queue.push({ cell: next, firstStep: cur.firstStep ?? next });
+    }
+  }
+  return null;
+}
+
+function recordSmoothedWall(cave: CaveLayerState, wallCell: Cell): void {
+  if (!cave.smoothedWalls.some((w) => w.x === wallCell.x && w.y === wallCell.y)) {
+    cave.smoothedWalls.push({ x: wallCell.x, y: wallCell.y });
+  }
+}
+
+function chaseStepCandidates(from: Cell, target: Cell): Cell[] {
+  const dx = target.x - from.x;
+  const dy = target.y - from.y;
+  const stepX: Cell | null = dx !== 0 ? { x: from.x + Math.sign(dx), y: from.y } : null;
+  const stepY: Cell | null = dy !== 0 ? { x: from.x, y: from.y + Math.sign(dy) } : null;
+  const candidates: Cell[] = [];
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (stepX !== null) candidates.push(stepX);
+    if (stepY !== null) candidates.push(stepY);
+  } else {
+    if (stepY !== null) candidates.push(stepY);
+    if (stepX !== null) candidates.push(stepX);
+  }
+  return candidates;
+}
+
+function unroundedDamageForSize(size: 0 | 1 | 2): number {
+  if (size === 2) return 14;
+  if (size === 1) return 12;
+  return 10;
+}
+
+function tryAbsorbMudBall(
+  cave: CaveLayerState,
+  monster: CaveMonsterState,
+  events: CaveTurnEvent[],
+): void {
+  const curSize = monster.size ?? 0;
+  if (curSize >= 2) {
+    return;
+  }
+  const ballIdx = cave.mudBalls.findIndex((b) => b.x === monster.x && b.y === monster.y);
+  if (ballIdx < 0) {
+    return;
+  }
+  cave.mudBalls.splice(ballIdx, 1);
+  const nextSize: 0 | 1 | 2 = curSize === 0 ? 1 : 2;
+  monster.size = nextSize;
+  events.push({
+    kind: "unroundedAbsorb",
+    monsterId: monster.id,
+    cell: { x: monster.x, y: monster.y },
+    newSize: nextSize,
+  });
 }
 
 export function stepCaveMonsters(ctx: WorldContext, events: CaveTurnEvent[]): CommandResult | null {
@@ -598,6 +951,7 @@ export function stepCaveMonsters(ctx: WorldContext, events: CaveTurnEvent[]): Co
   }
   const unlocked = ctx.state.caveLayer2Unlocked;
   const ordered = [...cave.monsters].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const processedGroups = new Set<string>();
 
   for (const monster of ordered) {
     const def = monsterDefOf(ctx, monster.kind);
@@ -605,8 +959,246 @@ export function stepCaveMonsters(ctx: WorldContext, events: CaveTurnEvent[]): Co
       continue;
     }
 
+    if (def.movePattern === "queue_sync") {
+      const groupKey = monster.groupId ?? monster.id;
+      if (processedGroups.has(groupKey)) {
+        continue;
+      }
+      processedGroups.add(groupKey);
+
+      const members = ordered.filter((m) => (m.groupId ?? m.id) === groupKey);
+      if (members.length === 0) {
+        continue;
+      }
+
+      // Up to 2 adjacent members attack this turn (max 12 stamina)
+      let attacks = 0;
+      for (const member of members) {
+        if (attacks >= 2) break;
+        if (manhattan(member, cave.playerCell) === 1) {
+          const dmg = def.staminaDamage;
+          ctx.state.stamina = Math.max(0, ctx.state.stamina - dmg);
+          events.push({ kind: "playerHit", monsterId: member.id, damage: dmg });
+          ctx.touch();
+          attacks += 1;
+          if (ctx.state.stamina === 0) {
+            markCaveFaintReturned(ctx);
+            return finishFaint(ctx).withCaveEvents(events);
+          }
+        }
+      }
+
+      const inAggro = members.some((m) => manhattan(m, cave.playerCell) <= def.aggroRange);
+      if (inAggro) {
+        // Find member closest to player
+        let closest = members[0];
+        let bestDist = closest !== undefined ? manhattan(closest, cave.playerCell) : 999;
+        for (const member of members) {
+          const d = manhattan(member, cave.playerCell);
+          if (d < bestDist) {
+            bestDist = d;
+            closest = member;
+          }
+        }
+        if (closest !== undefined && bestDist > 1) {
+          const dxRaw = cave.playerCell.x - closest.x;
+          const dyRaw = cave.playerCell.y - closest.y;
+          const stepDx = Math.abs(dxRaw) >= Math.abs(dyRaw) ? Math.sign(dxRaw) : 0;
+          const stepDy = stepDx === 0 ? Math.sign(dyRaw) : 0;
+
+          if (stepDx !== 0 || stepDy !== 0) {
+            // Move front-most members first along (stepDx, stepDy) so group members never self-block
+            const moveOrder = [...members].sort(
+              (a, b) => b.x * stepDx + b.y * stepDy - (a.x * stepDx + a.y * stepDy),
+            );
+            const movedIds: string[] = [];
+            for (const member of moveOrder) {
+              const next: Cell = { x: member.x + stepDx, y: member.y + stepDy };
+              if (!isMonsterTargetBlocked(ctx, layer, cave, next, unlocked)) {
+                member.x = next.x;
+                member.y = next.y;
+                movedIds.push(member.id);
+              }
+            }
+            if (movedIds.length > 0) {
+              events.push({
+                kind: "queuerStep",
+                groupId: groupKey,
+                dx: stepDx,
+                dy: stepDy,
+                movedIds,
+              });
+            }
+          }
+        }
+      } else {
+        // Out of aggro: slowly return to individual home queue positions
+        for (const member of members) {
+          const homeX = member.homeX ?? member.x;
+          const homeY = member.homeY ?? member.y;
+          if (member.x === homeX && member.y === homeY) {
+            continue;
+          }
+          const candidates = chaseStepCandidates(member, { x: homeX, y: homeY });
+          for (const next of candidates) {
+            if (!isMonsterTargetBlocked(ctx, layer, cave, next, unlocked)) {
+              member.x = next.x;
+              member.y = next.y;
+              break;
+            }
+          }
+        }
+      }
+      continue;
+    }
+
+    if (def.movePattern === "rolling_grow") {
+      if (monster.stance === "staggered") {
+        monster.stance = "idle";
+        continue;
+      }
+
+      const dist = manhattan(monster, cave.playerCell);
+      const curSize = monster.size ?? 0;
+      if (dist === 1) {
+        const dmg = unroundedDamageForSize(curSize);
+        ctx.state.stamina = Math.max(0, ctx.state.stamina - dmg);
+        events.push({ kind: "playerHit", monsterId: monster.id, damage: dmg });
+        ctx.touch();
+        if (ctx.state.stamina === 0) {
+          markCaveFaintReturned(ctx);
+          return finishFaint(ctx).withCaveEvents(events);
+        }
+        tryAbsorbMudBall(cave, monster, events);
+        continue;
+      }
+
+      if (dist <= def.aggroRange) {
+        let shouldMove = true;
+        if (curSize === 2) {
+          monster.turnCounter = (monster.turnCounter ?? 0) + 1;
+          shouldMove = monster.turnCounter % 2 === 0;
+        }
+        if (shouldMove) {
+          const candidates = chaseStepCandidates(monster, cave.playerCell);
+          for (const next of candidates) {
+            if (!isMonsterTargetBlocked(ctx, layer, cave, next, unlocked, CAVE_EAST_MIN_X)) {
+              monster.x = next.x;
+              monster.y = next.y;
+              break;
+            }
+          }
+        }
+      }
+
+      tryAbsorbMudBall(cave, monster, events);
+      continue;
+    }
+
+    if (def.movePattern === "wall_patrol") {
+      const dist = manhattan(monster, cave.playerCell);
+      if (dist === 1) {
+        // Turn and push player 1 cell away + deduct 10 stamina
+        const prevPlayer: Cell = { ...cave.playerCell };
+        const pushDx = Math.sign(cave.playerCell.x - monster.x);
+        const pushDy = Math.sign(cave.playerCell.y - monster.y);
+        const pushTarget: Cell = {
+          x: cave.playerCell.x + pushDx,
+          y: cave.playerCell.y + pushDy,
+        };
+        if (!isCaveCellBlocked(layer, cave, pushTarget, unlocked)) {
+          cave.playerCell = pushTarget;
+          updateGhostWallOnMove(ctx, prevPlayer, pushTarget);
+        }
+        const dmg = def.staminaDamage;
+        ctx.state.stamina = Math.max(0, ctx.state.stamina - dmg);
+        events.push({
+          kind: "wallPatcherPush",
+          monsterId: monster.id,
+          from: prevPlayer,
+          to: { ...cave.playerCell },
+          damage: dmg,
+        });
+        events.push({ kind: "playerHit", monsterId: monster.id, damage: dmg });
+        ctx.touch();
+        if (ctx.state.stamina === 0) {
+          markCaveFaintReturned(ctx);
+          return finishFaint(ctx).withCaveEvents(events);
+        }
+        continue;
+      }
+
+      const mustReturn = monster.returningToWall === true;
+      monster.returningToWall = false;
+
+      if (!mustReturn && dist >= 2 && dist <= def.aggroRange) {
+        const candidates = chaseStepCandidates(monster, cave.playerCell);
+        for (const next of candidates) {
+          if (!isMonsterTargetBlocked(ctx, layer, cave, next, unlocked)) {
+            monster.x = next.x;
+            monster.y = next.y;
+            break;
+          }
+        }
+        continue;
+      }
+
+      // Either returning to wall or patrolling along wall
+      const pDir = monster.patrolDir ?? 0;
+      const curWall = findAdjacentWall(layer, monster, unlocked, pDir);
+      if (curWall === null) {
+        const step = stepTowardNearestWall(ctx, layer, cave, monster, unlocked);
+        if (step !== null) {
+          monster.x = step.x;
+          monster.y = step.y;
+          const arrivedWall = findAdjacentWall(layer, monster, unlocked, pDir);
+          if (arrivedWall !== null) {
+            recordSmoothedWall(cave, arrivedWall);
+            events.push({
+              kind: "wallPatcherSmear",
+              monsterId: monster.id,
+              cell: { x: monster.x, y: monster.y },
+              wallCell: arrivedWall,
+            });
+          }
+        }
+        continue;
+      }
+
+      // Deterministic right-hand wall-following patrol
+      const tryDirs = [(pDir + 1) % 4, pDir, (pDir + 3) % 4, (pDir + 2) % 4];
+      let moved = false;
+      for (const dirIdx of tryDirs) {
+        const d = ORTHO_DIRS[dirIdx];
+        if (d === undefined) continue;
+        const next: Cell = { x: monster.x + d.dx, y: monster.y + d.dy };
+        if (isMonsterTargetBlocked(ctx, layer, cave, next, unlocked)) {
+          continue;
+        }
+        const nextWall = findAdjacentWall(layer, next, unlocked, dirIdx);
+        if (nextWall === null) {
+          continue;
+        }
+        monster.x = next.x;
+        monster.y = next.y;
+        monster.patrolDir = dirIdx;
+        recordSmoothedWall(cave, nextWall);
+        events.push({
+          kind: "wallPatcherSmear",
+          monsterId: monster.id,
+          cell: { x: monster.x, y: monster.y },
+          wallCell: nextWall,
+        });
+        moved = true;
+        break;
+      }
+      if (!moved) {
+        recordSmoothedWall(cave, curWall);
+      }
+      continue;
+    }
+
     if (def.movePattern === "mimic_stride") {
-      // Case A: staggered -> skip turn and recover to idle
       if (monster.stance === "staggered") {
         monster.stance = "idle";
         monster.aimDx = 0;
@@ -616,7 +1208,6 @@ export function stepCaveMonsters(ctx: WorldContext, events: CaveTurnEvent[]): Co
 
       const dist = manhattan(monster, cave.playerCell);
 
-      // Case C: windup -> attack if adjacent, otherwise stride up to 2 tiles along locked axis
       if (monster.stance === "windup") {
         if (dist === 1) {
           const dmg = def.staminaDamage;
@@ -635,13 +1226,7 @@ export function stepCaveMonsters(ctx: WorldContext, events: CaveTurnEvent[]): Co
         const from: Cell = { x: monster.x, y: monster.y };
         for (let step = 0; step < 2; step += 1) {
           const next: Cell = { x: monster.x + monster.aimDx, y: monster.y + monster.aimDy };
-          if (next.y <= layer.safeMaxY) {
-            break;
-          }
-          if (sameCell(next, cave.playerCell)) {
-            break;
-          }
-          if (isCaveCellBlocked(layer, cave, next, unlocked)) {
+          if (isMonsterTargetBlocked(ctx, layer, cave, next, unlocked)) {
             break;
           }
           monster.x = next.x;
@@ -655,7 +1240,6 @@ export function stepCaveMonsters(ctx: WorldContext, events: CaveTurnEvent[]): Co
         continue;
       }
 
-      // Case B: idle
       if (dist > def.aggroRange) {
         continue;
       }
@@ -701,27 +1285,9 @@ export function stepCaveMonsters(ctx: WorldContext, events: CaveTurnEvent[]): Co
       continue;
     }
 
-    const dx = cave.playerCell.x - monster.x;
-    const dy = cave.playerCell.y - monster.y;
-    const stepX: Cell | null = dx !== 0 ? { x: monster.x + Math.sign(dx), y: monster.y } : null;
-    const stepY: Cell | null = dy !== 0 ? { x: monster.x, y: monster.y + Math.sign(dy) } : null;
-    const candidates: Cell[] = [];
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      if (stepX !== null) candidates.push(stepX);
-      if (stepY !== null) candidates.push(stepY);
-    } else {
-      if (stepY !== null) candidates.push(stepY);
-      if (stepX !== null) candidates.push(stepX);
-    }
-
+    const candidates = chaseStepCandidates(monster, cave.playerCell);
     for (const next of candidates) {
-      if (next.y <= layer.safeMaxY) {
-        continue;
-      }
-      if (sameCell(next, cave.playerCell)) {
-        continue;
-      }
-      if (isCaveCellBlocked(layer, cave, next, unlocked)) {
+      if (isMonsterTargetBlocked(ctx, layer, cave, next, unlocked)) {
         continue;
       }
       monster.x = next.x;
@@ -749,6 +1315,7 @@ export function enterCave(ctx: WorldContext): CommandResult {
   const state = ensureCaveLayerToday(ctx, layer1);
   state.playerCell = { ...layer1.spawnCell };
   ctx.state.placeId = layer1.id;
+  resetGhostWall(ctx);
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
@@ -764,6 +1331,7 @@ export function exitCave(ctx: WorldContext): CommandResult {
   }
   ctx.state.placeId = "outdoors";
   ctx.state.caveReturnedOnce = true;
+  resetGhostWall(ctx);
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
@@ -824,6 +1392,7 @@ export function enterCaveLayer2(ctx: WorldContext): CommandResult {
   const cave2 = ensureCaveLayerToday(ctx, layer2);
   cave2.playerCell = { ...layer2.spawnCell };
   ctx.state.placeId = layer2.id;
+  resetGhostWall(ctx);
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
@@ -848,6 +1417,73 @@ export function exitCaveLayer2(ctx: WorldContext): CommandResult {
   ctx.state.placeId = layer1.id;
   ctx.state.caveLayer2ReturnedOnce = true;
   ctx.state.caveReturnedOnce = true;
+  resetGhostWall(ctx);
+  ctx.touch();
+  return ctx.done(RejectReason.None, true);
+}
+
+export function usePaintedDoor(
+  ctx: WorldContext,
+  fromDoorId: string,
+  targetDoorId?: string,
+): CommandResult {
+  const currentLayer = currentCaveLayerDef(ctx);
+  const currentCave = currentCaveState(ctx);
+  if (currentLayer === null || currentCave === null) {
+    return ctx.reject(RejectReason.BadCell);
+  }
+  const unlocked = ctx.state.caveLayer2Unlocked;
+  const fromDoor = ctx.content.cavePaintedDoors.find(
+    (d) => d.id === fromDoorId && d.layerId === currentLayer.id && isDoorActive(d, unlocked),
+  );
+  if (
+    fromDoor === undefined ||
+    !sameCell(currentCave.playerCell, fromDoor.frontCell) ||
+    !ctx.state.discoveredPaintedDoors.includes(fromDoor.id)
+  ) {
+    return ctx.reject(RejectReason.BadCell);
+  }
+
+  const targets = availablePaintedDoorTargets(ctx, fromDoor.id);
+  if (targets.length === 0) {
+    return ctx.reject(RejectReason.BadCell);
+  }
+
+  let dest: CavePaintedDoorDef | undefined;
+  if (targetDoorId !== undefined) {
+    dest = targets.find((d) => d.id === targetDoorId);
+  } else if (targets.length === 1) {
+    dest = targets[0];
+  }
+  if (dest === undefined) {
+    return ctx.reject(RejectReason.BadCell);
+  }
+
+  const destLayer = caveLayerDefById(ctx, dest.layerId);
+  if (destLayer === null) {
+    return ctx.reject(RejectReason.BadCell);
+  }
+
+  const destCave = ensureCaveLayerToday(ctx, destLayer);
+  let landing: Cell = { ...dest.frontCell };
+  if (isCaveCellBlocked(destLayer, destCave, landing, unlocked)) {
+    for (const d of ORTHO_DIRS) {
+      const alt: Cell = { x: dest.frontCell.x + d.dx, y: dest.frontCell.y + d.dy };
+      if (!isCaveCellBlocked(destLayer, destCave, alt, unlocked)) {
+        landing = alt;
+        break;
+      }
+    }
+  }
+
+  if (currentLayer.id === ctx.content.caveLayer2.id && destLayer.id === ctx.content.caveLayer1.id) {
+    ctx.state.caveLayer2ReturnedOnce = true;
+    ctx.state.caveReturnedOnce = true;
+  }
+
+  destCave.playerCell = landing;
+  ctx.state.placeId = destLayer.id;
+  resetGhostWall(ctx);
   ctx.touch();
   return ctx.done(RejectReason.None, true);
 }
@@ -861,13 +1497,33 @@ export function caveMove(ctx: WorldContext, dx: number, dy: number): CommandResu
   if (Math.abs(dx) + Math.abs(dy) !== 1) {
     return ctx.reject(RejectReason.BadCell);
   }
+  const prevCell: Cell = { ...cave.playerCell };
   const target: Cell = { x: cave.playerCell.x + dx, y: cave.playerCell.y + dy };
   if (isCaveCellBlocked(layer, cave, target, ctx.state.caveLayer2Unlocked)) {
     return ctx.reject(RejectReason.BadCell);
   }
   cave.playerCell = target;
   cave.lastPlayerDir = { dx, dy };
+  updateGhostWallOnMove(ctx, prevCell, target);
+
   const events: CaveTurnEvent[] = [];
+
+  // Auto-discover painted door when stepping onto its frontCell
+  for (const door of activePaintedDoorsOnLayer(
+    ctx.content.cavePaintedDoors,
+    layer.id,
+    ctx.state.caveLayer2Unlocked,
+  )) {
+    if (sameCell(door.frontCell, target) && !ctx.state.discoveredPaintedDoors.includes(door.id)) {
+      ctx.state.discoveredPaintedDoors.push(door.id);
+      events.push({
+        kind: "paintedDoorDiscovered",
+        doorId: door.id,
+        wallCell: { ...door.wallCell },
+      });
+    }
+  }
+
   const costRes = commitActionCost(ctx, {
     stamina: ctx.content.balance.staminaCost.caveMove,
     minutes: ctx.content.balance.minuteCost.caveMove,
@@ -925,6 +1581,7 @@ export function caveHitMonster(ctx: WorldContext, cell: Cell): CommandResult {
   });
 
   const mDef = monsterDefOf(ctx, monster.kind);
+  const unlocked = ctx.state.caveLayer2Unlocked;
   if (killed) {
     cave.monsters.splice(idx, 1);
     if (mDef !== null) {
@@ -942,17 +1599,12 @@ export function caveHitMonster(ctx: WorldContext, cell: Cell): CommandResult {
       }
     }
   } else if (mDef?.movePattern === "mimic_stride") {
-    // Toddler stagger & 1-cell orthogonal knockback away from player
     const from: Cell = { x: monster.x, y: monster.y };
     const pushCell: Cell = {
       x: monster.x + Math.sign(monster.x - cave.playerCell.x),
       y: monster.y + Math.sign(monster.y - cave.playerCell.y),
     };
-    if (
-      pushCell.y > layer.safeMaxY &&
-      !sameCell(pushCell, cave.playerCell) &&
-      !isCaveCellBlocked(layer, cave, pushCell, ctx.state.caveLayer2Unlocked)
-    ) {
+    if (!isMonsterTargetBlocked(ctx, layer, cave, pushCell, unlocked)) {
       monster.x = pushCell.x;
       monster.y = pushCell.y;
     }
@@ -965,6 +1617,34 @@ export function caveHitMonster(ctx: WorldContext, cell: Cell): CommandResult {
       from,
       to: { x: monster.x, y: monster.y },
     });
+  } else if (mDef?.movePattern === "rolling_grow") {
+    const curSize = monster.size ?? 0;
+    if (curSize > 0) {
+      const nextSize: 0 | 1 = curSize === 2 ? 1 : 0;
+      monster.size = nextSize;
+      let droppedCell: Cell | null = null;
+      for (const d of ORTHO_DIRS) {
+        const candidate: Cell = { x: monster.x + d.dx, y: monster.y + d.dy };
+        if (
+          !sameCell(candidate, cave.playerCell) &&
+          !isCaveCellBlocked(layer, cave, candidate, unlocked) &&
+          !cave.mudBalls.some((b) => b.x === candidate.x && b.y === candidate.y)
+        ) {
+          cave.mudBalls.push(candidate);
+          droppedCell = candidate;
+          break;
+        }
+      }
+      events.push({
+        kind: "unroundedDrop",
+        monsterId: monster.id,
+        cell: droppedCell,
+        newSize: nextSize,
+      });
+    }
+    monster.stance = "staggered";
+  } else if (mDef?.movePattern === "wall_patrol") {
+    monster.returningToWall = true;
   }
 
   const costRes = commitActionCost(ctx, {
@@ -995,7 +1675,6 @@ function canFitMultipleDrops(
   if (drops.length <= 1) {
     return true;
   }
-  // When two distinct items drop, verify empty slots cover both without double-claiming one slot.
   const inv = ctx.state.inventory;
   let neededEmpty = 0;
   for (const drop of drops) {

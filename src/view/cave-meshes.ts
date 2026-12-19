@@ -654,3 +654,198 @@ export function buildSurfaceAnomalyMesh(kind: SurfaceAnomalyKind): Group {
   }
   return root;
 }
+
+export function buildMudBallMesh(): Group {
+  const root = new Group();
+  root.name = "CaveMudBall";
+
+  const shadow = new Mesh(
+    new CircleGeometry(0.085, 12),
+    new MeshBasicMaterial({
+      color: "#1C1412",
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, 0.012, 0);
+  root.add(shadow);
+
+  const ball = new Mesh(new SphereGeometry(0.075, 14, 10), stdMat("#9A6A4C", 0.9));
+  ball.scale.set(1.0, 0.88, 1.0);
+  ball.position.set(0, 0.066, 0);
+  root.add(ball);
+
+  const dentMat = stdMat("#7E543B", 0.92);
+  const dentA = new Mesh(new SphereGeometry(0.022, 8, 6), dentMat);
+  dentA.scale.set(1, 0.45, 1);
+  dentA.position.set(-0.025, 0.115, 0.032);
+  root.add(dentA);
+
+  const dentB = new Mesh(new SphereGeometry(0.018, 8, 6), dentMat);
+  dentB.scale.set(1, 0.45, 1);
+  dentB.position.set(0.032, 0.105, -0.02);
+  root.add(dentB);
+
+  return root;
+}
+
+export function buildUnroundedMesh(size: 0 | 1 | 2): Group {
+  const root = new Group();
+  root.name = "UnroundedRoot";
+
+  const radius = size === 2 ? 0.41 : size === 1 ? 0.34 : 0.27;
+  const shadow = new Mesh(
+    new CircleGeometry(radius * 0.95, 18),
+    new MeshBasicMaterial({
+      color: "#1C1412",
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, 0.014, 0);
+  root.add(shadow);
+
+  const rig = new Group();
+  rig.name = "UnroundedRig";
+  rig.position.set(0, radius * 0.92, 0);
+
+  const body = new Mesh(new SphereGeometry(radius, 20, 16), stdMat("#9C6B4E", 0.91));
+  body.name = "UnroundedBody";
+  body.scale.set(1.04, 0.92, 1.0);
+  rig.add(body);
+
+  // Embedded lumpy mud balls: 3 for size 0, 6 for size 1, 10 for size 2 (no eyes!)
+  const lumpCount = size === 2 ? 10 : size === 1 ? 6 : 3;
+  const lumpMat = stdMat("#A8785A", 0.92);
+  const lumpMatLight = stdMat("#C08C68", 0.9);
+  for (let i = 0; i < lumpCount; i += 1) {
+    const phi = (i * 2.399963) % (Math.PI * 2);
+    const elev = -0.2 + ((i % 4) / 3) * 0.95;
+    const lumpR = 0.072 + (i % 3) * 0.01;
+    const dist = radius * 0.86;
+    const lump = new Mesh(new SphereGeometry(lumpR, 12, 10), i % 3 === 0 ? lumpMatLight : lumpMat);
+    lump.position.set(
+      Math.cos(phi) * Math.cos(elev) * dist,
+      Math.sin(elev) * dist * 0.88,
+      Math.sin(phi) * Math.cos(elev) * dist,
+    );
+    rig.add(lump);
+  }
+
+  root.add(rig);
+  return root;
+}
+
+export function buildWallPatcherMesh(): Group {
+  const root = new Group();
+  root.name = "WallPatcherRoot";
+
+  const shadow = new Mesh(
+    new CircleGeometry(0.32, 18),
+    new MeshBasicMaterial({
+      color: "#1C1412",
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, 0.014, 0);
+  root.add(shadow);
+
+  const rig = new Group();
+  rig.name = "WallPatcherRig";
+
+  // Short sturdy legs
+  const footMat = stdMat("#8E705F", 0.94);
+  for (const ox of [-0.13, 0.13]) {
+    const foot = new Mesh(new CapsuleGeometry(0.075, 0.08, 6, 10), footMat);
+    foot.position.set(ox, 0.09, 0);
+    rig.add(foot);
+  }
+
+  // Squat neckless body merging directly into head
+  const body = new Mesh(new SphereGeometry(0.29, 18, 14), stdMat("#A88470", 0.93));
+  body.name = "WallPatcherBody";
+  body.scale.set(1.06, 0.98, 0.96);
+  body.position.set(0, 0.38, 0);
+  rig.add(body);
+
+  // Smooth featureless head merged into top of torso
+  const head = new Mesh(new SphereGeometry(0.21, 16, 14), stdMat("#B08E7A", 0.92));
+  head.scale.set(1.02, 0.9, 0.98);
+  head.position.set(0, 0.62, 0);
+  rig.add(head);
+
+  // Two large flat trowel-like palms (0.26 x 0.08 x 0.20m)
+  const palmMat = stdMat("#B6967F", 0.91);
+  const leftPalm = new Mesh(new CylinderGeometry(0.11, 0.12, 0.07, 14), palmMat);
+  leftPalm.name = "WallPatcherPalmL";
+  leftPalm.scale.set(1.15, 1, 0.9);
+  leftPalm.rotation.z = Math.PI / 2;
+  leftPalm.position.set(-0.34, 0.42, 0.06);
+  rig.add(leftPalm);
+
+  const rightPalm = new Mesh(new CylinderGeometry(0.11, 0.12, 0.07, 14), palmMat);
+  rightPalm.name = "WallPatcherPalmR";
+  rightPalm.scale.set(1.15, 1, 0.9);
+  rightPalm.rotation.z = Math.PI / 2;
+  rightPalm.position.set(0.34, 0.42, 0.06);
+  rig.add(rightPalm);
+
+  root.add(rig);
+  return root;
+}
+
+export function buildQueuerMesh(): Group {
+  const root = new Group();
+  root.name = "QueuerRoot";
+
+  const shadow = new Mesh(
+    new CircleGeometry(0.14, 14),
+    new MeshBasicMaterial({
+      color: "#1C1412",
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.set(0, 0.014, 0);
+  root.add(shadow);
+
+  const rig = new Group();
+  rig.name = "QueuerRig";
+
+  // Small upright clay figure (~0.52m tall), blank smooth face, straight posture (no head tilt)
+  const legMat = stdMat("#9C7D6B", 0.94);
+  for (const ox of [-0.045, 0.045]) {
+    const leg = new Mesh(new CapsuleGeometry(0.032, 0.06, 6, 8), legMat);
+    leg.position.set(ox, 0.075, 0);
+    rig.add(leg);
+  }
+
+  const torso = new Mesh(new CapsuleGeometry(0.088, 0.1, 8, 12), stdMat("#AD8D79", 0.93));
+  torso.name = "QueuerTorso";
+  torso.position.set(0, 0.24, 0);
+  rig.add(torso);
+
+  const head = new Mesh(new SphereGeometry(0.1, 14, 12), stdMat("#B89A86", 0.92));
+  head.position.set(0, 0.42, 0);
+  rig.add(head);
+
+  // Arms hanging straight at sides
+  const armMat = stdMat("#B49581", 0.93);
+  for (const ox of [-0.115, 0.115]) {
+    const arm = new Mesh(new CapsuleGeometry(0.028, 0.09, 6, 8), armMat);
+    arm.position.set(ox, 0.24, 0);
+    rig.add(arm);
+  }
+
+  root.add(rig);
+  return root;
+}

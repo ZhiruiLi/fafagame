@@ -1,13 +1,22 @@
-import { caveTileAt, findBehavior, sameCell, type Cell, type SimWorld } from "../sim/index.js";
+import {
+  activePaintedDoorsOnLayer,
+  caveTileAt,
+  findBehavior,
+  sameCell,
+  type Cell,
+  type SimWorld,
+} from "../sim/index.js";
 
 export type CaveActionKind =
-  "exit" | "unseal" | "enterLayer2" | "exitLayer2" | "monster" | "ore" | "fragment";
+  "exit" | "unseal" | "enterLayer2" | "exitLayer2" | "paintedDoor" | "monster" | "ore" | "fragment";
 
 export interface CaveActionTarget {
   readonly kind: CaveActionKind;
   readonly cell: Cell;
   readonly label: string;
   readonly actionable: boolean;
+  readonly doorId?: string;
+  readonly frontCell?: Cell;
 }
 
 function manhattan(a: Cell, b: Cell): number {
@@ -43,6 +52,27 @@ export function describeCaveCellAction(
     const ok = manhattan(playerCell, cell) === 1;
     const kind: CaveActionKind = layer.id === "cave_2" ? "exitLayer2" : "exit";
     return { kind, cell, label: ok ? p.exitCave : "", actionable: ok };
+  }
+
+  for (const door of activePaintedDoorsOnLayer(
+    world.cavePaintedDoors,
+    layer.id,
+    world.caveLayer2Unlocked,
+  )) {
+    if (sameCell(cell, door.wallCell)) {
+      const ok =
+        sameCell(playerCell, door.frontCell) &&
+        world.discoveredPaintedDoors.includes(door.id) &&
+        world.availablePaintedDoorTargets(door.id).length > 0;
+      return {
+        kind: "paintedDoor",
+        cell: door.wallCell,
+        frontCell: door.frontCell,
+        doorId: door.id,
+        label: ok ? p.enterCave : "",
+        actionable: ok,
+      };
+    }
   }
 
   const tileKind = caveTileAt(layer, cell, world.caveLayer2Unlocked);

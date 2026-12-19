@@ -3,6 +3,7 @@ import buildingsRaw from "./buildings.json";
 import caveLayer1Raw from "./cave-layer-1.json";
 import caveLayer2Raw from "./cave-layer-2.json";
 import caveMonstersRaw from "./cave-monsters.json";
+import cavePaintedDoorsRaw from "./cave-painted-doors.json";
 import caveTradesRaw from "./cave-trades.json";
 import dialoguesRaw from "./dialogues.json";
 import driftRelicsRaw from "./drift-relics.json";
@@ -28,6 +29,7 @@ export function loadDefaultContent(): ContentBundle {
     caveLayer1: caveLayer1Raw,
     caveLayer2: caveLayer2Raw,
     caveMonsters: caveMonstersRaw,
+    cavePaintedDoors: cavePaintedDoorsRaw,
     caveTrades: caveTradesRaw,
     driftRelics: driftRelicsRaw,
     relicDiscoveries: relicDiscoveriesRaw,

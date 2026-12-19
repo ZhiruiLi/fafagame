@@ -1,0 +1,32 @@
+{
+  "doors": [
+    {
+      "id": "door_c1_entry",
+      "layerId": "cave_1",
+      "wallCell": { "x": 9, "y": 0 },
+      "frontCell": { "x": 9, "y": 1 },
+      "requiresLayer2Unlocked": false
+    },
+    {
+      "id": "door_c1_east",
+      "layerId": "cave_1",
+      "wallCell": { "x": 19, "y": 2 },
+      "frontCell": { "x": 19, "y": 3 },
+      "requiresLayer2Unlocked": false
+    },
+    {
+      "id": "door_c2_entry",
+      "layerId": "cave_2",
+      "wallCell": { "x": 9, "y": 0 },
+      "frontCell": { "x": 9, "y": 1 },
+      "requiresLayer2Unlocked": true
+    },
+    {
+      "id": "door_c2_east",
+      "layerId": "cave_2",
+      "wallCell": { "x": 19, "y": 2 },
+      "frontCell": { "x": 19, "y": 3 },
+      "requiresLayer2Unlocked": true
+    }
+  ]
+}

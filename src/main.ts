@@ -27,6 +27,10 @@ async function bootstrap(): Promise<void> {
 
   game.start();
 
+  if (import.meta.env.DEV) {
+    (window as unknown as { fafagameDebug?: IslandGame }).fafagameDebug = game;
+  }
+
   if (import.meta.hot !== undefined) {
     import.meta.hot.dispose(() => {
       debugPanel?.dispose();
