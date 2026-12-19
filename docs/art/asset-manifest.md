@@ -339,6 +339,39 @@ P0 已随 [PR #8](https://github.com/ZhiruiLi/fafagame/pull/8) 入库，并接�
 | `public/assets/audio/sfx/sfx-toddler-hit.ogg`  | `1ch` / `0.27s` / `5.5 KB` | `-3.79` / `-16.92` | `caveHitMonster` 击中「学步的」；`gain: 0.85`，受击 `pitchJitter: 0.04`，击倒音高偏移 `-0.1` |
 | `public/assets/audio/sfx/sfx-toddler-step.ogg` | `1ch` / `0.40s` / `6.4 KB` | `-4.28` / `-19.75` | 「学步的」`monsterStride` 直线迈 2 格；`gain: 0.72`，`pitchJitter: 0.05`，`cooldownMs: 180`  |
 
+---
+
+## 地洞东扩 24×14 + 首批新怪 + 崂山白泥画门 + 鬼打墙资产（已走 Git LFS 入库）
+
+> 对应规格：`docs/design/specs/2026-12-19-next-milestone-design.md`、`docs/design/specs/2026-12-19-next-milestone-art-and-audio-brief.md`。三只新怪与地上小泥球在 3D 场景中使用程序化粘土模型；概念参考图与小泥球平面贴花不入库。
+
+### Next Milestone-A. 墙面贴花与选点小图（10 张 PNG，Git LFS）
+
+| 资产路径（Git LFS）                                                   | 规格                     | 用途                                              |
+| --------------------------------------------------------------------- | ------------------------ | ------------------------------------------------- |
+| `public/assets/textures/cave/decal-painted-door-c1-hidden.png`        | `256×344` 8-bit RGBA PNG | 第 1 层画门未发现态（北墙朝南立面贴花，原样接入） |
+| `public/assets/textures/cave/decal-painted-door-c1-discovered.png`    | `256×344` 8-bit RGBA PNG | 第 1 层画门已发现态（北墙朝南立面贴花）           |
+| `public/assets/textures/cave/decal-painted-door-c2-hidden.png`        | `256×344` 8-bit RGBA PNG | 第 2 层画门未发现态（北墙朝南立面贴花，原样接入） |
+| `public/assets/textures/cave/decal-painted-door-c2-discovered.png`    | `256×344` 8-bit RGBA PNG | 第 2 层画门已发现态（北墙朝南立面贴花）           |
+| `public/assets/textures/cave/decal-ghost-wall-fingerprints-faint.png` | `256×256` 8-bit RGBA PNG | 第 1 层鬼打墙指痕（很浅常驻态，原样接入）         |
+| `public/assets/textures/cave/decal-ghost-wall-fingerprints-clear.png` | `256×256` 8-bit RGBA PNG | 第 1 层鬼打墙指痕（生效更清楚态）                 |
+| `public/assets/ui/painted-doors/ui-painted-door-thumb-c1-entry.png`   | `256×256` 8-bit RGBA PNG | 画门选点无字小图：第 1 层入口门                   |
+| `public/assets/ui/painted-doors/ui-painted-door-thumb-c1-east.png`    | `256×256` 8-bit RGBA PNG | 画门选点无字小图：第 1 层东扩门                   |
+| `public/assets/ui/painted-doors/ui-painted-door-thumb-c2-entry.png`   | `256×256` 8-bit RGBA PNG | 画门选点无字小图：第 2 层入口门                   |
+| `public/assets/ui/painted-doors/ui-painted-door-thumb-c2-east.png`    | `256×256` 8-bit RGBA PNG | 画门选点无字小图：第 2 层东扩门                   |
+
+### Next Milestone-B. 增量 OGG Vorbis 音效（7 条，Git LFS）
+
+| 资产路径（Git LFS）                                   | 规格                     | 触发用途与 `SfxId`                                                |
+| ----------------------------------------------------- | ------------------------ | ----------------------------------------------------------------- |
+| `public/assets/audio/sfx/sfx-painted-door-reveal.ogg` | `1ch` 44.1kHz OGG Vorbis | 画门首次到达发现过渡（`paintedDoorReveal`，`gain: 0.55`）         |
+| `public/assets/audio/sfx/sfx-painted-door-pass.ogg`   | `1ch` 44.1kHz OGG Vorbis | 穿过画门传送（`paintedDoorPass`，`gain: 0.70`）                   |
+| `public/assets/audio/sfx/sfx-unrounded-absorb.ogg`    | `1ch` 44.1kHz OGG Vorbis | 团不拢的吸收小泥球（`unroundedAbsorb`，`gain: 0.70`）             |
+| `public/assets/audio/sfx/sfx-unrounded-drop.ogg`      | `1ch` 44.1kHz OGG Vorbis | 团不拢的受击掉泥球（`unroundedDrop`，`gain: 0.75`）               |
+| `public/assets/audio/sfx/sfx-wall-patcher-smear.ogg`  | `1ch` 44.1kHz OGG Vorbis | 补墙的抹墙（`wallPatcherSmear`，`gain: 0.50`，`cooldownMs: 600`） |
+| `public/assets/audio/sfx/sfx-wall-patcher-push.ogg`   | `1ch` 44.1kHz OGG Vorbis | 补墙的推开玩家（`wallPatcherPush`，`gain: 0.75`）                 |
+| `public/assets/audio/sfx/sfx-queuer-step.ogg`         | `1ch` 44.1kHz OGG Vorbis | 排队的整组同步迈步（`queuerStep`，`gain: 0.65`，整组仅播一次）    |
+
 ## 单项资产交付自检清单（供生成 AI 逐项核对）
 
 每产出一批资产，请在交付前完成以下 6 条核验：
