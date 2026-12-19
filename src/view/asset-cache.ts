@@ -1,4 +1,12 @@
-import { Group, Mesh, type AnimationClip, type Object3D, type Texture } from "three";
+import {
+  Group,
+  Mesh,
+  RepeatWrapping,
+  SRGBColorSpace,
+  type AnimationClip,
+  type Object3D,
+  type Texture,
+} from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { PlatformApi } from "../platform/platform-api.js";
@@ -134,6 +142,21 @@ const CAVE_DECAL_FILES = {
 
 export type CaveDecalKey = keyof typeof CAVE_DECAL_FILES;
 
+const CAVE_SURFACE_FILES = {
+  l1Floor1: "assets/textures/cave/tex-cave-l1-floor.png",
+  l1Floor2: "assets/textures/cave/tex-cave-l1-floor-v2.png",
+  l1Floor3: "assets/textures/cave/tex-cave-l1-floor-v3.png",
+  l1WallSide: "assets/textures/cave/tex-cave-l1-wall-side.png",
+  l1WallTop: "assets/textures/cave/tex-cave-l1-wall-top.png",
+  l2Floor1: "assets/textures/cave/tex-cave-l2-floor.png",
+  l2Floor2: "assets/textures/cave/tex-cave-l2-floor-v2.png",
+  l2Floor3: "assets/textures/cave/tex-cave-l2-floor-v3.png",
+  l2WallSide: "assets/textures/cave/tex-cave-l2-wall-side.png",
+  l2WallTop: "assets/textures/cave/tex-cave-l2-wall-top.png",
+} as const;
+
+export type CaveSurfaceKey = keyof typeof CAVE_SURFACE_FILES;
+
 const OPTIONAL_ITEM_ICON_FILES: Record<OptionalItemIconKey, string> = {
   iconAxe: "assets/icons/items/icon-item-axe.png",
 };
@@ -160,6 +183,7 @@ export class AssetCache {
   private readonly models: ReadonlyMap<ModelKey, GLTF>;
   private readonly images: Map<UiImageKey, UiImageSource>;
   private readonly caveDecals: ReadonlyMap<CaveDecalKey, Texture>;
+  private readonly caveSurfaces: ReadonlyMap<CaveSurfaceKey, Texture>;
   private readonly cropStages = new Map<string, Group | Promise<Group>>();
   public readonly groundTexture: Texture;
 
@@ -168,12 +192,14 @@ export class AssetCache {
     models: ReadonlyMap<ModelKey, GLTF>,
     images: Map<UiImageKey, UiImageSource>,
     caveDecals: ReadonlyMap<CaveDecalKey, Texture>,
+    caveSurfaces: ReadonlyMap<CaveSurfaceKey, Texture>,
     groundTexture: Texture,
   ) {
     this.platform = platform;
     this.models = models;
     this.images = images;
     this.caveDecals = caveDecals;
+    this.caveSurfaces = caveSurfaces;
     this.groundTexture = groundTexture;
   }
 
@@ -211,6 +237,18 @@ export class AssetCache {
       }),
     );
 
+    const caveSurfaceEntries = await Promise.all(
+      (Object.keys(CAVE_SURFACE_FILES) as CaveSurfaceKey[]).map(async (key) => {
+        const tex = await platform.loadTexture(CAVE_SURFACE_FILES[key], true);
+        tex.colorSpace = SRGBColorSpace;
+        tex.wrapS = RepeatWrapping;
+        tex.wrapT = RepeatWrapping;
+        tex.anisotropy = 4;
+        tex.needsUpdate = true;
+        return [key, tex] as const;
+      }),
+    );
+
     const groundTexture = await platform.loadTexture(
       "assets/textures/environment/tex-island-ground.png",
       true,
@@ -221,6 +259,7 @@ export class AssetCache {
       new Map(modelEntries),
       new Map<UiImageKey, UiImageSource>([...imageEntries, ...optionalEntries]),
       new Map(caveDecalEntries),
+      new Map(caveSurfaceEntries),
       groundTexture,
     );
   }
@@ -229,6 +268,14 @@ export class AssetCache {
     const tex = this.caveDecals.get(key);
     if (tex === undefined) {
       throw new Error(`Missing preloaded cave decal '${key}'.`);
+    }
+    return tex;
+  }
+
+  public getCaveSurface(key: CaveSurfaceKey): Texture {
+    const tex = this.caveSurfaces.get(key);
+    if (tex === undefined) {
+      throw new Error(`Missing preloaded cave surface texture '${key}'.`);
     }
     return tex;
   }

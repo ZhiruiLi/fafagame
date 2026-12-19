@@ -26,7 +26,13 @@ import {
   type SimWorld,
 } from "../sim/index.js";
 import type { AreaSceneAdapter } from "./area-director.js";
-import type { AssetCache } from "./asset-cache.js";
+import type { AssetCache, CaveSurfaceKey } from "./asset-cache.js";
+import {
+  buildCaveEnvironmentProps,
+  buildEmberCrackPad,
+  buildRoundedCaveWallGeometry,
+  buildWallFootShadows,
+} from "./cave-clay-geometry.js";
 import {
   buildCaveOreMesh,
   buildCaveRelicMesh,
@@ -40,6 +46,7 @@ import {
   buildWallPatcherMesh,
 } from "./cave-meshes.js";
 import type { BoxCollider2D } from "./collision.js";
+import { createCaveClayMaterial } from "./shaders.js";
 
 export const CAVE_ORIGIN = new Vector3(-80, 0, 40);
 export const CAVE_SKIRT_SIZE = 24;
@@ -109,41 +116,53 @@ export function createCaveOuterSkirtMaterial(
 interface CaveTheme {
   readonly voidColor: string;
   readonly skirtColor: string;
-  readonly floorA: string;
-  readonly floorB: string;
-  readonly wallColor: string;
+  readonly floorFallback: string;
+  readonly wallFallback: string;
   readonly sealColor: string;
   readonly entryLightColor: string;
   readonly entryLightIntensity: number;
+  readonly entryLightDistance: number;
+  readonly floorKeys: readonly [CaveSurfaceKey, CaveSurfaceKey, CaveSurfaceKey];
+  readonly wallSideKey: CaveSurfaceKey;
+  readonly wallTopKey: CaveSurfaceKey;
 }
 
+export const CAVE_LAYER1_VOID_COLOR = "#1D1716";
+export const CAVE_LAYER1_SKIRT_COLOR = "#4B2A1A";
+
 const CAVE_LAYER1_THEME: CaveTheme = {
-  voidColor: "#1A1D23",
-  skirtColor: "#322A2B",
-  floorA: "#6F5648",
-  floorB: "#7C6153",
-  wallColor: "#8E6A5C",
-  sealColor: "#5E463F",
-  entryLightColor: "#DCE8F2",
-  entryLightIntensity: 1.1,
+  voidColor: CAVE_LAYER1_VOID_COLOR,
+  skirtColor: CAVE_LAYER1_SKIRT_COLOR,
+  floorFallback: "#A07A64",
+  wallFallback: "#926F5D",
+  sealColor: "#604A42",
+  entryLightColor: "#EADFD0",
+  entryLightIntensity: 0.95,
+  entryLightDistance: 4.8,
+  floorKeys: ["l1Floor1", "l1Floor2", "l1Floor3"],
+  wallSideKey: "l1WallSide",
+  wallTopKey: "l1WallTop",
 };
 
-export const CAVE_LAYER2_VOID_COLOR = "#120604";
-export const CAVE_LAYER2_SKIRT_COLOR = "#1C0905";
+export const CAVE_LAYER2_VOID_COLOR = "#160B08";
+export const CAVE_LAYER2_SKIRT_COLOR = "#280D06";
 
 const CAVE_LAYER2_THEME: CaveTheme = {
   voidColor: CAVE_LAYER2_VOID_COLOR,
   skirtColor: CAVE_LAYER2_SKIRT_COLOR,
-  floorA: "#5E453B",
-  floorB: "#6E5144",
-  wallColor: "#7A5243",
-  sealColor: "#51362D",
-  entryLightColor: "#D9C4AF",
-  entryLightIntensity: 0.75,
+  floorFallback: "#8C5E4A",
+  wallFallback: "#7F5443",
+  sealColor: "#523830",
+  entryLightColor: "#E2C5A8",
+  entryLightIntensity: 0.78,
+  entryLightDistance: 4.5,
+  floorKeys: ["l2Floor1", "l2Floor2", "l2Floor3"],
+  wallSideKey: "l2WallSide",
+  wallTopKey: "l2WallTop",
 };
 
-const GHOST_WALL_FLOOR_AVG = new Color("#765C4E");
-const LAYER2_SMOOTHED_WALL = new Color("#87604F");
+const GHOST_WALL_FLOOR_TINT = new Color("#F7EFE6");
+const LAYER2_SMOOTHED_TINT = new Color("#FFF2E2");
 
 interface MonsterRenderEntry {
   readonly node: Group;
@@ -376,16 +395,19 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
     // Sync wall_patcher smoothed walls on cave_2
     if (this.layer.id === "cave_2") {
       const smoothedSet = new Set(state.smoothedWalls.map((w) => cellKey(w.x, w.y)));
-      const baseColor = new Color(this.theme.wallColor);
-      const smoothColor = baseColor.clone().lerp(LAYER2_SMOOTHED_WALL, 0.25);
+      const baseColor = new Color("#FFFFFF");
+      const smoothColor = baseColor.clone().lerp(LAYER2_SMOOTHED_TINT, 0.25);
       for (const [k, wallMesh] of this.wallMeshes) {
-        if (wallMesh.material instanceof MeshStandardMaterial) {
-          if (smoothedSet.has(k)) {
-            wallMesh.material.color.copy(smoothColor);
-            wallMesh.material.roughness = 0.8;
-          } else {
-            wallMesh.material.color.copy(baseColor);
-            wallMesh.material.roughness = 0.91;
+        const mats = Array.isArray(wallMesh.material) ? wallMesh.material : [wallMesh.material];
+        for (const mat of mats) {
+          if (mat instanceof MeshStandardMaterial) {
+            if (smoothedSet.has(k)) {
+              mat.color.copy(smoothColor);
+              mat.roughness = 0.78;
+            } else {
+              mat.color.copy(baseColor);
+              mat.roughness = 0.92;
+            }
           }
         }
       }
@@ -476,7 +498,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       return;
     }
 
-    const baseIntensity = this.layer.id === "cave_2" ? 0.82 : 0.35;
+    const baseIntensity = this.layer.id === "cave_2" ? 0.92 : 0.48;
     this.accentLights.forEach((light, index) => {
       light.intensity =
         baseIntensity * (1 + 0.08 * Math.sin((nowSec * Math.PI * 2) / (5.5 + index * 0.6)));
@@ -511,7 +533,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       }
       const b = this.ghostWallBlend;
       for (const floorEntry of this.ghostFloors) {
-        floorEntry.material.color.copy(floorEntry.baseColor).lerp(GHOST_WALL_FLOOR_AVG, 0.7 * b);
+        floorEntry.material.color.copy(floorEntry.baseColor).lerp(GHOST_WALL_FLOOR_TINT, 0.35 * b);
       }
       for (const fp of this.ghostFingerprints) {
         fp.faintMat.opacity = 1 - b;
@@ -817,66 +839,116 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
     outerRockShroud.renderOrder = 2;
     this.root.add(outerRockShroud);
 
-    const floorMatA = new MeshStandardMaterial({
-      color: this.theme.floorA,
-      roughness: 0.94,
-      metalness: 0,
-    });
-    const floorMatB = new MeshStandardMaterial({
-      color: this.theme.floorB,
+    const floorMats = this.theme.floorKeys.map((key) =>
+      createCaveClayMaterial({
+        ...(this.assets !== null
+          ? { map: this.assets.getCaveSurface(key), color: "#FFFFFF" }
+          : { color: this.theme.floorFallback }),
+        roughness: 0.94,
+        metalness: 0,
+      }),
+    );
+    const wallSideMat = createCaveClayMaterial({
+      ...(this.assets !== null
+        ? { map: this.assets.getCaveSurface(this.theme.wallSideKey), color: "#FFFFFF" }
+        : { color: this.theme.wallFallback }),
       roughness: 0.92,
       metalness: 0,
     });
-    const wallMat = new MeshStandardMaterial({
-      color: this.theme.wallColor,
-      roughness: 0.91,
+    const wallTopMat = createCaveClayMaterial({
+      ...(this.assets !== null
+        ? { map: this.assets.getCaveSurface(this.theme.wallTopKey), color: "#FFFFFF" }
+        : { color: this.theme.wallFallback }),
+      roughness: 0.93,
       metalness: 0,
     });
-    const sealMat = new MeshStandardMaterial({
+    const sealMat = createCaveClayMaterial({
       color: this.theme.sealColor,
       roughness: 0.95,
       metalness: 0,
     });
-    const tileGeo = new BoxGeometry(0.96, 0.08, 0.96);
-    const wallGeo = new BoxGeometry(1.0, 1.35, 1.0);
+    // Seamless 1.0 x 0.08 x 1.0 floor tiles (zero black gaps, no checkerboard, no rotation)
+    const tileGeo = new BoxGeometry(1.0, 0.08, 1.0);
+    const sealGeo = new BoxGeometry(1.0, 1.35, 1.0);
 
     const ghostFloorKeys = new Set<string>();
+    const fingerprintWallKeys = new Set<string>();
     if (this.layer.id === "cave_1") {
       for (const c of GHOST_WALL_LOOP) ghostFloorKeys.add(cellKey(c.x, c.y));
       for (const c of GHOST_WALL_EXIT_CELLS) ghostFloorKeys.add(cellKey(c.x, c.y));
+      for (const spot of GHOST_FINGERPRINT_SPOTS) {
+        fingerprintWallKeys.add(cellKey(Math.floor(spot.x), Math.floor(spot.z)));
+      }
     }
+
+    const isWallLike = (cx: number, cy: number): boolean => {
+      if (cx < 0 || cy < 0 || cx >= this.layer.width || cy >= this.layer.height) {
+        return true;
+      }
+      return caveTileAt(this.layer, { x: cx, y: cy }) === "Wall";
+    };
 
     for (let y = 0; y < this.layer.height; y += 1) {
       for (let x = 0; x < this.layer.width; x += 1) {
         const kind = caveTileAt(this.layer, { x, y });
         const key = cellKey(x, y);
-        const isA = (x + y) % 2 === 0;
-        let floorMat: MeshStandardMaterial;
-        if (ghostFloorKeys.has(key)) {
-          floorMat = (isA ? floorMatA : floorMatB).clone();
-          this.ghostFloors.push({
-            material: floorMat,
-            baseColor: new Color(isA ? this.theme.floorA : this.theme.floorB),
-          });
-        } else {
-          floorMat = isA ? floorMatA : floorMatB;
+        // Deterministic variant assignment (hash % 3, strictly NO 90-degree rotation)
+        const h = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+        const baseFloorMat = floorMats[h % 3] ?? floorMats[0];
+        if (baseFloorMat !== undefined) {
+          let floorMat: MeshStandardMaterial;
+          if (ghostFloorKeys.has(key)) {
+            floorMat = baseFloorMat.clone();
+            this.ghostFloors.push({
+              material: floorMat,
+              baseColor: new Color("#FFFFFF"),
+            });
+          } else {
+            floorMat = baseFloorMat;
+          }
+          const floor = new Mesh(tileGeo, floorMat);
+          floor.position.set(x + 0.5, -0.04, y + 0.5);
+          floor.receiveShadow = true;
+          this.root.add(floor);
         }
-        const floor = new Mesh(tileGeo, floorMat);
-        floor.position.set(x + 0.5, -0.04, y + 0.5);
-        this.root.add(floor);
 
         if (kind === "Wall") {
+          const isPerimeter =
+            x === 0 || y === 0 || x === this.layer.width - 1 || y === this.layer.height - 1;
+          const keepFlatTop = isPerimeter || fingerprintWallKeys.has(key);
+          const wallGeo = buildRoundedCaveWallGeometry(
+            {
+              north: isWallLike(x, y - 1),
+              south: isWallLike(x, y + 1),
+              west: isWallLike(x - 1, y),
+              east: isWallLike(x + 1, y),
+            },
+            keepFlatTop
+              ? undefined
+              : (lx, lz) => {
+                  const wx = x + 0.5 + lx;
+                  const wz = y + 0.5 + lz;
+                  return Math.sin(wx * 1.15) * Math.cos(wz * 1.15) * 0.01;
+                },
+          );
           // On cave_2, give east-expansion interior walls individual materials so wall_patcher can smooth them
-          const mat = this.layer.id === "cave_2" && x >= 15 ? wallMat.clone() : wallMat;
-          const wall = new Mesh(wallGeo, mat);
-          wall.position.set(x + 0.5, 0.675, y + 0.5);
+          const wallMaterials =
+            this.layer.id === "cave_2" && x >= 15
+              ? [wallSideMat.clone(), wallTopMat.clone()]
+              : [wallSideMat, wallTopMat];
+          const wall = new Mesh(wallGeo, wallMaterials);
+          wall.position.set(x + 0.5, 0, y + 0.5);
+          wall.castShadow = true;
+          wall.receiveShadow = true;
           this.root.add(wall);
           if (this.layer.id === "cave_2" && x >= 15) {
             this.wallMeshes.set(key, wall);
           }
         } else if (kind === "DeepSeal" && this.layer.id !== "cave_1") {
-          const seal = new Mesh(wallGeo, sealMat);
-          seal.position.set(x + 0.5, 0.65, y + 0.5);
+          const seal = new Mesh(sealGeo, sealMat);
+          seal.position.set(x + 0.5, 0.675, y + 0.5);
+          seal.castShadow = true;
+          seal.receiveShadow = true;
           this.root.add(seal);
         } else if (kind === "Ladder") {
           this.buildInnerLadder(x + 0.5, y + 0.5);
@@ -884,11 +956,14 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       }
     }
 
+    this.root.add(buildWallFootShadows(this.layer));
+    this.root.add(buildCaveEnvironmentProps(this.layer, this.paintedDoors));
+
     // Light spilling down the entrance ladder
     const entryLight = new PointLight(
       this.theme.entryLightColor,
       this.theme.entryLightIntensity,
-      4.5,
+      this.theme.entryLightDistance,
       1.8,
     );
     entryLight.position.set(this.layer.ladderCell.x + 0.5, 2.0, this.layer.ladderCell.y + 0.5);
@@ -905,20 +980,12 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
         { x: 21.5, y: 4.5 },
         { x: 19.5, y: 8.5 },
       ];
-      const emberMat = new MeshStandardMaterial({
-        color: "#B85D32",
-        emissive: "#E88C4F",
-        emissiveIntensity: 0.35,
-        roughness: 0.78,
-        metalness: 0,
-      });
       for (const spot of emberSpots) {
-        const vent = new Mesh(new SphereGeometry(0.11, 10, 8), emberMat);
-        vent.scale.set(1.2, 0.35, 1.2);
-        vent.position.set(spot.x + 0.25, 0.04, spot.y + 0.25);
-        this.root.add(vent);
+        const pad = buildEmberCrackPad();
+        pad.position.set(spot.x + 0.25, 0, spot.y + 0.25);
+        this.root.add(pad);
 
-        const light = new PointLight("#E88C4F", 0.82, 5.8, 2.0);
+        const light = new PointLight("#E88C4F", 0.92, 6.0, 1.9);
         light.position.set(spot.x + 0.25, 0.55, spot.y + 0.25);
         this.root.add(light);
         this.accentLights.push(light);
@@ -936,7 +1003,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       { x: 22, y: 5 },
       { x: 19, y: 9 },
     ];
-    const capMat = new MeshStandardMaterial({
+    const capMat = createCaveClayMaterial({
       color: "#9FD3C7",
       emissive: "#9FD3C7",
       emissiveIntensity: 0.3,
@@ -949,7 +1016,7 @@ export class CaveAreaAdapter implements AreaSceneAdapter {
       cap.position.set(spot.x + 0.25, 0.08, spot.y + 0.25);
       this.root.add(cap);
 
-      const light = new PointLight("#9FD3C7", 0.35, 2.4, 2);
+      const light = new PointLight("#9FD3C7", 0.48, 3.4, 1.9);
       light.position.set(spot.x + 0.25, 0.35, spot.y + 0.25);
       this.root.add(light);
       this.accentLights.push(light);

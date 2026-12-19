@@ -21,6 +21,7 @@ export enum HudCue {
   Gold = 1,
   Day = 2,
   Hotbar = 3,
+  Hp = 4,
 }
 
 export interface HudCallbacks {
@@ -42,17 +43,26 @@ export class HudView {
   private fishKeyText = "";
 
   private displayStaminaRatio = 1;
+  private displayHpRatio = 1;
+  private trailHpRatio = 1;
+  private trailHoldUntil = 0;
+  private hpFlashUntil = 0;
+  private hpHitBorderUntil = 0;
+  private hpSlideProgress = 0;
+  private hpSlideEntering = false;
+  private lastDrawSec = 0;
   private statsReady = false;
   private seenStamina = 0;
+  private seenHp = 100;
   private seenGold = 0;
   private seenDay = 0;
   private seenSelected = -1;
   private seenSlots = "";
   private heldFlashUntil = 0;
 
-  private readonly cueUntil = [0, 0, 0, 0];
-  private readonly cueDeny = [false, false, false, false];
-  private readonly cueGain = [false, false, false, false];
+  private readonly cueUntil = [0, 0, 0, 0, 0];
+  private readonly cueDeny = [false, false, false, false, false];
+  private readonly cueGain = [false, false, false, false, false];
 
   constructor(callbacks: HudCallbacks) {
     this.callbacks = callbacks;
@@ -102,8 +112,28 @@ export class HudView {
 
     this.noticeStats(world, nowSec);
 
+    const dt = this.lastDrawSec > 0 ? Math.min(0.1, Math.max(0, nowSec - this.lastDrawSec)) : 0.016;
+    this.lastDrawSec = nowSec;
+
     const targetRatio = Math.min(1, Math.max(0, world.stamina / Math.max(1, world.staminaMax)));
     this.displayStaminaRatio += (targetRatio - this.displayStaminaRatio) * 0.28;
+
+    const targetHpRatio = Math.min(1, Math.max(0, world.hp / Math.max(1, world.maxHp)));
+    this.displayHpRatio += (targetHpRatio - this.displayHpRatio) * 0.35;
+    if (this.trailHpRatio < this.displayHpRatio) {
+      this.trailHpRatio = this.displayHpRatio;
+    } else if (nowSec >= this.trailHoldUntil && this.trailHpRatio > this.displayHpRatio) {
+      this.trailHpRatio = Math.max(this.displayHpRatio, this.trailHpRatio - dt / 0.45);
+    }
+
+    const inCave = world.areaKind === "cave";
+    if (inCave) {
+      this.hpSlideEntering = true;
+      this.hpSlideProgress = Math.min(1, this.hpSlideProgress + dt / 0.28);
+    } else {
+      this.hpSlideEntering = false;
+      this.hpSlideProgress = Math.max(0, this.hpSlideProgress - dt / 0.22);
+    }
 
     ctx.save();
     if (dimmedByOverlay) {
@@ -336,10 +366,17 @@ export class HudView {
 
     const staminaW = 86;
     const staminaH = 86;
+    const hpW = 86;
+    const hpH = 86;
     const dockGap = 10;
-    const totalW = hotbarW + dockGap + equipW + dockGap + staminaW;
+    const slideEase = this.hpSlideEntering
+      ? easeOutBack(this.hpSlideProgress)
+      : easeInCubic(this.hpSlideProgress);
+    const slideClamped = Math.min(1, Math.max(0, slideEase));
+    const baseTotalW = hotbarW + dockGap + equipW + dockGap + staminaW;
+    const totalW = baseTotalW + (dockGap + hpW) * slideClamped;
 
-    const startX = Math.round((logicalW - totalW) * 0.5);
+    const startX = Math.max(12, Math.round((logicalW - totalW) * 0.5));
     const bottomY = logicalH - 12;
     const trayY = bottomY - trayH;
 
@@ -586,6 +623,99 @@ export class HudView {
       },
     );
 
+    if (this.hpSlideProgress > 0.002) {
+      const slideOffsetX = this.hpSlideEntering ? (1 - slideEase) * 24 : (1 - slideClamped) * 20;
+      const rawHpX = staminaRect.x + staminaW + dockGap + slideOffsetX;
+      const hpRect: Rect = {
+        x: Math.min(logicalW - 12 - hpW, Math.round(rawHpX)),
+        y: bottomY - hpH,
+        width: hpW,
+        height: hpH,
+      };
+      const isLowHp = world.hp <= 25;
+      const hpRatio = world.hp / Math.max(1, world.maxHp);
+      const lowPulse = isLowHp ? 0.5 + 0.5 * Math.sin((nowSec * Math.PI * 2) / 1.4) : 0;
+
+      ctx.save();
+      ctx.globalAlpha *= Math.min(1, Math.max(0, this.hpSlideProgress));
+      this.withCue(
+        ctx,
+        HudCue.Hp,
+        nowSec,
+        false,
+        { x: hpRect.x + hpRect.width * 0.5, y: hpRect.y + hpRect.height * 0.5 },
+        () => {
+          const borderColor =
+            nowSec < this.hpHitBorderUntil
+              ? "#C94E3E"
+              : isLowHp
+                ? lerpHex("#C7AA84", "#DC6448", lowPulse)
+                : UI_COLORS.woodBorder;
+
+          drawCard(ctx, hpRect, {
+            bg: "rgba(252, 245, 227, 0.95)",
+            border: borderColor,
+            borderWidth: 2,
+            radius: 14,
+            shadow: true,
+          });
+
+          // Subtle warm-rose top highlight strip distinguishing HP card from stamina card
+          ctx.fillStyle = "rgba(217, 107, 88, 0.16)";
+          ctx.fillRect(hpRect.x + 10, hpRect.y + 4, hpRect.width - 20, 4);
+
+          const frameX = hpRect.x + 10;
+          const frameY = hpRect.y + 10;
+          const wellX = frameX + 4;
+          const wellY = frameY + 8;
+
+          ctx.fillStyle = UI_COLORS.woodDark;
+          ctx.fillRect(wellX, wellY, STAMINA_BAR_WIDTH, STAMINA_BAR_HEIGHT);
+
+          // Trailing chip bar
+          const trailH = STAMINA_BAR_HEIGHT * this.trailHpRatio;
+          if (trailH > 0.5) {
+            ctx.fillStyle = "#F7D9B4";
+            ctx.fillRect(wellX, wellY + STAMINA_BAR_HEIGHT - trailH, STAMINA_BAR_WIDTH, trailH);
+          }
+
+          // Main HP fill bar (>60% coral red, 26-60% amber-red, <=25% berry red)
+          const fillH = STAMINA_BAR_HEIGHT * this.displayHpRatio;
+          const fillColor = world.hp <= 25 ? "#C43D32" : hpRatio <= 0.6 ? "#E08443" : "#D95B48";
+          ctx.fillStyle = fillColor;
+          ctx.fillRect(wellX, wellY + STAMINA_BAR_HEIGHT - fillH, STAMINA_BAR_WIDTH, fillH);
+          if (hpRatio > 0.6 && fillH >= 3) {
+            ctx.fillStyle = "#F08772";
+            ctx.fillRect(wellX, wellY + STAMINA_BAR_HEIGHT - fillH, STAMINA_BAR_WIDTH, 2);
+          }
+
+          // Brief warm-white inner flash on hit
+          if (nowSec < this.hpFlashUntil) {
+            ctx.fillStyle = "rgba(255, 248, 236, 0.55)";
+            ctx.fillRect(wellX, wellY, STAMINA_BAR_WIDTH, STAMINA_BAR_HEIGHT);
+          }
+
+          const frameImg = assets.getImage("staminaFrame");
+          ctx.drawImage(frameImg, frameX, frameY, 22, 66);
+
+          const colCenterX = hpRect.x + 10 + 22 + 8 + 20;
+          const heartScale = isLowHp ? 1 + 0.08 * lowPulse : 1;
+          drawClayHeartIcon(ctx, colCenterX, hpRect.y + 24, heartScale);
+
+          ctx.font = uiFont(17, 700);
+          ctx.fillStyle = isLowHp ? "#C84738" : UI_COLORS.ink;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(world.hp.toString(), colCenterX, hpRect.y + 45);
+
+          ctx.font = uiFont(11, 600);
+          ctx.fillStyle = UI_COLORS.inkMuted;
+          ctx.fillText(`/${world.maxHp}`, colCenterX, hpRect.y + 62);
+        },
+      );
+      ctx.restore();
+    }
+
     return hotbarRect;
   }
 
@@ -675,6 +805,10 @@ export class HudView {
     const slots = slotSignature(world);
     if (!this.statsReady) {
       this.seenStamina = world.stamina;
+      this.seenHp = world.hp;
+      this.displayHpRatio = Math.min(1, Math.max(0, world.hp / Math.max(1, world.maxHp)));
+      this.trailHpRatio = this.displayHpRatio;
+      this.hpSlideProgress = world.areaKind === "cave" ? 1 : 0;
       this.seenGold = world.gold;
       this.seenDay = world.day;
       this.seenSelected = world.selectedSlot;
@@ -686,6 +820,15 @@ export class HudView {
 
     if (world.stamina !== this.seenStamina) {
       this.cue(HudCue.Stamina, false, world.stamina > this.seenStamina, nowSec);
+    }
+    if (world.hp !== this.seenHp) {
+      const lost = world.hp < this.seenHp;
+      this.cue(HudCue.Hp, lost, !lost, nowSec);
+      if (lost) {
+        this.trailHoldUntil = nowSec + 0.15;
+        this.hpFlashUntil = nowSec + 0.14;
+        this.hpHitBorderUntil = nowSec + 0.22;
+      }
     }
     if (world.gold !== this.seenGold) {
       this.cue(HudCue.Gold, false, world.gold > this.seenGold, nowSec);
@@ -701,6 +844,7 @@ export class HudView {
     }
 
     this.seenStamina = world.stamina;
+    this.seenHp = world.hp;
     this.seenGold = world.gold;
     this.seenDay = world.day;
     this.seenSelected = world.selectedSlot;
@@ -787,5 +931,62 @@ function drawSpeakerIcon(ctx: CanvasRenderingContext2D, rect: Rect, muted: boole
     ctx.arc(cx + 3, cy, 8.2, -0.72, 0.72);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+function easeOutBack(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  const c1 = 1.15;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+}
+
+function easeInCubic(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * x;
+}
+
+function lerpHex(hexA: string, hexB: string, t: number): string {
+  const k = Math.min(1, Math.max(0, t));
+  const a = Number.parseInt(hexA.slice(1), 16);
+  const b = Number.parseInt(hexB.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) * (1 - k) + ((b >> 16) & 255) * k);
+  const g = Math.round(((a >> 8) & 255) * (1 - k) + ((b >> 8) & 255) * k);
+  const bl = Math.round((a & 255) * (1 - k) + (b & 255) * k);
+  return `rgb(${String(r)}, ${String(g)}, ${String(bl)})`;
+}
+
+function drawClayHeartIcon(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  ctx.beginPath();
+  ctx.moveTo(0, 6.6);
+  ctx.bezierCurveTo(-1.2, 5.4, -7.8, 1.4, -7.8, -2.5);
+  ctx.bezierCurveTo(-7.8, -5.8, -5.1, -7.6, -2.5, -7.6);
+  ctx.bezierCurveTo(-1.0, -7.6, -0.2, -6.7, 0, -5.7);
+  ctx.bezierCurveTo(0.2, -6.7, 1.0, -7.6, 2.5, -7.6);
+  ctx.bezierCurveTo(5.1, -7.6, 7.8, -5.8, 7.8, -2.5);
+  ctx.bezierCurveTo(7.8, 1.4, 1.2, 5.4, 0, 6.6);
+  ctx.closePath();
+
+  ctx.fillStyle = "#D95B48";
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = "#3A2A28";
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  // Warm-white clay highlight dot on upper-left lobe
+  ctx.fillStyle = "#FFF2E2";
+  ctx.beginPath();
+  ctx.ellipse(-3.2, -3.5, 1.8, 1.1, -0.5, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
