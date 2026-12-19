@@ -36,6 +36,147 @@ export interface HudCallbacks {
 
 const STAMINA_BAR_HEIGHT = 50;
 const STAMINA_BAR_WIDTH = 14;
+const DEFAULT_BUMPER_SIZE = { width: 28, height: 20 } as const;
+
+export interface BottomDockLayoutInput {
+  readonly logicalW: number;
+  readonly logicalH: number;
+  readonly slotCount: number;
+  readonly activeDevice: ActiveInputDevice;
+  readonly hpSlideProgress: number;
+  readonly hpSlideEntering: boolean;
+  readonly lbSize?: { readonly width: number; readonly height: number };
+  readonly rbSize?: { readonly width: number; readonly height: number };
+}
+
+export interface BottomDockLayout {
+  readonly lbRect: Rect | null;
+  readonly hotbarRect: Rect;
+  readonly rbRect: Rect | null;
+  readonly equipRect: Rect;
+  readonly staminaRect: Rect;
+  readonly hpRect: Rect | null;
+  readonly totalWidth: number;
+  readonly dockGap: number;
+  readonly bumperGap: number;
+}
+
+export function computeBottomDockLayout(input: BottomDockLayoutInput): BottomDockLayout {
+  const {
+    logicalW,
+    logicalH,
+    slotCount,
+    activeDevice,
+    hpSlideProgress,
+    hpSlideEntering,
+    lbSize = DEFAULT_BUMPER_SIZE,
+    rbSize = DEFAULT_BUMPER_SIZE,
+  } = input;
+
+  const slotSize = 64;
+  const hotbarPad = 8;
+  const hotbarGap = 6;
+  const hotbarW = hotbarPad * 2 + slotCount * slotSize + Math.max(0, slotCount - 1) * hotbarGap;
+  const trayH = 80;
+
+  const equipPad = 8;
+  const equipGap = 8;
+  const equipW = equipPad * 2 + slotSize * 2 + equipGap;
+
+  const staminaW = 86;
+  const staminaH = 86;
+  const hpW = 86;
+  const hpH = 86;
+  const edgeMargin = 12;
+
+  const isGamepad = activeDevice === "gamepad";
+  const bumperSlotW = isGamepad ? Math.max(lbSize.width, rbSize.width) : 0;
+  let dockGap = 10;
+  let bumperGap = isGamepad ? 6 : 0;
+
+  const slideEase = hpSlideEntering ? easeOutBack(hpSlideProgress) : easeInCubic(hpSlideProgress);
+  const slideClamped = Math.min(1, Math.max(0, slideEase));
+
+  const calcTotalW = (dGap: number, bGap: number): number => {
+    const bumperSide = isGamepad ? bumperSlotW + bGap : 0;
+    const base = bumperSide + hotbarW + bumperSide + dGap + equipW + dGap + staminaW;
+    return base + (dGap + hpW) * slideClamped;
+  };
+
+  let totalWidth = calcTotalW(dockGap, bumperGap);
+  const maxInnerW = Math.max(0, logicalW - edgeMargin * 2);
+  if (totalWidth > maxInnerW) {
+    dockGap = 6;
+    if (isGamepad) {
+      bumperGap = 4;
+    }
+    totalWidth = calcTotalW(dockGap, bumperGap);
+  }
+
+  const startX = Math.max(edgeMargin, Math.round((logicalW - totalWidth) * 0.5));
+  const bottomY = logicalH - 12;
+  const trayY = bottomY - trayH;
+
+  const bumperSide = isGamepad ? bumperSlotW + bumperGap : 0;
+  const hotbarX = startX + bumperSide;
+  const hotbarRect: Rect = { x: hotbarX, y: trayY, width: hotbarW, height: trayH };
+
+  const lbRect: Rect | null = isGamepad
+    ? {
+        x: hotbarX - bumperGap - lbSize.width,
+        y: Math.round(trayY + (trayH - lbSize.height) * 0.5),
+        width: lbSize.width,
+        height: lbSize.height,
+      }
+    : null;
+
+  const rbRect: Rect | null = isGamepad
+    ? {
+        x: hotbarX + hotbarW + bumperGap,
+        y: Math.round(trayY + (trayH - rbSize.height) * 0.5),
+        width: rbSize.width,
+        height: rbSize.height,
+      }
+    : null;
+
+  const equipX = hotbarX + hotbarW + bumperSide + dockGap;
+  const equipRect: Rect = { x: equipX, y: trayY, width: equipW, height: trayH };
+
+  const staminaX = equipX + equipW + dockGap;
+  const staminaRect: Rect = {
+    x: staminaX,
+    y: bottomY - staminaH,
+    width: staminaW,
+    height: staminaH,
+  };
+
+  let hpRect: Rect | null = null;
+  if (hpSlideProgress > 0.002) {
+    const slideOffsetX = hpSlideEntering ? (1 - slideEase) * 24 : (1 - slideClamped) * 20;
+    const minHpX = staminaX + staminaW + dockGap;
+    const rawHpX = Math.round(minHpX + slideOffsetX);
+    const maxHpX = logicalW - edgeMargin - hpW;
+    const hpX = Math.max(minHpX, Math.min(maxHpX, rawHpX));
+    hpRect = {
+      x: hpX,
+      y: bottomY - hpH,
+      width: hpW,
+      height: hpH,
+    };
+  }
+
+  return {
+    lbRect,
+    hotbarRect,
+    rbRect,
+    equipRect,
+    staminaRect,
+    hpRect,
+    totalWidth,
+    dockGap,
+    bumperGap,
+  };
+}
 
 export class HudView {
   private readonly callbacks: HudCallbacks;
@@ -375,30 +516,23 @@ export class HudView {
     const slotSize = 64;
     const hotbarPad = 8;
     const hotbarGap = 6;
-    const hotbarW = hotbarPad * 2 + slotCount * slotSize + Math.max(0, slotCount - 1) * hotbarGap;
-    const trayH = 80;
-
     const equipPad = 8;
     const equipGap = 8;
-    const equipW = equipPad * 2 + slotSize * 2 + equipGap;
 
-    const staminaW = 86;
-    const staminaH = 86;
-    const hpW = 86;
-    const hpH = 86;
-    const dockGap = 10;
-    const slideEase = this.hpSlideEntering
-      ? easeOutBack(this.hpSlideProgress)
-      : easeInCubic(this.hpSlideProgress);
-    const slideClamped = Math.min(1, Math.max(0, slideEase));
-    const baseTotalW = hotbarW + dockGap + equipW + dockGap + staminaW;
-    const totalW = baseTotalW + (dockGap + hpW) * slideClamped;
+    const lbSize = activeDevice === "gamepad" ? measureKeycapWidth(ctx, "LB", 11) : undefined;
+    const rbSize = activeDevice === "gamepad" ? measureKeycapWidth(ctx, "RB", 11) : undefined;
+    const layout = computeBottomDockLayout({
+      logicalW,
+      logicalH,
+      slotCount,
+      activeDevice,
+      hpSlideProgress: this.hpSlideProgress,
+      hpSlideEntering: this.hpSlideEntering,
+      ...(lbSize !== undefined ? { lbSize } : {}),
+      ...(rbSize !== undefined ? { rbSize } : {}),
+    });
 
-    const startX = Math.max(12, Math.round((logicalW - totalW) * 0.5));
-    const bottomY = logicalH - 12;
-    const trayY = bottomY - trayH;
-
-    const hotbarRect: Rect = { x: startX, y: trayY, width: hotbarW, height: trayH };
+    const { hotbarRect, equipRect, staminaRect, lbRect, rbRect, hpRect } = layout;
     const hoverState = { matched: false };
 
     this.withCue(
@@ -461,35 +595,13 @@ export class HudView {
           }
         }
 
-        if (activeDevice === "gamepad") {
-          const lbSize = measureKeycapWidth(ctx, "LB", 11);
-          const rbSize = measureKeycapWidth(ctx, "RB", 11);
-          drawKeycap(
-            ctx,
-            "LB",
-            hotbarRect.x - lbSize.width - 6,
-            hotbarRect.y + (hotbarRect.height - lbSize.height) * 0.5,
-            true,
-            11,
-          );
-          drawKeycap(
-            ctx,
-            "RB",
-            hotbarRect.x + hotbarRect.width + 6,
-            hotbarRect.y + (hotbarRect.height - rbSize.height) * 0.5,
-            true,
-            11,
-          );
+        if (activeDevice === "gamepad" && lbRect !== null && rbRect !== null) {
+          drawKeycap(ctx, "LB", lbRect.x, lbRect.y, true, 11);
+          drawKeycap(ctx, "RB", rbRect.x, rbRect.y, true, 11);
         }
       },
     );
 
-    const equipRect: Rect = {
-      x: startX + hotbarW + dockGap,
-      y: trayY,
-      width: equipW,
-      height: trayH,
-    };
     drawCard(ctx, equipRect, {
       bg: "rgba(71, 51, 41, 0.92)",
       border: "#7A5C49",
@@ -605,13 +717,6 @@ export class HudView {
       tooltip.clearIfOwner("hud");
     }
 
-    const staminaRect: Rect = {
-      x: equipRect.x + equipW + dockGap,
-      y: bottomY - staminaH,
-      width: staminaW,
-      height: staminaH,
-    };
-
     this.withCue(
       ctx,
       HudCue.Stamina,
@@ -663,15 +768,7 @@ export class HudView {
       },
     );
 
-    if (this.hpSlideProgress > 0.002) {
-      const slideOffsetX = this.hpSlideEntering ? (1 - slideEase) * 24 : (1 - slideClamped) * 20;
-      const rawHpX = staminaRect.x + staminaW + dockGap + slideOffsetX;
-      const hpRect: Rect = {
-        x: Math.min(logicalW - 12 - hpW, Math.round(rawHpX)),
-        y: bottomY - hpH,
-        width: hpW,
-        height: hpH,
-      };
+    if (hpRect !== null) {
       const isLowHp = world.hp <= 25;
       const hpRatio = world.hp / Math.max(1, world.maxHp);
       const lowPulse = isLowHp ? 0.5 + 0.5 * Math.sin((nowSec * Math.PI * 2) / 1.4) : 0;

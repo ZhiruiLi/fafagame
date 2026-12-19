@@ -38,7 +38,9 @@ import {
   LayoutCursorController,
 } from "../src/view/layout-cursor.js";
 import { resolveTargetCell } from "../src/view/target-resolver.js";
+import { computeBottomDockLayout } from "../src/view/ui/hud-view.js";
 import { ModalKind, ModalLayer } from "../src/view/ui/modal-layer.js";
+import type { Rect } from "../src/view/ui/ui-theme.js";
 import { UI_FOCUS_ARR_MS, UI_FOCUS_DAS_MS, UiFocusController } from "../src/view/ui/ui-focus.js";
 import { WelcomeScreen } from "../src/view/ui/welcome-screen.js";
 import { createOpenedWorld } from "./helpers.js";
@@ -591,5 +593,88 @@ describe("Gamepad semantic mapping, radial deadzone, device debounce, UI focus &
       // Shop stays closed on cancel (openShopAfterDialogue forced false in InteractionRouter.onDialogueCancelled)
       expect(modals.active).toBe(ModalKind.None);
     }
+  });
+
+  it("keeps bottom HUD dock (LB, hotbar, RB, equip, stamina, cave HP) symmetric, non-overlapping, and in-bounds at 1280x720 and 960x640", () => {
+    const rectsOverlap = (a: Rect, b: Rect): boolean =>
+      a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+    const assertValidDock = (
+      logicalW: number,
+      logicalH: number,
+      inCave: boolean,
+      activeDevice: "kbm" | "gamepad",
+    ): void => {
+      const layout = computeBottomDockLayout({
+        logicalW,
+        logicalH,
+        slotCount: 6,
+        activeDevice,
+        hpSlideProgress: inCave ? 1 : 0,
+        hpSlideEntering: inCave,
+        lbSize: { width: 28, height: 20 },
+        rbSize: { width: 28, height: 20 },
+      });
+
+      const rects: Rect[] = [];
+      if (activeDevice === "gamepad") {
+        expect(layout.lbRect).not.toBeNull();
+        expect(layout.rbRect).not.toBeNull();
+        if (layout.lbRect !== null && layout.rbRect !== null) {
+          // Symmetric spacing between LB <-> hotbar <-> RB
+          const leftGap = layout.hotbarRect.x - (layout.lbRect.x + layout.lbRect.width);
+          const rightGap = layout.rbRect.x - (layout.hotbarRect.x + layout.hotbarRect.width);
+          expect(leftGap).toBe(rightGap);
+          expect(leftGap).toBeGreaterThan(0);
+          // RB must sit strictly left of equipRect with a clear gap
+          expect(layout.rbRect.x + layout.rbRect.width).toBeLessThan(layout.equipRect.x);
+          rects.push(layout.lbRect, layout.hotbarRect, layout.rbRect);
+        }
+      } else {
+        expect(layout.lbRect).toBeNull();
+        expect(layout.rbRect).toBeNull();
+        rects.push(layout.hotbarRect);
+      }
+
+      rects.push(layout.equipRect, layout.staminaRect);
+      if (inCave) {
+        expect(layout.hpRect).not.toBeNull();
+        if (layout.hpRect !== null) {
+          rects.push(layout.hpRect);
+        }
+      } else {
+        expect(layout.hpRect).toBeNull();
+      }
+
+      // Every rect strictly inside [0, logicalW] x [0, logicalH]
+      for (const r of rects) {
+        expect(r.x).toBeGreaterThanOrEqual(0);
+        expect(r.y).toBeGreaterThanOrEqual(0);
+        expect(r.x + r.width).toBeLessThanOrEqual(logicalW);
+        expect(r.y + r.height).toBeLessThanOrEqual(logicalH);
+      }
+
+      // Pairwise strictly non-overlapping and monotonically ordered left-to-right
+      for (let i = 0; i < rects.length; i += 1) {
+        const a = rects[i];
+        if (a === undefined) continue;
+        for (let j = i + 1; j < rects.length; j += 1) {
+          const b = rects[j];
+          if (b === undefined) continue;
+          expect(rectsOverlap(a, b)).toBe(false);
+          expect(a.x + a.width).toBeLessThan(b.x);
+        }
+      }
+    };
+
+    // Gamepad mode: 1280x720 and 960x640, surface and cave (with HP card)
+    assertValidDock(1280, 720, false, "gamepad");
+    assertValidDock(1280, 720, true, "gamepad");
+    assertValidDock(960, 640, false, "gamepad");
+    assertValidDock(960, 640, true, "gamepad");
+
+    // KBM mode: layout unchanged, non-overlapping and in-bounds
+    assertValidDock(1280, 720, true, "kbm");
+    assertValidDock(960, 640, true, "kbm");
   });
 });
