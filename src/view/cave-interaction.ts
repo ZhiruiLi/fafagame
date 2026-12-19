@@ -137,34 +137,8 @@ export function pickCaveKeyboardTarget(
   mouseCell: Cell | null,
 ): CaveActionTarget | null {
   if (mouseCell !== null) {
-    const mouseTarget = describeCaveCellAction(world, playerCell, mouseCell);
-    if (mouseTarget?.actionable === true) {
-      return mouseTarget;
-    }
+    return describeCaveCellAction(world, playerCell, mouseCell);
   }
-
   const faced = caveFacingCell(playerCell, yaw);
-  const facedTarget = describeCaveCellAction(world, playerCell, faced);
-  if (facedTarget?.actionable === true) {
-    return facedTarget;
-  }
-
-  const selfTarget = describeCaveCellAction(world, playerCell, playerCell);
-  if (selfTarget?.actionable === true) {
-    return selfTarget;
-  }
-
-  const neighbors: readonly Cell[] = [
-    { x: playerCell.x, y: playerCell.y - 1 },
-    { x: playerCell.x, y: playerCell.y + 1 },
-    { x: playerCell.x - 1, y: playerCell.y },
-    { x: playerCell.x + 1, y: playerCell.y },
-  ];
-  for (const neighbor of neighbors) {
-    const candidate = describeCaveCellAction(world, playerCell, neighbor);
-    if (candidate?.actionable === true) {
-      return candidate;
-    }
-  }
-  return facedTarget;
+  return describeCaveCellAction(world, playerCell, faced);
 }

@@ -255,24 +255,24 @@ export class AreaDirector implements InteriorRoomHost {
   public movePlayer(
     world: SimWorld,
     playerNode: Object3D,
-    pressedKeys: ReadonlySet<string>,
+    moveVec: { readonly x: number; readonly y: number },
     deltaSec: number,
-    onMoveInput?: () => void,
+    turnOnly = false,
   ): boolean {
-    let ix = 0;
-    let iz = 0;
-    if (pressedKeys.has("KeyW") || pressedKeys.has("ArrowUp")) iz -= 1;
-    if (pressedKeys.has("KeyS") || pressedKeys.has("ArrowDown")) iz += 1;
-    if (pressedKeys.has("KeyD") || pressedKeys.has("ArrowRight")) ix += 1;
-    if (pressedKeys.has("KeyA") || pressedKeys.has("ArrowLeft")) ix -= 1;
-
-    if (ix === 0 && iz === 0) {
+    const ix = moveVec.x;
+    const iz = moveVec.y;
+    if (Math.abs(ix) < 0.0001 && Math.abs(iz) < 0.0001) {
       return false;
     }
 
     const len = Math.hypot(ix, iz);
-    const nx = ix / len;
-    const nz = iz / len;
+    const nx = len > 1 ? ix / len : ix;
+    const nz = len > 1 ? iz / len : iz;
+
+    playerNode.rotation.set(0, Math.atan2(nx, nz), 0);
+    if (turnOnly) {
+      return false;
+    }
 
     const colliders = this.activeColliders(world);
     const resolved = resolveCircleMove(
@@ -289,8 +289,6 @@ export class AreaDirector implements InteriorRoomHost {
 
     playerNode.position.x = resolved.x;
     playerNode.position.z = resolved.z;
-    playerNode.rotation.set(0, Math.atan2(nx, nz), 0);
-    onMoveInput?.();
     return moved;
   }
 
@@ -315,6 +313,7 @@ export class AreaDirector implements InteriorRoomHost {
     layoutActive: boolean,
     pressedKeys: ReadonlySet<string>,
     deltaSec: number,
+    cursorTarget?: Vector3,
   ): void {
     const playerFocus = playerNode.position.clone().add(new Vector3(0, 0.55, 0));
     const location = world?.location ?? "outdoors";
@@ -339,6 +338,9 @@ export class AreaDirector implements InteriorRoomHost {
         adapter?.clampCameraFocus?.(target, camera.right, camera.top, CAMERA_PITCH_RAD);
       },
       indoorCenter,
+      cursorTarget,
+      viewHalfW: camera.right,
+      viewHalfH: camera.top,
     });
     this.applyCameraFocus(focus, camera);
   }

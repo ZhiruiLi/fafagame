@@ -1,5 +1,6 @@
 import type { FurniturePlane, SimWorld } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
+import { drawWarmFocusRing, type UiFocusController } from "./ui-focus.js";
 import { iconToImageKey, resolveItemIcon } from "./ui-icon.js";
 import type { HitRegionRegistry } from "./ui-layout.js";
 import { UI_COLORS, drawCard, drawPill, pointInRect, uiFont, type Rect } from "./ui-theme.js";
@@ -47,12 +48,14 @@ export function drawLoreModal(
     readonly logicalH: number;
     readonly pointerX: number;
     readonly pointerY: number;
+    readonly pointerMoved: boolean;
     readonly pressedRegionId: string | null;
+    readonly focus: UiFocusController;
     readonly onClose: () => void;
     readonly onTakeFurniture: (plane: FurniturePlane, x: number, y: number) => void;
   },
 ): void {
-  const { logicalW, logicalH, pointerX, pointerY, pressedRegionId } = options;
+  const { logicalW, logicalH, pointerX, pointerY, pointerMoved, pressedRegionId, focus } = options;
   const entry = world.text.lore[active.loreId];
   const title = entry?.title ?? active.loreId;
   const body = entry?.body ?? "";
@@ -103,21 +106,53 @@ export function drawLoreModal(
     height: btnH,
   };
 
+  let takeRect: Rect | null = null;
   if (active.placedRef !== undefined) {
     const ref = active.placedRef;
-    const takeRect: Rect = {
+    takeRect = {
       x: closeRect.x - 140 - 12,
       y: btnY,
       width: 140,
       height: btnH,
     };
+    const takeAction = (): void => {
+      options.onTakeFurniture(ref.plane, ref.x, ref.y);
+      options.onClose();
+    };
+    if (pointerMoved && pointInRect(pointerX, pointerY, takeRect)) {
+      focus.setFocus("lore-take");
+    }
+    focus.register({ id: "lore-take", rect: takeRect, onConfirm: takeAction });
+    hits.add({
+      id: "lore-take",
+      rect: takeRect,
+      cursor: "pointer",
+      onLeftClick: takeAction,
+    });
+  }
+
+  const closeHover = pointInRect(pointerX, pointerY, closeRect);
+  if (pointerMoved && closeHover) {
+    focus.setFocus("lore-close");
+  }
+  focus.register({ id: "lore-close", rect: closeRect, onConfirm: options.onClose });
+  hits.add({
+    id: "lore-close",
+    rect: closeRect,
+    cursor: "pointer",
+    onLeftClick: options.onClose,
+  });
+
+  const focusedId = focus.ensureValid("lore-close");
+
+  if (takeRect !== null) {
     const takeHover = pointInRect(pointerX, pointerY, takeRect);
     drawPill(
       ctx,
       takeRect,
       pressedRegionId === "lore-take"
         ? UI_COLORS.woodDark
-        : takeHover
+        : takeHover || focusedId === "lore-take"
           ? UI_COLORS.terracotta
           : UI_COLORS.paperWarm,
       UI_COLORS.woodBorder,
@@ -132,24 +167,17 @@ export function drawLoreModal(
       takeRect.x + takeRect.width / 2,
       takeRect.y + takeRect.height / 2,
     );
-    hits.add({
-      id: "lore-take",
-      rect: takeRect,
-      cursor: "pointer",
-      onLeftClick: () => {
-        options.onTakeFurniture(ref.plane, ref.x, ref.y);
-        options.onClose();
-      },
-    });
+    if (focusedId === "lore-take") {
+      drawWarmFocusRing(ctx, takeRect, 12, 3.5);
+    }
   }
 
-  const closeHover = pointInRect(pointerX, pointerY, closeRect);
   drawPill(
     ctx,
     closeRect,
     pressedRegionId === "lore-close"
       ? UI_COLORS.woodDark
-      : closeHover
+      : closeHover || focusedId === "lore-close"
         ? UI_COLORS.terracotta
         : UI_COLORS.paperWarm,
     UI_COLORS.woodBorder,
@@ -164,12 +192,7 @@ export function drawLoreModal(
     closeRect.x + closeRect.width / 2,
     closeRect.y + closeRect.height / 2,
   );
-  hits.add({
-    id: "lore-close",
-    rect: closeRect,
-    cursor: "pointer",
-    onLeftClick: () => {
-      options.onClose();
-    },
-  });
+  if (focusedId === "lore-close") {
+    drawWarmFocusRing(ctx, closeRect, 12, 3.5);
+  }
 }

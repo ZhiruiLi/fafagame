@@ -1,3 +1,4 @@
+import type { ActiveInputDevice } from "../../platform/platform-api.js";
 import { formatText, type SimWorld } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
 import { drawItemSlot } from "./item-slot-button.js";
@@ -35,12 +36,154 @@ export interface HudCallbacks {
 
 const STAMINA_BAR_HEIGHT = 50;
 const STAMINA_BAR_WIDTH = 14;
+const DEFAULT_BUMPER_SIZE = { width: 28, height: 20 } as const;
+
+export interface BottomDockLayoutInput {
+  readonly logicalW: number;
+  readonly logicalH: number;
+  readonly slotCount: number;
+  readonly activeDevice: ActiveInputDevice;
+  readonly hpSlideProgress: number;
+  readonly hpSlideEntering: boolean;
+  readonly lbSize?: { readonly width: number; readonly height: number };
+  readonly rbSize?: { readonly width: number; readonly height: number };
+}
+
+export interface BottomDockLayout {
+  readonly lbRect: Rect | null;
+  readonly hotbarRect: Rect;
+  readonly rbRect: Rect | null;
+  readonly equipRect: Rect;
+  readonly staminaRect: Rect;
+  readonly hpRect: Rect | null;
+  readonly totalWidth: number;
+  readonly dockGap: number;
+  readonly bumperGap: number;
+}
+
+export function computeBottomDockLayout(input: BottomDockLayoutInput): BottomDockLayout {
+  const {
+    logicalW,
+    logicalH,
+    slotCount,
+    activeDevice,
+    hpSlideProgress,
+    hpSlideEntering,
+    lbSize = DEFAULT_BUMPER_SIZE,
+    rbSize = DEFAULT_BUMPER_SIZE,
+  } = input;
+
+  const slotSize = 64;
+  const hotbarPad = 8;
+  const hotbarGap = 6;
+  const hotbarW = hotbarPad * 2 + slotCount * slotSize + Math.max(0, slotCount - 1) * hotbarGap;
+  const trayH = 80;
+
+  const equipPad = 8;
+  const equipGap = 8;
+  const equipW = equipPad * 2 + slotSize * 2 + equipGap;
+
+  const staminaW = 86;
+  const staminaH = 86;
+  const hpW = 86;
+  const hpH = 86;
+  const edgeMargin = 12;
+
+  const isGamepad = activeDevice === "gamepad";
+  const bumperSlotW = isGamepad ? Math.max(lbSize.width, rbSize.width) : 0;
+  let dockGap = 10;
+  let bumperGap = isGamepad ? 6 : 0;
+
+  const slideEase = hpSlideEntering ? easeOutBack(hpSlideProgress) : easeInCubic(hpSlideProgress);
+  const slideClamped = Math.min(1, Math.max(0, slideEase));
+
+  const calcTotalW = (dGap: number, bGap: number): number => {
+    const bumperSide = isGamepad ? bumperSlotW + bGap : 0;
+    const base = bumperSide + hotbarW + bumperSide + dGap + equipW + dGap + staminaW;
+    return base + (dGap + hpW) * slideClamped;
+  };
+
+  let totalWidth = calcTotalW(dockGap, bumperGap);
+  const maxInnerW = Math.max(0, logicalW - edgeMargin * 2);
+  if (totalWidth > maxInnerW) {
+    dockGap = 6;
+    if (isGamepad) {
+      bumperGap = 4;
+    }
+    totalWidth = calcTotalW(dockGap, bumperGap);
+  }
+
+  const startX = Math.max(edgeMargin, Math.round((logicalW - totalWidth) * 0.5));
+  const bottomY = logicalH - 12;
+  const trayY = bottomY - trayH;
+
+  const bumperSide = isGamepad ? bumperSlotW + bumperGap : 0;
+  const hotbarX = startX + bumperSide;
+  const hotbarRect: Rect = { x: hotbarX, y: trayY, width: hotbarW, height: trayH };
+
+  const lbRect: Rect | null = isGamepad
+    ? {
+        x: hotbarX - bumperGap - lbSize.width,
+        y: Math.round(trayY + (trayH - lbSize.height) * 0.5),
+        width: lbSize.width,
+        height: lbSize.height,
+      }
+    : null;
+
+  const rbRect: Rect | null = isGamepad
+    ? {
+        x: hotbarX + hotbarW + bumperGap,
+        y: Math.round(trayY + (trayH - rbSize.height) * 0.5),
+        width: rbSize.width,
+        height: rbSize.height,
+      }
+    : null;
+
+  const equipX = hotbarX + hotbarW + bumperSide + dockGap;
+  const equipRect: Rect = { x: equipX, y: trayY, width: equipW, height: trayH };
+
+  const staminaX = equipX + equipW + dockGap;
+  const staminaRect: Rect = {
+    x: staminaX,
+    y: bottomY - staminaH,
+    width: staminaW,
+    height: staminaH,
+  };
+
+  let hpRect: Rect | null = null;
+  if (hpSlideProgress > 0.002) {
+    const slideOffsetX = hpSlideEntering ? (1 - slideEase) * 24 : (1 - slideClamped) * 20;
+    const minHpX = staminaX + staminaW + dockGap;
+    const rawHpX = Math.round(minHpX + slideOffsetX);
+    const maxHpX = logicalW - edgeMargin - hpW;
+    const hpX = Math.max(minHpX, Math.min(maxHpX, rawHpX));
+    hpRect = {
+      x: hpX,
+      y: bottomY - hpH,
+      width: hpW,
+      height: hpH,
+    };
+  }
+
+  return {
+    lbRect,
+    hotbarRect,
+    rbRect,
+    equipRect,
+    staminaRect,
+    hpRect,
+    totalWidth,
+    dockGap,
+    bumperGap,
+  };
+}
 
 export class HudView {
   private readonly callbacks: HudCallbacks;
   private fishMessage: string | null = null;
   private fishUrgent = false;
   private fishKeyText = "";
+  private fishCancelKeyText = "";
 
   private displayStaminaRatio = 1;
   private displayHpRatio = 1;
@@ -68,10 +211,16 @@ export class HudView {
     this.callbacks = callbacks;
   }
 
-  public setFishBanner(message: string | null, urgent: boolean, keyText: string): void {
+  public setFishBanner(
+    message: string | null,
+    urgent: boolean,
+    keyText: string,
+    cancelKeyText = "",
+  ): void {
     this.fishMessage = message;
     this.fishUrgent = urgent;
     this.fishKeyText = keyText;
+    this.fishCancelKeyText = cancelKeyText;
   }
 
   public cue(kind: HudCue, denied: boolean, gain = false, nowSec = 0): void {
@@ -91,6 +240,8 @@ export class HudView {
     options: {
       readonly dimmedByOverlay: boolean;
       readonly hideHotbar: boolean;
+      readonly layoutActive?: boolean;
+      readonly activeDevice?: ActiveInputDevice;
       readonly logicalW: number;
       readonly logicalH: number;
       readonly pointerX: number;
@@ -102,6 +253,8 @@ export class HudView {
     const {
       dimmedByOverlay,
       hideHotbar,
+      layoutActive = false,
+      activeDevice = "kbm",
       logicalW,
       logicalH,
       pointerX,
@@ -155,7 +308,7 @@ export class HudView {
     );
 
     let hotbarRect: Rect | null = null;
-    if (!hideHotbar) {
+    if (!hideHotbar && !layoutActive) {
       hotbarRect = this.drawBottomDock(
         ctx,
         assets,
@@ -169,15 +322,20 @@ export class HudView {
         pointerY,
         pressedRegionId,
         dimmedByOverlay,
+        activeDevice,
         nowSec,
       );
     }
 
-    if (!hideHotbar && !dimmedByOverlay && hotbarRect !== null) {
+    if (!hideHotbar && !dimmedByOverlay && !layoutActive && hotbarRect !== null) {
       this.drawHeldBanner(ctx, world, hotbarRect, nowSec);
     }
 
-    if (dimmedByOverlay || hideHotbar) {
+    if (layoutActive && !dimmedByOverlay) {
+      this.drawLayoutHintBar(ctx, logicalW, logicalH, activeDevice);
+    }
+
+    if (dimmedByOverlay || hideHotbar || layoutActive) {
       tooltip.clearIfOwner("hud");
     }
 
@@ -351,36 +509,30 @@ export class HudView {
     pointerY: number,
     pressedRegionId: string | null,
     blocked: boolean,
+    activeDevice: ActiveInputDevice,
     nowSec: number,
   ): Rect {
     const slotCount = world.hotbarSlots;
     const slotSize = 64;
     const hotbarPad = 8;
     const hotbarGap = 6;
-    const hotbarW = hotbarPad * 2 + slotCount * slotSize + Math.max(0, slotCount - 1) * hotbarGap;
-    const trayH = 80;
-
     const equipPad = 8;
     const equipGap = 8;
-    const equipW = equipPad * 2 + slotSize * 2 + equipGap;
 
-    const staminaW = 86;
-    const staminaH = 86;
-    const hpW = 86;
-    const hpH = 86;
-    const dockGap = 10;
-    const slideEase = this.hpSlideEntering
-      ? easeOutBack(this.hpSlideProgress)
-      : easeInCubic(this.hpSlideProgress);
-    const slideClamped = Math.min(1, Math.max(0, slideEase));
-    const baseTotalW = hotbarW + dockGap + equipW + dockGap + staminaW;
-    const totalW = baseTotalW + (dockGap + hpW) * slideClamped;
+    const lbSize = activeDevice === "gamepad" ? measureKeycapWidth(ctx, "LB", 11) : undefined;
+    const rbSize = activeDevice === "gamepad" ? measureKeycapWidth(ctx, "RB", 11) : undefined;
+    const layout = computeBottomDockLayout({
+      logicalW,
+      logicalH,
+      slotCount,
+      activeDevice,
+      hpSlideProgress: this.hpSlideProgress,
+      hpSlideEntering: this.hpSlideEntering,
+      ...(lbSize !== undefined ? { lbSize } : {}),
+      ...(rbSize !== undefined ? { rbSize } : {}),
+    });
 
-    const startX = Math.max(12, Math.round((logicalW - totalW) * 0.5));
-    const bottomY = logicalH - 12;
-    const trayY = bottomY - trayH;
-
-    const hotbarRect: Rect = { x: startX, y: trayY, width: hotbarW, height: trayH };
+    const { hotbarRect, equipRect, staminaRect, lbRect, rbRect, hpRect } = layout;
     const hoverState = { matched: false };
 
     this.withCue(
@@ -412,7 +564,7 @@ export class HudView {
             def,
             count: stack?.count ?? 0,
             quality: stack?.quality,
-            keyHint: String(i + 1),
+            keyHint: activeDevice === "gamepad" ? "" : String(i + 1),
             selected: i === world.selectedSlot,
             hovered,
             pressed: pressedRegionId === id,
@@ -435,21 +587,21 @@ export class HudView {
           if (hovered && !hoverState.matched) {
             hoverState.matched = true;
             if (def !== null && stack !== null) {
+              tooltip.setPanelAnchor(null);
               tooltip.showItem("hud", world, def, stack.count, "", stack.quality ?? "normal");
             } else {
               tooltip.clearIfOwner("hud");
             }
           }
         }
+
+        if (activeDevice === "gamepad" && lbRect !== null && rbRect !== null) {
+          drawKeycap(ctx, "LB", lbRect.x, lbRect.y, true, 11);
+          drawKeycap(ctx, "RB", rbRect.x, rbRect.y, true, 11);
+        }
       },
     );
 
-    const equipRect: Rect = {
-      x: startX + hotbarW + dockGap,
-      y: trayY,
-      width: equipW,
-      height: trayH,
-    };
     drawCard(ctx, equipRect, {
       bg: "rgba(71, 51, 41, 0.92)",
       border: "#7A5C49",
@@ -526,7 +678,7 @@ export class HudView {
       rect: packRect,
       def: packDef,
       count: packDef !== null ? 1 : 0,
-      keyHint: "I",
+      keyHint: activeDevice === "gamepad" ? "Y" : "I",
       emptySilhouette: IconKind.Bag,
       selected: false,
       hovered: packHovered,
@@ -564,13 +716,6 @@ export class HudView {
     if (!hoverState.matched) {
       tooltip.clearIfOwner("hud");
     }
-
-    const staminaRect: Rect = {
-      x: equipRect.x + equipW + dockGap,
-      y: bottomY - staminaH,
-      width: staminaW,
-      height: staminaH,
-    };
 
     this.withCue(
       ctx,
@@ -623,15 +768,7 @@ export class HudView {
       },
     );
 
-    if (this.hpSlideProgress > 0.002) {
-      const slideOffsetX = this.hpSlideEntering ? (1 - slideEase) * 24 : (1 - slideClamped) * 20;
-      const rawHpX = staminaRect.x + staminaW + dockGap + slideOffsetX;
-      const hpRect: Rect = {
-        x: Math.min(logicalW - 12 - hpW, Math.round(rawHpX)),
-        y: bottomY - hpH,
-        width: hpW,
-        height: hpH,
-      };
+    if (hpRect !== null) {
       const isLowHp = world.hp <= 25;
       const hpRatio = world.hp / Math.max(1, world.maxHp);
       const lowPulse = isLowHp ? 0.5 + 0.5 * Math.sin((nowSec * Math.PI * 2) / 1.4) : 0;
@@ -759,6 +896,25 @@ export class HudView {
     ctx.restore();
   }
 
+  private drawLayoutHintBar(
+    ctx: CanvasRenderingContext2D,
+    logicalW: number,
+    logicalH: number,
+    activeDevice: ActiveInputDevice,
+  ): void {
+    const text = activeDevice === "gamepad" ? "A 放置 · B 退出" : "左键 放置 · 右键/Esc 退出";
+    ctx.font = uiFont(15, 600);
+    const width = Math.ceil(ctx.measureText(text).width + 36);
+    const height = 36;
+    const x = Math.round((logicalW - width) * 0.5);
+    const y = logicalH - height - 18;
+    drawPill(ctx, { x, y, width, height }, "rgba(58, 42, 40, 0.90)", "#C7AA84", 2, 999);
+    ctx.fillStyle = UI_COLORS.creamText;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + width * 0.5, y + height * 0.5);
+  }
+
   private drawFishBanner(
     ctx: CanvasRenderingContext2D,
     assets: AssetCache,
@@ -775,7 +931,14 @@ export class HudView {
         ? measureKeycapWidth(ctx, this.fishKeyText, 13)
         : null;
     const keyW = keySize !== null ? keySize.width + 8 : 0;
-    const contentW = 22 + 8 + keyW + textW;
+
+    const showCancel = !this.fishUrgent && this.fishCancelKeyText.length > 0;
+    const cancelKeySize = showCancel ? measureKeycapWidth(ctx, this.fishCancelKeyText, 12) : null;
+    ctx.font = uiFont(14, 600);
+    const cancelTextW = showCancel ? ctx.measureText("取消").width : 0;
+    const cancelBlockW = cancelKeySize !== null ? 14 + cancelKeySize.width + 6 + cancelTextW : 0;
+
+    const contentW = 22 + 8 + keyW + textW + cancelBlockW;
     const width = Math.max(380, Math.ceil(contentW + 36));
     const height = 54;
     const x = Math.round((logicalW - width) * 0.5);
@@ -799,6 +962,23 @@ export class HudView {
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     ctx.fillText(this.fishMessage, cursorX, y + height * 0.5);
+    cursorX += textW;
+
+    if (cancelKeySize !== null && showCancel) {
+      cursorX += 14;
+      drawKeycap(
+        ctx,
+        this.fishCancelKeyText,
+        cursorX,
+        y + (height - cancelKeySize.height) * 0.5,
+        false,
+        12,
+      );
+      cursorX += cancelKeySize.width + 6;
+      ctx.font = uiFont(14, 600);
+      ctx.fillStyle = "rgba(255, 248, 236, 0.92)";
+      ctx.fillText("取消", cursorX, y + height * 0.5);
+    }
   }
 
   private noticeStats(world: SimWorld, nowSec: number): void {

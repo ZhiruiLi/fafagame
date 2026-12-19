@@ -9,10 +9,12 @@ import {
   type SimWorld,
 } from "../../sim/index.js";
 import type { AssetCache } from "../asset-cache.js";
+import type { GridDir } from "../input/semantic-input.js";
 import { drawItemSlot } from "./item-slot-button.js";
 import { describeItemBehaviors, type ItemTooltipOverlay } from "./item-tooltip.js";
 import { drawLoreModal, type ActiveLoreModal } from "./modal-lore.js";
 import { drawPaintedDoorModal } from "./modal-painted-door.js";
+import { UiFocusController, drawDashedHeldOutline, drawWarmFocusRing } from "./ui-focus.js";
 import { IconKind, iconToImageKey, resolveItemIcon } from "./ui-icon.js";
 import type { HitRegionRegistry } from "./ui-layout.js";
 import {
@@ -62,6 +64,8 @@ export interface ModalCallbacks {
 }
 
 export class ModalLayer {
+  public readonly focus = new UiFocusController();
+
   private activeKind: ModalKind = ModalKind.None;
   private activeLore: ActiveLoreModal | null = null;
   private activePaintedDoorFrom: string | null = null;
@@ -70,6 +74,12 @@ export class ModalLayer {
   private shopScrollY = 0;
   private shopScrollMax = 0;
   private shopScrollRect: Rect | null = null;
+  private readonly shopItemContentBounds = new Map<
+    string,
+    { readonly top: number; readonly bottom: number }
+  >();
+  private lastPointerX = -9999;
+  private lastPointerY = -9999;
   private editChrome: { id: string; name: string; canDemolish: boolean } | null = null;
   private readonly callbacks: ModalCallbacks;
 
@@ -79,6 +89,58 @@ export class ModalLayer {
 
   public get active(): ModalKind {
     return this.activeKind;
+  }
+
+  public get isHoldingSlot(): boolean {
+    return this.heldSlot !== null;
+  }
+
+  public handleCancel(): boolean {
+    if (this.activeKind === ModalKind.Bag && this.heldSlot !== null) {
+      this.heldSlot = null;
+      return true;
+    }
+    return this.close();
+  }
+
+  public handleNavigation(
+    dir: GridDir | null,
+    dtMs: number,
+    confirm: boolean,
+    quickTransfer: boolean,
+  ): boolean {
+    if (this.activeKind === ModalKind.None) {
+      return false;
+    }
+    const moved = this.focus.updateDirection(dir, dtMs);
+    if (moved && this.activeKind === ModalKind.Shop) {
+      this.scrollFocusedShopItemIntoView();
+    }
+    let handled = moved;
+    if (confirm) {
+      handled = this.focus.confirm() || handled;
+    }
+    if (quickTransfer) {
+      handled = this.focus.quickTransfer() || handled;
+    }
+    return handled;
+  }
+
+  private scrollFocusedShopItemIntoView(): void {
+    const id = this.focus.focusedId;
+    if (id === null || this.shopScrollRect === null) {
+      return;
+    }
+    const bounds = this.shopItemContentBounds.get(id);
+    if (bounds === undefined) {
+      return;
+    }
+    const viewH = this.shopScrollRect.height;
+    if (bounds.top < this.shopScrollY) {
+      this.shopScrollY = Math.max(0, bounds.top - 8);
+    } else if (bounds.bottom > this.shopScrollY + viewH) {
+      this.shopScrollY = Math.min(this.shopScrollMax, bounds.bottom - viewH + 8);
+    }
   }
 
   public toggleBag(world: SimWorld): void {
@@ -132,6 +194,8 @@ export class ModalLayer {
     this.activePaintedDoorFrom = null;
     this.heldSlot = null;
     this.shopScrollRect = null;
+    this.shopItemContentBounds.clear();
+    this.focus.reset();
     return true;
   }
 
@@ -168,6 +232,8 @@ export class ModalLayer {
   ): void {
     if (this.activeKind === ModalKind.None) {
       tooltip.setCursorStack(null, 0);
+      tooltip.setCursorAnchor(null);
+      tooltip.setPanelAnchor(null);
       tooltip.clearIfOwner("modal");
       if (this.editChrome !== null) {
         this.drawEditBar(
@@ -184,6 +250,10 @@ export class ModalLayer {
     }
 
     const { logicalW, logicalH, pointerX, pointerY, pressedRegionId, nowSec } = options;
+    const pointerMoved = pointerX !== this.lastPointerX || pointerY !== this.lastPointerY;
+    this.lastPointerX = pointerX;
+    this.lastPointerY = pointerY;
+    this.focus.clear();
     this.sanitizeHeldSlot(world);
 
     ctx.fillStyle = "rgba(36, 23, 18, 0.44)";
@@ -209,18 +279,23 @@ export class ModalLayer {
         logicalH,
         pointerX,
         pointerY,
+        pointerMoved,
         pressedRegionId,
         nowSec,
       );
     } else if (this.activeKind === ModalKind.Lore && this.activeLore !== null) {
       tooltip.setCursorStack(null, 0);
+      tooltip.setCursorAnchor(null);
+      tooltip.setPanelAnchor(null);
       tooltip.clearIfOwner("modal");
       drawLoreModal(ctx, assets, hits, world, this.activeLore, {
         logicalW,
         logicalH,
         pointerX,
         pointerY,
+        pointerMoved,
         pressedRegionId,
+        focus: this.focus,
         onClose: () => {
           this.close();
         },
@@ -230,13 +305,17 @@ export class ModalLayer {
       });
     } else if (this.activeKind === ModalKind.PaintedDoor && this.activePaintedDoorFrom !== null) {
       tooltip.setCursorStack(null, 0);
+      tooltip.setCursorAnchor(null);
+      tooltip.setPanelAnchor(null);
       tooltip.clearIfOwner("modal");
       drawPaintedDoorModal(ctx, assets, skins, hits, world, this.activePaintedDoorFrom, {
         logicalW,
         logicalH,
         pointerX,
         pointerY,
+        pointerMoved,
         pressedRegionId,
+        focus: this.focus,
         onSelectDoor: (fromDoorId, targetDoorId) => {
           this.close();
           this.callbacks.onSelectPaintedDoor?.(fromDoorId, targetDoorId);
@@ -244,6 +323,7 @@ export class ModalLayer {
       });
     } else if (this.activeKind === ModalKind.Shipping) {
       tooltip.setCursorStack(null, 0);
+      tooltip.setCursorAnchor(null);
       this.drawShippingWindow(
         ctx,
         assets,
@@ -255,21 +335,24 @@ export class ModalLayer {
         logicalH,
         pointerX,
         pointerY,
+        pointerMoved,
         pressedRegionId,
       );
     } else {
       tooltip.setCursorStack(null, 0);
-      tooltip.clearIfOwner("modal");
+      tooltip.setCursorAnchor(null);
       this.drawShopWindow(
         ctx,
         assets,
         skins,
         hits,
+        tooltip,
         world,
         logicalW,
         logicalH,
         pointerX,
         pointerY,
+        pointerMoved,
         pressedRegionId,
       );
     }
@@ -277,6 +360,14 @@ export class ModalLayer {
 
   private open(kind: ModalKind, world: SimWorld): void {
     this.activeKind = kind;
+    this.focus.reset();
+    if (kind === ModalKind.Bag) {
+      this.focus.setFocus(`bag-slot-${world.selectedSlot}`);
+    } else if (kind === ModalKind.Shipping) {
+      this.focus.setFocus("ship-bag-0");
+    } else if (kind === ModalKind.Lore) {
+      this.focus.setFocus("lore-close");
+    }
     this.callbacks.onUiClick?.();
     if (kind === ModalKind.Shop || kind === ModalKind.Shipping) {
       this.heldSlot = null;
@@ -307,6 +398,7 @@ export class ModalLayer {
     logicalH: number,
     pointerX: number,
     pointerY: number,
+    pointerMoved: boolean,
     pressedRegionId: string | null,
     nowSec: number,
   ): void {
@@ -320,6 +412,7 @@ export class ModalLayer {
     const winY = Math.round((logicalH - winH) * 0.5);
     const winRect: Rect = { x: winX, y: winY, width: winW, height: winH };
 
+    tooltip.setPanelAnchor(winRect);
     skins.drawWindowPanel(ctx, winRect);
     hits.add({ id: "bag-window", rect: winRect, cursor: "default" });
 
@@ -367,35 +460,32 @@ export class ModalLayer {
       height: 30,
     };
 
-    skins.drawButton(ctx, sortRect, p.bagSort, {
-      primary: false,
-      hovered: pointInRect(pointerX, pointerY, sortRect),
-      pressed: pressedRegionId === "bag-sort",
-      fontSize: 14,
-    });
+    const sortHover = pointInRect(pointerX, pointerY, sortRect);
+    const closeHover = pointInRect(pointerX, pointerY, closeRect);
+    if (pointerMoved && sortHover) this.focus.setFocus("bag-sort");
+    if (pointerMoved && closeHover) this.focus.setFocus("bag-close");
+
+    const doSort = (): void => {
+      this.heldSlot = null;
+      this.callbacks.onSortBag();
+    };
+    const doClose = (): void => {
+      this.close();
+    };
+    this.focus.register({ id: "bag-sort", rect: sortRect, onConfirm: doSort });
+    this.focus.register({ id: "bag-close", rect: closeRect, onConfirm: doClose });
+
     hits.add({
       id: "bag-sort",
       rect: sortRect,
       cursor: "pointer",
-      onLeftClick: () => {
-        this.heldSlot = null;
-        this.callbacks.onSortBag();
-      },
-    });
-
-    skins.drawButton(ctx, closeRect, closeLabel, {
-      primary: false,
-      hovered: pointInRect(pointerX, pointerY, closeRect),
-      pressed: pressedRegionId === "bag-close",
-      fontSize: 14,
+      onLeftClick: doSort,
     });
     hits.add({
       id: "bag-close",
       rect: closeRect,
       cursor: "pointer",
-      onLeftClick: () => {
-        this.close();
-      },
+      onLeftClick: doClose,
     });
 
     curY += 38;
@@ -414,52 +504,46 @@ export class ModalLayer {
     ctx.fillText(p.bagHotbarRow, gridX, curY);
     curY += 22;
 
-    let hoveredAny = false;
+    const hotbarY = curY;
+    const slotRects = new Map<string, Rect>();
 
     for (let i = 0; i < 6; i += 1) {
       const rect: Rect = {
         x: gridX + i * 70,
-        y: curY,
+        y: hotbarY,
         width: 64,
         height: 64,
       };
       const id = `bag-slot-${i}`;
+      slotRects.set(id, rect);
       const hovered = pointInRect(pointerX, pointerY, rect);
-      const stack = world.bag.slot(i);
-      const def = stack !== null ? world.catalog.find(stack.id) : null;
-
-      drawItemSlot(ctx, assets, skins, {
+      if (pointerMoved && hovered) {
+        this.focus.setFocus(id);
+      }
+      this.focus.register({
+        id,
         rect,
-        def,
-        count: stack?.count ?? 0,
-        quality: stack?.quality,
-        keyHint: String(i + 1),
-        selected: i === world.selectedSlot,
-        ghosted: this.heldSlot === i,
-        hovered,
-        pressed: pressedRegionId === id,
+        grid: { group: "bag", row: 0, col: i },
+        onConfirm: () => {
+          this.handleBagSlotLeftClick(world, i, false);
+        },
+        onQuickTransfer: () => {
+          this.handleBagSlotLeftClick(world, i, true);
+        },
       });
-
       hits.add({
         id,
         rect,
         cursor: "pointer",
         onLeftClick: (shift) => {
+          this.focus.setFocus(id);
           this.handleBagSlotLeftClick(world, i, shift);
         },
         onRightClick: () => {
+          this.focus.setFocus(id);
           this.handleBagSlotRightClick(world, i);
         },
       });
-
-      if (hovered && !hoveredAny) {
-        hoveredAny = true;
-        if (def !== null && stack !== null) {
-          tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal");
-        } else {
-          tooltip.clearIfOwner("modal");
-        }
-      }
     }
 
     curY += 70;
@@ -471,6 +555,7 @@ export class ModalLayer {
     ctx.fillText(expanded ? p.bagExtraRow : `${p.bagExtraRow} · ${p.bagLockedHint}`, gridX, curY);
     curY += 22;
 
+    const extraY = curY;
     const totalExtraSlots = extraRows * 6;
     for (let i = 0; i < totalExtraSlots; i += 1) {
       const slotIdx = world.hotbarSlots + i;
@@ -478,16 +563,121 @@ export class ModalLayer {
       const row = Math.trunc(i / 6);
       const rect: Rect = {
         x: gridX + col * 70,
-        y: curY + row * 70,
+        y: extraY + row * 70,
         width: 64,
         height: 64,
       };
       const locked = slotIdx >= world.bag.capacity;
       const id = `bag-slot-${slotIdx}`;
+      slotRects.set(id, rect);
       const hovered = pointInRect(pointerX, pointerY, rect);
+      if (!locked) {
+        if (pointerMoved && hovered) {
+          this.focus.setFocus(id);
+        }
+        this.focus.register({
+          id,
+          rect,
+          grid: { group: "bag", row: row + 1, col },
+          onConfirm: () => {
+            this.handleBagSlotLeftClick(world, slotIdx, false);
+          },
+          onQuickTransfer: () => {
+            this.handleBagSlotLeftClick(world, slotIdx, true);
+          },
+        });
+        hits.add({
+          id,
+          rect,
+          cursor: "pointer",
+          onLeftClick: (shift) => {
+            this.focus.setFocus(id);
+            this.handleBagSlotLeftClick(world, slotIdx, shift);
+          },
+          onRightClick: () => {
+            this.focus.setFocus(id);
+            this.handleBagSlotRightClick(world, slotIdx);
+          },
+        });
+      }
+    }
+
+    const splitBottom = extraY + extraRows * 70 - 6;
+    const dividerX = gridX + gridW + 16;
+    const equipColX = dividerX + 18;
+    const equipColW = winX + winW - pad - equipColX;
+    const equipCenterX = equipColX + equipColW * 0.5;
+    const equipBlockY = splitTop + (splitBottom - splitTop - 122) * 0.5;
+    const packRect: Rect = {
+      x: Math.round(equipCenterX - 36),
+      y: Math.round(equipBlockY + 24),
+      width: 72,
+      height: 72,
+    };
+    const packHovered = pointInRect(pointerX, pointerY, packRect);
+    if (pointerMoved && packHovered) {
+      this.focus.setFocus("bag-equip-pack");
+    }
+    const doPackClick = (): void => {
+      this.focus.setFocus("bag-equip-pack");
+      this.handlePackSlotClick(world);
+    };
+    this.focus.register({ id: "bag-equip-pack", rect: packRect, onConfirm: doPackClick });
+    hits.add({
+      id: "bag-equip-pack",
+      rect: packRect,
+      cursor: "pointer",
+      onLeftClick: doPackClick,
+      onRightClick: doPackClick,
+    });
+
+    const focusedId = this.focus.ensureValid(`bag-slot-${world.selectedSlot}`);
+
+    skins.drawButton(ctx, sortRect, p.bagSort, {
+      primary: false,
+      hovered: sortHover || focusedId === "bag-sort",
+      pressed: pressedRegionId === "bag-sort",
+      fontSize: 14,
+    });
+    if (focusedId === "bag-sort") drawWarmFocusRing(ctx, sortRect, 10, 3);
+
+    skins.drawButton(ctx, closeRect, closeLabel, {
+      primary: false,
+      hovered: closeHover || focusedId === "bag-close",
+      pressed: pressedRegionId === "bag-close",
+      fontSize: 14,
+    });
+    if (focusedId === "bag-close") drawWarmFocusRing(ctx, closeRect, 10, 3);
+
+    for (let i = 0; i < 6; i += 1) {
+      const id = `bag-slot-${i}`;
+      const rect = slotRects.get(id);
+      if (rect === undefined) continue;
+      const stack = world.bag.slot(i);
+      const def = stack !== null ? world.catalog.find(stack.id) : null;
+      drawItemSlot(ctx, assets, skins, {
+        rect,
+        def,
+        count: stack?.count ?? 0,
+        quality: stack?.quality,
+        keyHint: String(i + 1),
+        selected: i === world.selectedSlot,
+        ghosted: this.heldSlot === i,
+        hovered: pointInRect(pointerX, pointerY, rect) || focusedId === id,
+        pressed: pressedRegionId === id,
+      });
+      if (this.heldSlot === i) drawDashedHeldOutline(ctx, rect, 10);
+      if (focusedId === id) drawWarmFocusRing(ctx, rect, 12, 3.5);
+    }
+
+    for (let i = 0; i < totalExtraSlots; i += 1) {
+      const slotIdx = world.hotbarSlots + i;
+      const id = `bag-slot-${slotIdx}`;
+      const rect = slotRects.get(id);
+      if (rect === undefined) continue;
+      const locked = slotIdx >= world.bag.capacity;
       const stack = locked ? null : world.bag.slot(slotIdx);
       const def = stack !== null ? world.catalog.find(stack.id) : null;
-
       drawItemSlot(ctx, assets, skins, {
         rect,
         def,
@@ -495,45 +685,15 @@ export class ModalLayer {
         quality: stack?.quality,
         locked,
         ghosted: this.heldSlot === slotIdx,
-        hovered,
+        hovered: pointInRect(pointerX, pointerY, rect) || focusedId === id,
         pressed: pressedRegionId === id,
       });
-
-      if (!locked) {
-        hits.add({
-          id,
-          rect,
-          cursor: "pointer",
-          onLeftClick: (shift) => {
-            this.handleBagSlotLeftClick(world, slotIdx, shift);
-          },
-          onRightClick: () => {
-            this.handleBagSlotRightClick(world, slotIdx);
-          },
-        });
-      }
-
-      if (hovered && !hoveredAny) {
-        hoveredAny = true;
-        if (locked) {
-          tooltip.showText("modal", p.bagExtraRow, p.bagLockedHint);
-        } else if (def !== null && stack !== null) {
-          tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal");
-        } else {
-          tooltip.clearIfOwner("modal");
-        }
-      }
+      if (this.heldSlot === slotIdx) drawDashedHeldOutline(ctx, rect, 10);
+      if (focusedId === id) drawWarmFocusRing(ctx, rect, 12, 3.5);
     }
 
-    const splitBottom = curY + extraRows * 70 - 6;
-    const dividerX = gridX + gridW + 16;
     ctx.fillStyle = "#DECBB0";
     ctx.fillRect(dividerX, splitTop, 2, splitBottom - splitTop);
-
-    const equipColX = dividerX + 18;
-    const equipColW = winX + winW - pad - equipColX;
-    const equipCenterX = equipColX + equipColW * 0.5;
-    const equipBlockY = splitTop + (splitBottom - splitTop - 122) * 0.5;
 
     ctx.font = uiFont(13, 600);
     ctx.fillStyle = UI_COLORS.inkMuted;
@@ -541,44 +701,18 @@ export class ModalLayer {
     ctx.textBaseline = "top";
     ctx.fillText(p.bagEquipHeader, equipCenterX, equipBlockY);
 
-    const packRect: Rect = {
-      x: Math.round(equipCenterX - 36),
-      y: Math.round(equipBlockY + 24),
-      width: 72,
-      height: 72,
-    };
     const packDef = world.equippedPackDef;
-    const packHovered = pointInRect(pointerX, pointerY, packRect);
     drawItemSlot(ctx, assets, skins, {
       rect: packRect,
       def: packDef,
       count: packDef !== null ? 1 : 0,
       emptySilhouette: IconKind.Bag,
       selected: packDef !== null,
-      hovered: packHovered,
+      hovered: packHovered || focusedId === "bag-equip-pack",
       pressed: pressedRegionId === "bag-equip-pack",
       denyTint: nowSec < this.packDenyUntil,
     });
-    hits.add({
-      id: "bag-equip-pack",
-      rect: packRect,
-      cursor: "pointer",
-      onLeftClick: () => {
-        this.handlePackSlotClick(world);
-      },
-      onRightClick: () => {
-        this.handlePackSlotClick(world);
-      },
-    });
-
-    if (packHovered && !hoveredAny) {
-      hoveredAny = true;
-      if (packDef !== null) {
-        tooltip.showItem("modal", world, packDef, 1, p.hintUnequip);
-      } else {
-        tooltip.showText("modal", p.bagPackSlotEmpty, p.bagLockedHint);
-      }
-    }
+    if (focusedId === "bag-equip-pack") drawWarmFocusRing(ctx, packRect, 12, 3.5);
 
     const packStatus =
       packDef !== null
@@ -600,16 +734,54 @@ export class ModalLayer {
     ctx.textBaseline = "top";
     ctx.fillText(p.bagControlsHint, winX + winW * 0.5, footerDividerY + 10);
 
-    if (!hoveredAny) {
-      tooltip.clearIfOwner("modal");
-    }
-
+    // Focus-driven tooltip (Spec 4.2): held item takes priority, otherwise focused node
     if (this.heldSlot !== null) {
       const heldStack = world.bag.slot(this.heldSlot);
       const heldDef = heldStack !== null ? world.catalog.find(heldStack.id) : null;
       tooltip.setCursorStack(heldDef, heldStack?.count ?? 0);
+      const focusNode = this.focus.focusedNode;
+      if (focusNode !== null) {
+        tooltip.setCursorAnchor({
+          x: focusNode.rect.x + focusNode.rect.width * 0.5,
+          y: focusNode.rect.y + focusNode.rect.height * 0.5,
+        });
+      } else {
+        tooltip.setCursorAnchor(null);
+      }
+      if (heldDef !== null && heldStack !== null) {
+        tooltip.showItem(
+          "modal",
+          world,
+          heldDef,
+          heldStack.count,
+          "",
+          heldStack.quality ?? "normal",
+        );
+      } else {
+        tooltip.clearIfOwner("modal");
+      }
     } else {
       tooltip.setCursorStack(null, 0);
+      tooltip.setCursorAnchor(null);
+      if (focusedId === "bag-equip-pack") {
+        if (packDef !== null) {
+          tooltip.showItem("modal", world, packDef, 1, p.hintUnequip);
+        } else {
+          tooltip.showText("modal", p.bagPackSlotEmpty, p.bagLockedHint);
+        }
+      } else if (focusedId?.startsWith("bag-slot-") === true) {
+        const idx = Number.parseInt(focusedId.slice("bag-slot-".length), 10);
+        const stack =
+          Number.isInteger(idx) && idx < world.bag.capacity ? world.bag.slot(idx) : null;
+        const def = stack !== null ? world.catalog.find(stack.id) : null;
+        if (def !== null && stack !== null) {
+          tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal");
+        } else {
+          tooltip.clearIfOwner("modal");
+        }
+      } else {
+        tooltip.clearIfOwner("modal");
+      }
     }
   }
 
@@ -624,6 +796,7 @@ export class ModalLayer {
     logicalH: number,
     pointerX: number,
     pointerY: number,
+    pointerMoved: boolean,
     pressedRegionId: string | null,
   ): void {
     const t = world.text;
@@ -642,6 +815,7 @@ export class ModalLayer {
     const winY = Math.round((logicalH - winH) * 0.5);
     const winRect: Rect = { x: winX, y: winY, width: winW, height: winH };
 
+    tooltip.setPanelAnchor(winRect);
     skins.drawWindowPanel(ctx, winRect);
     hits.add({ id: "shipping-window", rect: winRect, cursor: "default" });
 
@@ -663,20 +837,18 @@ export class ModalLayer {
       width: closeW,
       height: 30,
     };
-    skins.drawButton(ctx, closeRect, closeLabel, {
-      primary: false,
-      hovered: pointInRect(pointerX, pointerY, closeRect),
-      pressed: pressedRegionId === "shipping-close",
-      fontSize: 14,
-    });
+    const closeHover = pointInRect(pointerX, pointerY, closeRect);
+    if (pointerMoved && closeHover) this.focus.setFocus("shipping-close");
+    const doClose = (): void => {
+      this.callbacks.onUiClick?.();
+      this.close();
+    };
+    this.focus.register({ id: "shipping-close", rect: closeRect, onConfirm: doClose });
     hits.add({
       id: "shipping-close",
       rect: closeRect,
       cursor: "pointer",
-      onLeftClick: () => {
-        this.callbacks.onUiClick?.();
-        this.close();
-      },
+      onLeftClick: doClose,
     });
 
     const estGold = world.shippingEstimatedGold();
@@ -716,52 +888,47 @@ export class ModalLayer {
     ctx.fillText(`出货箱（${shipping.length}/${capacity}）`, gridX, curY);
     curY += 22;
 
-    let hoveredAny = false;
+    const binTopY = curY;
+    const binRects: Rect[] = [];
     const shippingSlotCount = shippingRows * 6;
     for (let i = 0; i < shippingSlotCount; i += 1) {
       const col = i % 6;
       const row = Math.trunc(i / 6);
       const rect: Rect = {
         x: gridX + col * 70,
-        y: curY + row * 70,
+        y: binTopY + row * 70,
         width: 64,
         height: 64,
       };
+      binRects.push(rect);
       const entry = shipping[i] ?? null;
-      const def = entry !== null ? world.catalog.find(entry.id) : null;
       const id = `ship-bin-${i}`;
       const hovered = pointInRect(pointerX, pointerY, rect);
-
-      drawItemSlot(ctx, assets, skins, {
+      if (pointerMoved && hovered) {
+        this.focus.setFocus(id);
+      }
+      const withdrawAll = (): void => {
+        if (entry !== null) {
+          this.callbacks.onShippingWithdraw(i, entry.count);
+        }
+      };
+      this.focus.register({
+        id,
         rect,
-        def,
-        count: entry?.count ?? 0,
-        quality: entry?.quality,
-        hovered: entry !== null && hovered,
-        pressed: pressedRegionId === id,
+        grid: { group: "ship-bin", row, col },
+        onConfirm: withdrawAll,
+        onQuickTransfer: withdrawAll,
       });
-
       if (entry !== null) {
         hits.add({
           id,
           rect,
           cursor: "pointer",
-          onLeftClick: () => {
-            this.callbacks.onShippingWithdraw(i, entry.count);
-          },
+          onLeftClick: withdrawAll,
           onRightClick: () => {
             this.callbacks.onShippingWithdraw(i, 1);
           },
         });
-      }
-
-      if (hovered && !hoveredAny) {
-        hoveredAny = true;
-        if (def !== null && entry !== null) {
-          tooltip.showItem("modal", world, def, entry.count, "", entry.quality, true);
-        } else {
-          tooltip.clearIfOwner("modal");
-        }
       }
     }
 
@@ -777,62 +944,55 @@ export class ModalLayer {
     ctx.fillText(p.bagTitle, gridX, curY);
     curY += 22;
 
+    const bagTopY = curY;
+    const bagRects: Rect[] = [];
     const totalBagSlots = bagRows * 6;
     for (let i = 0; i < totalBagSlots; i += 1) {
       const col = i % 6;
       const row = Math.trunc(i / 6);
       const rect: Rect = {
         x: gridX + col * 70,
-        y: curY + row * 70,
+        y: bagTopY + row * 70,
         width: 64,
         height: 64,
       };
+      bagRects.push(rect);
       const locked = i >= world.bag.capacity;
       const stack = locked ? null : world.bag.slot(i);
-      const def = stack !== null ? world.catalog.find(stack.id) : null;
       const sellable = stack !== null && world.sellPrice(stack.id) > 0;
       const id = `ship-bag-${i}`;
       const hovered = pointInRect(pointerX, pointerY, rect);
-
-      drawItemSlot(ctx, assets, skins, {
-        rect,
-        def,
-        count: stack?.count ?? 0,
-        quality: stack?.quality,
-        keyHint: i < world.hotbarSlots ? String(i + 1) : "",
-        locked,
-        ghosted: stack !== null && !sellable,
-        hovered: !locked && sellable && hovered,
-        pressed: sellable && pressedRegionId === id,
-      });
-
+      if (!locked) {
+        if (pointerMoved && hovered) {
+          this.focus.setFocus(id);
+        }
+        const depositAllStack = (): void => {
+          if (stack !== null) {
+            this.callbacks.onShippingDeposit(i, stack.count);
+          }
+        };
+        this.focus.register({
+          id,
+          rect,
+          grid: { group: "ship-bag", row, col },
+          onConfirm: depositAllStack,
+          onQuickTransfer: depositAllStack,
+        });
+      }
       if (!locked && stack !== null) {
         hits.add({
           id,
           rect,
           cursor: sellable ? "pointer" : "default",
           onLeftClick: () => {
+            this.focus.setFocus(id);
             this.callbacks.onShippingDeposit(i, stack.count);
           },
           onRightClick: () => {
+            this.focus.setFocus(id);
             this.callbacks.onShippingDeposit(i, 1);
           },
         });
-      }
-
-      if (hovered && !hoveredAny) {
-        hoveredAny = true;
-        if (locked) {
-          tooltip.showText("modal", p.bagExtraRow, p.bagLockedHint);
-        } else if (def !== null && stack !== null) {
-          if (sellable) {
-            tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal", true);
-          } else {
-            tooltip.showText("modal", def.name, "不可出货");
-          }
-        } else {
-          tooltip.clearIfOwner("modal");
-        }
       }
     }
 
@@ -857,25 +1017,110 @@ export class ModalLayer {
       width: depositAllW,
       height: 34,
     };
-    skins.drawButton(ctx, depositAllRect, depositAllLabel, {
-      primary: true,
-      hovered: depositAllEnabled && pointInRect(pointerX, pointerY, depositAllRect),
-      pressed: depositAllEnabled && pressedRegionId === "shipping-deposit-all",
-      disabled: !depositAllEnabled,
-      fontSize: 14,
-    });
+    const depHover = depositAllEnabled && pointInRect(pointerX, pointerY, depositAllRect);
     if (depositAllEnabled) {
+      if (pointerMoved && depHover) {
+        this.focus.setFocus("shipping-deposit-all");
+      }
+      const doDepositAll = (): void => {
+        this.callbacks.onShippingDepositAll();
+      };
+      this.focus.register({
+        id: "shipping-deposit-all",
+        rect: depositAllRect,
+        onConfirm: doDepositAll,
+      });
       hits.add({
         id: "shipping-deposit-all",
         rect: depositAllRect,
         cursor: "pointer",
-        onLeftClick: () => {
-          this.callbacks.onShippingDepositAll();
-        },
+        onLeftClick: doDepositAll,
       });
     }
 
-    if (!hoveredAny) {
+    const focusedId = this.focus.ensureValid("ship-bag-0");
+
+    skins.drawButton(ctx, closeRect, closeLabel, {
+      primary: false,
+      hovered: closeHover || focusedId === "shipping-close",
+      pressed: pressedRegionId === "shipping-close",
+      fontSize: 14,
+    });
+    if (focusedId === "shipping-close") drawWarmFocusRing(ctx, closeRect, 10, 3);
+
+    for (let i = 0; i < shippingSlotCount; i += 1) {
+      const rect = binRects[i];
+      if (rect === undefined) continue;
+      const entry = shipping[i] ?? null;
+      const def = entry !== null ? world.catalog.find(entry.id) : null;
+      const id = `ship-bin-${i}`;
+      drawItemSlot(ctx, assets, skins, {
+        rect,
+        def,
+        count: entry?.count ?? 0,
+        quality: entry?.quality,
+        hovered: (entry !== null && pointInRect(pointerX, pointerY, rect)) || focusedId === id,
+        pressed: pressedRegionId === id,
+      });
+      if (focusedId === id) drawWarmFocusRing(ctx, rect, 12, 3.5);
+    }
+
+    for (let i = 0; i < totalBagSlots; i += 1) {
+      const rect = bagRects[i];
+      if (rect === undefined) continue;
+      const locked = i >= world.bag.capacity;
+      const stack = locked ? null : world.bag.slot(i);
+      const def = stack !== null ? world.catalog.find(stack.id) : null;
+      const sellable = stack !== null && world.sellPrice(stack.id) > 0;
+      const id = `ship-bag-${i}`;
+      drawItemSlot(ctx, assets, skins, {
+        rect,
+        def,
+        count: stack?.count ?? 0,
+        quality: stack?.quality,
+        keyHint: i < world.hotbarSlots ? String(i + 1) : "",
+        locked,
+        ghosted: stack !== null && !sellable,
+        hovered: (!locked && sellable && pointInRect(pointerX, pointerY, rect)) || focusedId === id,
+        pressed: sellable && pressedRegionId === id,
+      });
+      if (focusedId === id) drawWarmFocusRing(ctx, rect, 12, 3.5);
+    }
+
+    skins.drawButton(ctx, depositAllRect, depositAllLabel, {
+      primary: true,
+      hovered: depHover || focusedId === "shipping-deposit-all",
+      pressed: depositAllEnabled && pressedRegionId === "shipping-deposit-all",
+      disabled: !depositAllEnabled,
+      fontSize: 14,
+    });
+    if (focusedId === "shipping-deposit-all") drawWarmFocusRing(ctx, depositAllRect, 10, 3);
+
+    // Focus-driven tooltip
+    if (focusedId?.startsWith("ship-bin-") === true) {
+      const idx = Number.parseInt(focusedId.slice("ship-bin-".length), 10);
+      const entry = shipping[idx] ?? null;
+      const def = entry !== null ? world.catalog.find(entry.id) : null;
+      if (def !== null && entry !== null) {
+        tooltip.showItem("modal", world, def, entry.count, "", entry.quality, true);
+      } else {
+        tooltip.clearIfOwner("modal");
+      }
+    } else if (focusedId?.startsWith("ship-bag-") === true) {
+      const idx = Number.parseInt(focusedId.slice("ship-bag-".length), 10);
+      const stack = idx < world.bag.capacity ? world.bag.slot(idx) : null;
+      const def = stack !== null ? world.catalog.find(stack.id) : null;
+      if (def !== null && stack !== null) {
+        const sellable = world.sellPrice(stack.id) > 0;
+        if (sellable) {
+          tooltip.showItem("modal", world, def, stack.count, "", stack.quality ?? "normal", true);
+        } else {
+          tooltip.showText("modal", def.name, "不可出货");
+        }
+      } else {
+        tooltip.clearIfOwner("modal");
+      }
+    } else {
       tooltip.clearIfOwner("modal");
     }
   }
@@ -913,11 +1158,13 @@ export class ModalLayer {
     assets: AssetCache,
     skins: UiSkinCache,
     hits: HitRegionRegistry,
+    tooltip: ItemTooltipOverlay,
     world: SimWorld,
     logicalW: number,
     logicalH: number,
     pointerX: number,
     pointerY: number,
+    pointerMoved: boolean,
     pressedRegionId: string | null,
   ): void {
     const t = world.text;
@@ -927,6 +1174,18 @@ export class ModalLayer {
     const winX = Math.round((logicalW - winW) * 0.5);
     const winY = Math.round((logicalH - winH) * 0.5);
     const winRect: Rect = { x: winX, y: winY, width: winW, height: winH };
+
+    tooltip.setPanelAnchor(winRect);
+    this.shopItemContentBounds.clear();
+    const shopTooltipMap = new Map<string, ItemDef>();
+    const firstShopFocus: { id: string | null } = { id: null };
+    const noteFocusId = (id: string, contentTop: number, contentHeight: number): void => {
+      firstShopFocus.id ??= id;
+      this.shopItemContentBounds.set(id, {
+        top: contentTop,
+        bottom: contentTop + contentHeight,
+      });
+    };
 
     skins.drawWindowPanel(ctx, winRect);
     hits.add({ id: "shop-window", rect: winRect, cursor: "default" });
@@ -950,19 +1209,19 @@ export class ModalLayer {
       width: closeW,
       height: 30,
     };
-    skins.drawButton(ctx, closeRect, closeLabel, {
-      primary: false,
-      hovered: pointInRect(pointerX, pointerY, closeRect),
-      pressed: pressedRegionId === "shop-close",
-      fontSize: 14,
-    });
+    const closeHover = pointInRect(pointerX, pointerY, closeRect);
+    if (pointerMoved && closeHover) {
+      this.focus.setFocus("shop-close");
+    }
+    const doClose = (): void => {
+      this.close();
+    };
+    this.focus.register({ id: "shop-close", rect: closeRect, onConfirm: doClose });
     hits.add({
       id: "shop-close",
       rect: closeRect,
       cursor: "pointer",
-      onLeftClick: () => {
-        this.close();
-      },
+      onLeftClick: doClose,
     });
 
     const goldText = formatText(t.gold, world.gold);
@@ -1032,6 +1291,7 @@ export class ModalLayer {
     ctx.rect(scrollRect.x, scrollRect.y, scrollRect.width, scrollRect.height);
     ctx.clip();
 
+    const focusedBeforeDraw = this.focus.focusedId;
     let rowY = scrollRect.y - this.shopScrollY;
     if (caveTrades.length > 0) {
       ctx.font = uiFont(15, 600);
@@ -1047,6 +1307,15 @@ export class ModalLayer {
           width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
           height: rowHeightTrade,
         };
+        const def = world.catalog.find(trade.resultItemId);
+        if (def !== null) {
+          shopTooltipMap.set(`shop-trade-${trade.id}`, def);
+        }
+        noteFocusId(
+          `shop-trade-${trade.id}`,
+          rowY - scrollRect.y + this.shopScrollY,
+          rowHeightTrade,
+        );
         this.drawCaveTradeRow(
           ctx,
           assets,
@@ -1058,7 +1327,9 @@ export class ModalLayer {
           scrollRect,
           pointerX,
           pointerY,
+          pointerMoved,
           pressedRegionId,
+          focusedBeforeDraw,
         );
         rowY += rowHeightTrade + 8;
       }
@@ -1078,6 +1349,7 @@ export class ModalLayer {
           width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
           height: 54,
         };
+        noteFocusId("upgrade-house-primary", rowY - scrollRect.y + this.shopScrollY, 54);
         this.drawBuildRow(
           ctx,
           skins,
@@ -1086,7 +1358,9 @@ export class ModalLayer {
           scrollRect,
           pointerX,
           pointerY,
+          pointerMoved,
           pressedRegionId,
+          focusedBeforeDraw,
           "upgrade-house",
           "升级木屋",
           "1000 金 · 第二天早上",
@@ -1104,6 +1378,7 @@ export class ModalLayer {
           width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
           height: 54,
         };
+        noteFocusId("edit-buildings-primary", rowY - scrollRect.y + this.shopScrollY, 54);
         this.drawBuildRow(
           ctx,
           skins,
@@ -1112,7 +1387,9 @@ export class ModalLayer {
           scrollRect,
           pointerX,
           pointerY,
+          pointerMoved,
           pressedRegionId,
+          focusedBeforeDraw,
           "edit-buildings",
           "整理建筑",
           "点一座建成的建筑",
@@ -1133,6 +1410,7 @@ export class ModalLayer {
         const icon = assets.getImage(
           offer.id === "coop" ? "iconCoop" : offer.id === "barn" ? "iconBarn" : "iconGreenhouse",
         );
+        noteFocusId(`build-${offer.id}-primary`, rowY - scrollRect.y + this.shopScrollY, 54);
         this.drawBuildRow(
           ctx,
           skins,
@@ -1141,7 +1419,9 @@ export class ModalLayer {
           scrollRect,
           pointerX,
           pointerY,
+          pointerMoved,
           pressedRegionId,
+          focusedBeforeDraw,
           `build-${offer.id}`,
           offer.name,
           `${String(offer.price)} 金 · ${String(offer.buildDays)} 天`,
@@ -1162,6 +1442,8 @@ export class ModalLayer {
         const label =
           site.stage === "ordered" ? "木牌与绳子" : `工地还剩 ${String(site.daysRemaining)} 天`;
         const name = site.kind === "coop" ? "鸡舍" : site.kind === "barn" ? "牛棚" : "温室";
+        noteFocusId(`site-${site.id}-primary`, rowY - scrollRect.y + this.shopScrollY, 54);
+        noteFocusId(`site-${site.id}-secondary`, rowY - scrollRect.y + this.shopScrollY, 54);
         this.drawBuildRow(
           ctx,
           skins,
@@ -1170,7 +1452,9 @@ export class ModalLayer {
           scrollRect,
           pointerX,
           pointerY,
+          pointerMoved,
           pressedRegionId,
+          focusedBeforeDraw,
           `site-${site.id}`,
           `${name} · ${label}`,
           "商人在时可以取消或改位置",
@@ -1200,6 +1484,8 @@ export class ModalLayer {
         width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
         height: rowHeightBuy,
       };
+      shopTooltipMap.set(`shop-buy-${def.id}`, def);
+      noteFocusId(`shop-buy-${def.id}`, rowY - scrollRect.y + this.shopScrollY, rowHeightBuy);
       this.drawShopBuyRow(
         ctx,
         assets,
@@ -1212,7 +1498,9 @@ export class ModalLayer {
         scrollRect,
         pointerX,
         pointerY,
+        pointerMoved,
         pressedRegionId,
+        focusedBeforeDraw,
       );
       rowY += rowHeightBuy + 8;
     }
@@ -1232,6 +1520,10 @@ export class ModalLayer {
         width: scrollRect.width - (this.shopScrollMax > 0 ? 10 : 0),
         height: rowHeightSell,
       };
+      shopTooltipMap.set(`shop-sell-one-${def.id}`, def);
+      shopTooltipMap.set(`shop-sell-all-${def.id}`, def);
+      noteFocusId(`shop-sell-one-${def.id}`, rowY - scrollRect.y + this.shopScrollY, rowHeightSell);
+      noteFocusId(`shop-sell-all-${def.id}`, rowY - scrollRect.y + this.shopScrollY, rowHeightSell);
       this.drawShopSellRow(
         ctx,
         assets,
@@ -1243,12 +1535,32 @@ export class ModalLayer {
         scrollRect,
         pointerX,
         pointerY,
+        pointerMoved,
         pressedRegionId,
+        focusedBeforeDraw,
       );
       rowY += rowHeightSell + 8;
     }
 
     ctx.restore();
+
+    const focusedId = this.focus.ensureValid(firstShopFocus.id ?? "shop-close");
+    skins.drawButton(ctx, closeRect, closeLabel, {
+      primary: false,
+      hovered: closeHover || focusedId === "shop-close",
+      pressed: pressedRegionId === "shop-close",
+      fontSize: 14,
+    });
+    if (focusedId === "shop-close") {
+      drawWarmFocusRing(ctx, closeRect, 10, 3);
+    }
+
+    const focusedDef = focusedId !== null ? (shopTooltipMap.get(focusedId) ?? null) : null;
+    if (focusedDef !== null) {
+      tooltip.showItem("modal", world, focusedDef, Math.max(1, world.count(focusedDef.id)));
+    } else {
+      tooltip.clearIfOwner("modal");
+    }
 
     if (this.shopScrollMax > 0) {
       const trackX = scrollRect.x + scrollRect.width - 6;
@@ -1271,7 +1583,9 @@ export class ModalLayer {
     clipRect: Rect,
     pointerX: number,
     pointerY: number,
+    pointerMoved: boolean,
     pressedRegionId: string | null,
+    focusedId: string | null,
   ): void {
     const def = world.catalog.find(offer.resultItemId);
     if (def === null) {
@@ -1327,24 +1641,34 @@ export class ModalLayer {
       visibleInScroll &&
       pointInRect(pointerX, pointerY, clipRect) &&
       pointInRect(pointerX, pointerY, btnRect);
+    if (pointerMoved && hovered) {
+      this.focus.setFocus(regionId);
+    }
+    const doTrade = (): void => {
+      if (!disabled) {
+        this.callbacks.onUiClick?.();
+        this.callbacks.onTradeOffer?.(offer.id);
+      }
+    };
+    this.focus.register({ id: regionId, rect: btnRect, onConfirm: doTrade });
 
     skins.drawButton(ctx, btnRect, ownedOnce ? p.owned : p.tradeAction, {
       primary: !disabled,
       disabled,
-      hovered,
+      hovered: hovered || focusedId === regionId,
       pressed: !disabled && pressedRegionId === regionId,
       fontSize: 13,
     });
+    if (focusedId === regionId) {
+      drawWarmFocusRing(ctx, btnRect, 10, 3);
+    }
 
     if (!disabled && visibleInScroll) {
       hits.add({
         id: regionId,
         rect: btnRect,
         cursor: "pointer",
-        onLeftClick: () => {
-          this.callbacks.onUiClick?.();
-          this.callbacks.onTradeOffer?.(offer.id);
-        },
+        onLeftClick: doTrade,
       });
     }
   }
@@ -1357,7 +1681,9 @@ export class ModalLayer {
     clipRect: Rect,
     pointerX: number,
     pointerY: number,
+    pointerMoved: boolean,
     pressedRegionId: string | null,
+    focusedId: string | null,
     id: string,
     title: string,
     detail: string,
@@ -1365,6 +1691,24 @@ export class ModalLayer {
     onPrimary: () => void,
     onSecondary?: () => void,
   ): void {
+    const buttonW = onSecondary === undefined ? 72 : 64;
+    const primary: Rect = {
+      x: cardRect.x + cardRect.width - buttonW - 10,
+      y: cardRect.y + 12,
+      width: buttonW,
+      height: 30,
+    };
+    const primaryId = `${id}-primary`;
+    this.focus.register({ id: primaryId, rect: primary, onConfirm: onPrimary });
+    const secondary: Rect | null =
+      onSecondary !== undefined
+        ? { x: primary.x - buttonW - 8, y: primary.y, width: buttonW, height: 30 }
+        : null;
+    const secondaryId = `${id}-secondary`;
+    if (secondary !== null && onSecondary !== undefined) {
+      this.focus.register({ id: secondaryId, rect: secondary, onConfirm: onSecondary });
+    }
+
     if (cardRect.y + cardRect.height < clipRect.y || cardRect.y > clipRect.y + clipRect.height) {
       return;
     }
@@ -1384,43 +1728,47 @@ export class ModalLayer {
     ctx.font = uiFont(13, 500);
     ctx.fillStyle = UI_COLORS.inkMuted;
     ctx.fillText(detail, cardRect.x + 62, cardRect.y + 38);
-    const buttonW = onSecondary === undefined ? 72 : 64;
-    const primary: Rect = {
-      x: cardRect.x + cardRect.width - buttonW - 10,
-      y: cardRect.y + 12,
-      width: buttonW,
-      height: 30,
-    };
+
     const primaryLabel = onSecondary === undefined ? "摆放" : "取消";
+    const primaryHover =
+      pointInRect(pointerX, pointerY, clipRect) && pointInRect(pointerX, pointerY, primary);
+    if (pointerMoved && primaryHover) {
+      this.focus.setFocus(primaryId);
+    }
     skins.drawButton(ctx, primary, primaryLabel, {
       primary: true,
-      hovered: pointInRect(pointerX, pointerY, primary),
-      pressed: pressedRegionId === `${id}-primary`,
+      hovered: primaryHover || focusedId === primaryId,
+      pressed: pressedRegionId === primaryId,
       fontSize: 13,
     });
+    if (focusedId === primaryId) {
+      drawWarmFocusRing(ctx, primary, 10, 3);
+    }
     hits.add({
-      id: `${id}-primary`,
+      id: primaryId,
       rect: primary,
       cursor: "pointer",
       onLeftClick: () => {
         onPrimary();
       },
     });
-    if (onSecondary !== undefined) {
-      const secondary: Rect = {
-        x: primary.x - buttonW - 8,
-        y: primary.y,
-        width: buttonW,
-        height: 30,
-      };
+    if (secondary !== null && onSecondary !== undefined) {
+      const secHover =
+        pointInRect(pointerX, pointerY, clipRect) && pointInRect(pointerX, pointerY, secondary);
+      if (pointerMoved && secHover) {
+        this.focus.setFocus(secondaryId);
+      }
       skins.drawButton(ctx, secondary, "改位置", {
         primary: false,
-        hovered: pointInRect(pointerX, pointerY, secondary),
-        pressed: pressedRegionId === `${id}-secondary`,
+        hovered: secHover || focusedId === secondaryId,
+        pressed: pressedRegionId === secondaryId,
         fontSize: 13,
       });
+      if (focusedId === secondaryId) {
+        drawWarmFocusRing(ctx, secondary, 10, 3);
+      }
       hits.add({
-        id: `${id}-secondary`,
+        id: secondaryId,
         rect: secondary,
         cursor: "pointer",
         onLeftClick: () => {
@@ -1442,8 +1790,40 @@ export class ModalLayer {
     clipRect: Rect,
     pointerX: number,
     pointerY: number,
+    pointerMoved: boolean,
     pressedRegionId: string | null,
+    focusedId: string | null,
   ): void {
+    const alreadyOwned = !world.canBuyMore(def.id);
+    const canBuy = !alreadyOwned && world.gold >= price;
+    const btnLabel = alreadyOwned
+      ? world.text.prompts.owned
+      : `${world.text.buySeed} · ${formatText(world.text.gold, price)}`;
+    ctx.font = uiFont(15, 600);
+    const btnW = Math.max(116, Math.ceil(ctx.measureText(btnLabel).width + 28));
+    const btnRect: Rect = {
+      x: cardRect.x + cardRect.width - 10 - btnW,
+      y: cardRect.y + (cardRect.height - 36) * 0.5,
+      width: btnW,
+      height: 36,
+    };
+    const id = `shop-buy-${def.id}`;
+    this.focus.register({
+      id,
+      rect: btnRect,
+      onConfirm: () => {
+        if (canBuy) {
+          this.callbacks.onBuy(def.id);
+        }
+      },
+    });
+
+    const visible =
+      btnRect.y + btnRect.height > clipRect.y && btnRect.y < clipRect.y + clipRect.height;
+    if (!visible) {
+      return;
+    }
+
     drawCard(ctx, cardRect, {
       bg: UI_COLORS.paperWarm,
       border: UI_COLORS.terracotta,
@@ -1493,36 +1873,24 @@ export class ModalLayer {
     ctx.textAlign = "left";
     ctx.fillText(desc, textX, cardRect.y + 45);
 
-    const alreadyOwned = !world.canBuyMore(def.id);
-    const canBuy = !alreadyOwned && world.gold >= price;
-    const btnLabel = alreadyOwned
-      ? world.text.prompts.owned
-      : `${world.text.buySeed} · ${formatText(world.text.gold, price)}`;
-    ctx.font = uiFont(15, 600);
-    const btnW = Math.max(116, Math.ceil(ctx.measureText(btnLabel).width + 28));
-    const btnRect: Rect = {
-      x: cardRect.x + cardRect.width - 10 - btnW,
-      y: cardRect.y + (cardRect.height - 36) * 0.5,
-      width: btnW,
-      height: 36,
-    };
-    const visible =
-      btnRect.y + btnRect.height > clipRect.y && btnRect.y < clipRect.y + clipRect.height;
-    const id = `shop-buy-${def.id}`;
     const hovered =
-      visible &&
-      pointInRect(pointerX, pointerY, clipRect) &&
-      pointInRect(pointerX, pointerY, btnRect);
+      pointInRect(pointerX, pointerY, clipRect) && pointInRect(pointerX, pointerY, btnRect);
+    if (pointerMoved && hovered) {
+      this.focus.setFocus(id);
+    }
 
     skins.drawButton(ctx, btnRect, btnLabel, {
       primary: true,
-      hovered,
+      hovered: hovered || focusedId === id,
       pressed: pressedRegionId === id,
       disabled: !canBuy,
       fontSize: 15,
     });
+    if (focusedId === id) {
+      drawWarmFocusRing(ctx, btnRect, 10, 3);
+    }
 
-    if (visible && canBuy) {
+    if (canBuy) {
       hits.add({
         id,
         rect: btnRect,
@@ -1545,10 +1913,53 @@ export class ModalLayer {
     clipRect: Rect,
     pointerX: number,
     pointerY: number,
+    pointerMoved: boolean,
     pressedRegionId: string | null,
+    focusedId: string | null,
   ): void {
     const count = world.count(def.id);
     const price = world.sellPrice(def.id);
+    const allLabel = `${world.text.sellAll} (+${Math.max(1, count) * price})`;
+    ctx.font = uiFont(14, 600);
+    const sellAllW = Math.max(96, Math.ceil(ctx.measureText(allLabel).width + 26));
+    const sellOneW = Math.max(58, Math.ceil(ctx.measureText(world.text.sellOne).width + 22));
+
+    const sellAllRect: Rect = {
+      x: cardRect.x + cardRect.width - 8 - sellAllW,
+      y: cardRect.y + (cardRect.height - 34) * 0.5,
+      width: sellAllW,
+      height: 34,
+    };
+    const sellOneRect: Rect = {
+      x: sellAllRect.x - 6 - sellOneW,
+      y: sellAllRect.y,
+      width: sellOneW,
+      height: 34,
+    };
+
+    const enabled = count >= 1;
+    const sellOneId = `shop-sell-one-${def.id}`;
+    const sellAllId = `shop-sell-all-${def.id}`;
+    this.focus.register({
+      id: sellOneId,
+      rect: sellOneRect,
+      onConfirm: () => {
+        if (enabled) this.callbacks.onSell(def.id, 1);
+      },
+    });
+    this.focus.register({
+      id: sellAllId,
+      rect: sellAllRect,
+      onConfirm: () => {
+        if (enabled) this.callbacks.onSell(def.id, Math.max(1, count));
+      },
+    });
+
+    const visible =
+      cardRect.y + cardRect.height > clipRect.y && cardRect.y < clipRect.y + clipRect.height;
+    if (!visible) {
+      return;
+    }
 
     drawCard(ctx, cardRect, {
       bg: UI_COLORS.paperWarm,
@@ -1598,47 +2009,34 @@ export class ModalLayer {
     ctx.textAlign = "left";
     ctx.fillText(formatText(world.text.prompts.unitPrice, price), textX, cardRect.y + 42);
 
-    const allLabel = `${world.text.sellAll} (+${Math.max(1, count) * price})`;
-    ctx.font = uiFont(14, 600);
-    const sellAllW = Math.max(96, Math.ceil(ctx.measureText(allLabel).width + 26));
-    const sellOneW = Math.max(58, Math.ceil(ctx.measureText(world.text.sellOne).width + 22));
-
-    const sellAllRect: Rect = {
-      x: cardRect.x + cardRect.width - 8 - sellAllW,
-      y: cardRect.y + (cardRect.height - 34) * 0.5,
-      width: sellAllW,
-      height: 34,
-    };
-    const sellOneRect: Rect = {
-      x: sellAllRect.x - 6 - sellOneW,
-      y: sellAllRect.y,
-      width: sellOneW,
-      height: 34,
-    };
-
-    const visible =
-      cardRect.y + cardRect.height > clipRect.y && cardRect.y < clipRect.y + clipRect.height;
-    const enabled = count >= 1;
     const inClip = pointInRect(pointerX, pointerY, clipRect);
-    const sellOneId = `shop-sell-one-${def.id}`;
-    const sellAllId = `shop-sell-all-${def.id}`;
+    const oneHover = inClip && pointInRect(pointerX, pointerY, sellOneRect);
+    const allHover = inClip && pointInRect(pointerX, pointerY, sellAllRect);
+    if (pointerMoved && oneHover) this.focus.setFocus(sellOneId);
+    if (pointerMoved && allHover) this.focus.setFocus(sellAllId);
 
     skins.drawButton(ctx, sellOneRect, world.text.sellOne, {
       primary: false,
-      hovered: visible && inClip && pointInRect(pointerX, pointerY, sellOneRect),
+      hovered: oneHover || focusedId === sellOneId,
       pressed: pressedRegionId === sellOneId,
       disabled: !enabled,
       fontSize: 14,
     });
+    if (focusedId === sellOneId) {
+      drawWarmFocusRing(ctx, sellOneRect, 10, 3);
+    }
     skins.drawButton(ctx, sellAllRect, allLabel, {
       primary: true,
-      hovered: visible && inClip && pointInRect(pointerX, pointerY, sellAllRect),
+      hovered: allHover || focusedId === sellAllId,
       pressed: pressedRegionId === sellAllId,
       disabled: !enabled,
       fontSize: 14,
     });
+    if (focusedId === sellAllId) {
+      drawWarmFocusRing(ctx, sellAllRect, 10, 3);
+    }
 
-    if (visible && enabled) {
+    if (enabled) {
       hits.add({
         id: sellOneId,
         rect: sellOneRect,

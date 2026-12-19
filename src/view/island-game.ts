@@ -30,7 +30,14 @@ import { applyClayLightingMode } from "./shaders.js";
 import { IconKind } from "./ui/ui-icon.js";
 import { UiRoot } from "./ui/ui-root.js";
 import { UI_COLORS } from "./ui/ui-theme.js";
-import { CAMERA_ORTHO_SIZE, CAMERA_PITCH_RAD, simToWorld, worldToSim } from "./world-coords.js";
+import {
+  CAMERA_ORTHO_SIZE,
+  CAMERA_PITCH_RAD,
+  cellCenter,
+  simToWorld,
+  worldToSim,
+} from "./world-coords.js";
+import type { SemanticFrameEvents } from "./input/semantic-input.js";
 import { WorldIndicators } from "./world-indicators.js";
 import { WorldScene } from "./world-scene.js";
 
@@ -56,10 +63,10 @@ export class IslandGame {
   private farmer: FarmerView | null = null;
   private readonly caveAdapters = new Map<string, CaveAreaAdapter>();
   private caveLantern: PointLight | null = null;
-  private caveMoveCooldownSec = 0;
   private caveBumpTimerSec = 0;
   private caveBumpDx = 0;
   private caveBumpDy = 0;
+  private caveBumpCooldownUntilSec = 0;
   private appliedAtmosphereMode: "outdoor" | "cave_1" | "cave_2" = "outdoor";
   private simWorld: SimWorld | null = null;
   private playing = false;
@@ -149,8 +156,8 @@ export class IslandGame {
         this.triggerCaveBlockedBump(dx, dy);
       },
       onCaveTransition: () => {
-        this.caveMoveCooldownSec = 0;
         this.caveBumpTimerSec = 0;
+        this.caveBumpCooldownUntilSec = 0;
       },
       onBuildingPlaced: (kind, anchor) => {
         this.handleBuildingPlaced(kind, anchor);
@@ -165,6 +172,9 @@ export class IslandGame {
     );
     this.ui.setOnDialogueFinished(() => {
       this.router.onDialogueFinished();
+    });
+    this.ui.setOnDialogueCancelled(() => {
+      this.router.onDialogueCancelled();
     });
   }
 
@@ -193,11 +203,14 @@ export class IslandGame {
       onPointerDown: (x, y, button, shiftKey) => {
         this.router.onPointerDown(x, y, button, shiftKey);
       },
-      onPointerUp: () => {
-        this.router.onPointerUp();
+      onPointerUp: (_x, _y, button) => {
+        this.router.onPointerUp(button);
       },
-      onWheel: (deltaY) => {
-        this.router.onWheel(deltaY);
+      onPointerLeave: () => {
+        this.router.onPointerLeave();
+      },
+      onWheel: (deltaPx) => {
+        this.router.onWheel(deltaPx);
       },
       onResize: () => {
         this.handleResize();
@@ -294,6 +307,7 @@ export class IslandGame {
       return;
     }
     this.ui.welcome.close();
+    this.router.clearInputState("begin-play");
     this.simWorld = world;
     this.autosave.bindWorld(world, this.smokeMode);
     this.playing = true;
@@ -348,6 +362,9 @@ export class IslandGame {
     this.lastClockSec = nowSec;
     this.worldScene.updateAmbient(nowSec);
 
+    const gamepad = this.platform.pollGamepad();
+    const polled = this.router.pollFrame(gamepad, deltaSec * 1000, nowSec * 1000);
+
     if (!this.playing || this.simWorld === null || this.farmer === null) {
       this.frames += 1;
       this.renderScene(deltaSec, nowSec);
@@ -364,10 +381,6 @@ export class IslandGame {
     }
 
     const blocking = this.ui.isBlockingWorld;
-    if (blocking || !this.fx.isShadeIdle) {
-      this.router.pressedKeys.clear();
-      this.router.clearBufferedCaveDirection();
-    }
     const layoutActive = this.router.isLayoutMode;
     if (this.wasLayoutMode && !layoutActive) {
       if (world.revision !== this.worldScene.seenRevision) {
@@ -381,18 +394,22 @@ export class IslandGame {
     this.playerNode.visible = !layoutActive;
 
     let moving = false;
-    if (!blocking && !layoutActive && !this.fx.isFishing && this.fx.isShadeIdle) {
+    if (
+      !polled.suppressMoveThisFrame &&
+      !blocking &&
+      !layoutActive &&
+      !this.fx.isFishing &&
+      this.fx.isShadeIdle
+    ) {
       if (world.areaKind === "cave") {
-        moving = this.stepCaveGridMove(world, deltaSec, nowSec);
+        moving = this.stepCaveGridMove(world, polled.events, deltaSec, nowSec);
       } else {
         moving = this.areas.movePlayer(
           world,
           this.playerNode,
-          this.router.pressedKeys,
+          polled.events.moveVec,
           deltaSec,
-          () => {
-            this.router.updateMouseReachAfterMove();
-          },
+          polled.events.turnModifierHeld,
         );
       }
     }
@@ -430,6 +447,7 @@ export class IslandGame {
           this.indicators.hideSelection();
         },
         onDoorTransition: () => {
+          this.router.clearInputState("door-transition");
           this.audio.playSfx("doorOpen");
         },
       });
@@ -438,6 +456,11 @@ export class IslandGame {
     this.fx.tickShade(deltaSec);
     this.fx.tickFish(world, deltaSec, this.router.createFishingHooks());
     this.fx.tickParticles(deltaSec);
+
+    const layoutCursorWorld =
+      layoutActive && this.router.layoutCursor.cell !== null
+        ? cellCenter(this.router.layoutCursor.cell)
+        : undefined;
     this.areas.updateCamera(
       world,
       this.playerNode,
@@ -445,13 +468,14 @@ export class IslandGame {
       layoutActive,
       this.router.pressedKeys,
       deltaSec,
+      layoutCursorWorld,
     );
 
-    const ghostCell = this.router.placement === null ? null : this.router.tryMouseCell();
+    const ghostCell = this.router.placement === null ? null : this.router.layoutCursor.cell;
     this.indicators.updateGhost(world, this.router.placement, ghostCell, this.scene);
 
     const home = this.areas.homeView(world);
-    const hoveredCell = this.router.mouseActive ? this.router.tryMouseCell() : null;
+    const resolvedTarget = this.router.resolveCurrentTarget(world);
     this.indicators.update(
       world,
       {
@@ -459,10 +483,9 @@ export class IslandGame {
         fishing: this.fx.isFishing,
         placementActive: this.router.placement !== null,
         editMode: this.router.editMode,
+        editCursorCell: this.router.editMode ? this.router.layoutCursor.cell : null,
         playerPos: this.playerNode.position,
-        playerYaw: this.playerNode.rotation.y,
-        mouseActive: this.router.mouseActive,
-        hoveredCell,
+        resolvedTarget,
         homeBed: home.bed,
         homeExit: home.exit,
       },
@@ -545,18 +568,26 @@ export class IslandGame {
   }
 
   private triggerCaveBlockedBump(dx: number, dy: number): void {
+    if (this.lastClockSec < this.caveBumpCooldownUntilSec) {
+      return;
+    }
+    this.caveBumpCooldownUntilSec = this.lastClockSec + 0.3;
     this.caveBumpDx = Math.sign(dx);
     this.caveBumpDy = Math.sign(dy);
     this.caveBumpTimerSec = 0.12;
     this.audio.playSfx("rockHit", -0.25);
   }
 
-  private stepCaveGridMove(world: SimWorld, deltaSec: number, nowSec: number): boolean {
+  private stepCaveGridMove(
+    world: SimWorld,
+    events: SemanticFrameEvents,
+    deltaSec: number,
+    nowSec: number,
+  ): boolean {
     const activeCave = this.caveAdapters.get(world.location);
     if (activeCave === undefined || world.caveState === null) {
       return false;
     }
-    this.caveMoveCooldownSec = Math.max(0, this.caveMoveCooldownSec - deltaSec);
     const targetWorld = activeCave.cellToWorld(world.caveState.playerCell);
     if (this.caveBumpTimerSec > 0) {
       this.caveBumpTimerSec = Math.max(0, this.caveBumpTimerSec - deltaSec);
@@ -571,30 +602,33 @@ export class IslandGame {
       this.playerNode.position.lerp(targetWorld, Math.min(1, deltaSec * 14));
     }
 
-    if (this.caveMoveCooldownSec > 0 || this.router.isShiftHeld()) {
+    // Spec 2.2A: Alt / LT turn-in-place without moving or advancing turn
+    if (events.turnModifierHeld) {
+      this.router.caveStep.update(null, deltaSec * 1000, true);
+      if (events.moveCardinal !== null) {
+        this.playerNode.rotation.set(
+          0,
+          Math.atan2(events.moveCardinal.dx, events.moveCardinal.dy),
+          0,
+        );
+      }
       return this.playerNode.position.distanceTo(targetWorld) > 0.03;
     }
 
-    const buffered = this.router.consumeBufferedCaveDirection();
-    const keys = this.router.pressedKeys;
-    let dx = buffered?.dx ?? 0;
-    let dy = buffered?.dy ?? 0;
-    if (dx === 0 && dy === 0) {
-      if (keys.has("KeyW") || keys.has("ArrowUp")) dy = -1;
-      else if (keys.has("KeyS") || keys.has("ArrowDown")) dy = 1;
-      else if (keys.has("KeyA") || keys.has("ArrowLeft")) dx = -1;
-      else if (keys.has("KeyD") || keys.has("ArrowRight")) dx = 1;
-    }
-
-    if (dx === 0 && dy === 0) {
+    const stepDir = this.router.caveStep.update(
+      events.moveCardinal,
+      deltaSec * 1000,
+      events.evadeHeld,
+    );
+    if (stepDir === null) {
       return this.playerNode.position.distanceTo(targetWorld) > 0.03;
     }
 
+    const { dx, dy } = stepDir;
     this.playerNode.rotation.set(0, Math.atan2(dx, dy), 0);
-    this.router.onCaveKeyboardMove();
     const res = world.caveMove(dx, dy);
     if (res.ok) {
-      this.caveMoveCooldownSec = 0.18;
+      this.router.caveStep.notifyStepResult(true);
       for (const ev of res.caveEvents) {
         if (ev.kind === "playerHit") {
           this.ui.floatingText.spawn(
@@ -624,14 +658,11 @@ export class IslandGame {
       }
       return true;
     }
+    this.router.caveStep.notifyStepResult(false);
     if (res.reason === RejectReason.BadCell) {
-      this.caveMoveCooldownSec = 0.14;
       this.triggerCaveBlockedBump(dx, dy);
-    } else {
-      this.caveMoveCooldownSec = 0.18;
-      if (nowSec > 0) {
-        this.router.showFailure(res.reason);
-      }
+    } else if (nowSec > 0) {
+      this.router.showFailure(res.reason);
     }
     return false;
   }
@@ -644,6 +675,8 @@ export class IslandGame {
       this.fx.getShadeVisualState(),
       deltaSec,
       nowSec,
+      this.platform.getActiveInputDevice(),
+      this.router.isLayoutMode,
     );
 
     this.renderer.clear();
@@ -689,6 +722,7 @@ export class IslandGame {
   private beginWake(firstFaint: boolean): void {
     const world = this.simWorld;
     if (world === null || !this.fx.isShadeIdle) return;
+    this.router.clearInputState("wake");
     this.fx.shadeThen(
       () => {
         this.playerNode.position.copy(this.areas.homeView(world).bed);

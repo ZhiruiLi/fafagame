@@ -1,5 +1,6 @@
 import type { SimWorld } from "../../sim/index.js";
 import type { AssetCache, UiImageKey } from "../asset-cache.js";
+import { drawWarmFocusRing, type UiFocusController } from "./ui-focus.js";
 import type { HitRegionRegistry } from "./ui-layout.js";
 import { pointInRect, type UiSkinCache } from "./ui-theme.js";
 
@@ -35,7 +36,9 @@ export function drawPaintedDoorModal(
     readonly logicalH: number;
     readonly pointerX: number;
     readonly pointerY: number;
+    readonly pointerMoved: boolean;
     readonly pressedRegionId: string | null;
+    readonly focus: UiFocusController;
     readonly onSelectDoor: (fromDoorId: string, targetDoorId: string) => void;
   },
 ): void {
@@ -59,35 +62,57 @@ export function drawPaintedDoorModal(
 
   skins.drawNineSlice(ctx, "panelWoodPaper", panelRect, 32, 32);
 
-  targets.forEach((door, index) => {
+  const rects = targets.map((door, index) => {
     const x = panelX + PANEL_PAD_X + index * (THUMB_SIZE + THUMB_GAP);
     const y = panelY + PANEL_PAD_Y;
     const rect = { x, y, width: THUMB_SIZE, height: THUMB_SIZE };
     const regionId = `painted-door-target-${door.id}`;
     const hovered = pointInRect(options.pointerX, options.pointerY, rect);
-    const pressed = options.pressedRegionId === regionId;
-
+    if (options.pointerMoved && hovered) {
+      options.focus.setFocus(regionId);
+    }
+    const action = (): void => {
+      options.onSelectDoor(fromDoorId, door.id);
+    };
+    options.focus.register({
+      id: regionId,
+      rect,
+      grid: { group: "painted-door", row: 0, col: index },
+      onConfirm: action,
+    });
     hits.add({
       id: regionId,
       rect,
       cursor: "pointer",
-      onLeftClick: () => {
-        options.onSelectDoor(fromDoorId, door.id);
-      },
+      onLeftClick: action,
     });
+    return { door, rect, regionId, hovered };
+  });
 
-    const img = assets.getImage(doorThumbKey(door.id));
+  const defaultId = rects[0]?.regionId ?? null;
+  const focusedId = options.focus.ensureValid(defaultId);
+
+  for (const item of rects) {
+    const pressed = options.pressedRegionId === item.regionId;
+    const img = assets.getImage(doorThumbKey(item.door.id));
     const offset = pressed ? 1 : 0;
-    ctx.drawImage(img, x, y + offset, THUMB_SIZE, THUMB_SIZE);
+    ctx.drawImage(img, item.rect.x, item.rect.y + offset, THUMB_SIZE, THUMB_SIZE);
 
-    if (hovered || pressed) {
+    if (focusedId === item.regionId) {
+      drawWarmFocusRing(
+        ctx,
+        { x: item.rect.x, y: item.rect.y + offset, width: THUMB_SIZE, height: THUMB_SIZE },
+        14,
+        4.5,
+      );
+    } else if (item.hovered || pressed) {
       ctx.save();
       ctx.strokeStyle = "#FFE57F";
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.roundRect(x - 2, y - 2 + offset, THUMB_SIZE + 4, THUMB_SIZE + 4, 14);
+      ctx.roundRect(item.rect.x - 2, item.rect.y - 2 + offset, THUMB_SIZE + 4, THUMB_SIZE + 4, 14);
       ctx.stroke();
       ctx.restore();
     }
-  });
+  }
 }

@@ -15,6 +15,9 @@ export interface BuildCameraStepInput {
   readonly deltaSec: number;
   readonly clampFocus: FocusClamper;
   readonly indoorCenter?: Vector3 | undefined;
+  readonly cursorTarget?: Vector3 | undefined;
+  readonly viewHalfW?: number | undefined;
+  readonly viewHalfH?: number | undefined;
 }
 
 export class BuildCameraController {
@@ -95,6 +98,26 @@ export class BuildCameraController {
   }
 
   private stepOutdoorPan(input: BuildCameraStepInput): void {
+    if (input.cursorTarget !== undefined) {
+      const marginX = (input.viewHalfW ?? 7) * 0.55;
+      const marginZ = (input.viewHalfH ?? 4.5) * 0.55;
+      const dx = input.cursorTarget.x - this.focus.x;
+      const dz = input.cursorTarget.z - this.focus.z;
+      const alpha =
+        input.deltaSec <= 0 ? 1 : 1 - Math.exp(-CAMERA_RETURN_RATE * Math.max(0, input.deltaSec));
+      if (Math.abs(dx) > marginX) {
+        const targetX = input.cursorTarget.x - Math.sign(dx) * marginX;
+        this.focus.x += (targetX - this.focus.x) * alpha;
+      }
+      if (Math.abs(dz) > marginZ) {
+        const targetZ = input.cursorTarget.z - Math.sign(dz) * marginZ;
+        this.focus.z += (targetZ - this.focus.z) * alpha;
+      }
+      this.focus.y = input.playerFocus.y;
+      input.clampFocus(this.focus);
+      return;
+    }
+
     const dir = readDirectionalInput(input.pressedKeys);
     if (dir.x !== 0 || dir.z !== 0) {
       const dist = BUILD_CAMERA_PAN_SPEED * Math.max(0, input.deltaSec);
